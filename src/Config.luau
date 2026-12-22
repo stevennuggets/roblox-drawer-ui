@@ -2,7 +2,7 @@
 -- Theme tokens, saved-state types and value checks. Nothing in here touches the UI.
 local HttpService = game:GetService("HttpService")
 
-local Config = { Version = "1.2.0" }
+local Config = { Version = "1.3.0" }
 
 local function palette(hex: { [string]: string }): { [string]: Color3 }
 	local colors = {}
@@ -30,11 +30,22 @@ Config.Palettes = {
 
 Config.Theme = {
 	Accent = Color3.fromHex("#1a9fff"),
+	Levels = {
+		Info = Color3.fromHex("#1a9fff"),
+		Warn = Color3.fromHex("#f5b942"),
+		Error = Color3.fromHex("#ff5c5c"),
+		Success = Color3.fromHex("#59bf40"),
+	} :: { [string]: Color3 },
+	-- dark blue in every theme
+	Log = { Background = Color3.fromHex("#0f2138"), Text = Color3.fromHex("#dcdedf"), Time = "#8b929a" },
 	DimTransparency = 0.45,
+	OverlayTransparency = 0.12, -- of a pinned overlay while the panel is closed
+	PadTransparency = 0.7, -- of the accent color over the control a gamepad is on
 	DisabledTransparency = 0.4, -- of the card-colored cover over a disabled control
 
 	Font = Enum.Font.BuilderSans,
 	FontBold = Enum.Font.BuilderSansBold,
+	FontMono = Enum.Font.RobotoMono,
 	TextSize = { Body = 16, Title = 18, Small = 13, Icon = 18 },
 
 	Size = {
@@ -42,6 +53,12 @@ Config.Theme = {
 		Height = 480, -- of a floating window or a top / bottom drawer
 		Header = 48,
 		Hints = 28,
+		Search = 50,
+		Log = 300,
+		Toast = 300,
+		ToastMargin = 16,
+		Overlay = 200,
+		Ring = 2,
 		TabBar = 52,
 		NamedTab = 116, -- a tab's width on a side bar while names are shown
 		NameFits = 96, -- a tab on a top or bottom bar shows its name from this width
@@ -76,6 +93,12 @@ Config.Theme = {
 	SaveDelay = 0.5, -- changes within this many seconds are saved together
 	ResultTime = 1.2, -- how long a button shows ✓ or ✕
 	DoubleClick = 0.35,
+	PadDelay = 0.4, -- a held direction repeats after this
+	PadRepeat = 0.09, -- and then this often
+	PadDeadzone = 0.5,
+	ToastTime = 4,
+	ToastMax = 5,
+	LogMax = 500, -- lines, in memory only
 	ConfirmTime = 3, -- how long a button with Confirm waits for the second press
 }
 
@@ -83,6 +106,7 @@ Config.Theme = {
 Config.Limits = { Width = NumberRange.new(240, 1600), Height = NumberRange.new(160, 1600) }
 
 export type Point = { x: number, y: number }
+export type OverlayState = { show: boolean?, pin: boolean?, x: number?, y: number? }
 -- window, handle: where the user dragged them
 export type Saved = {
 	values: { [string]: any },
@@ -93,6 +117,7 @@ export type Saved = {
 	full: boolean,
 	minimized: boolean, -- this and fade: only while floating
 	fade: boolean,
+	overlays: { [string]: OverlayState }, -- by name
 }
 
 -- Both may yield. If Load errors, the window runs on defaults and never calls Save, so it can't overwrite good data.
@@ -142,6 +167,18 @@ end
 -- Whatever a store returned, in the right shape
 function Config.CleanSaved(raw: any): Saved
 	local saved: any = if type(raw) == "table" then raw else {}
+	local overlays: { [string]: OverlayState } = {}
+	for name, state in if type(saved.overlays) == "table" then saved.overlays else {} do
+		if type(name) == "string" and type(state) == "table" then
+			local point = cleanPoint(state)
+			overlays[name] = {
+				show = Config.CleanBoolean(state.show),
+				pin = Config.CleanBoolean(state.pin),
+				x = if point then point.x else nil,
+				y = if point then point.y else nil,
+			}
+		end
+	end
 	return {
 		values = if type(saved.values) == "table" then table.clone(saved.values) else {},
 		page = if type(saved.page) == "string" then saved.page else nil,
@@ -151,6 +188,7 @@ function Config.CleanSaved(raw: any): Saved
 		full = saved.full == true,
 		minimized = saved.minimized == true,
 		fade = saved.fade == true,
+		overlays = overlays,
 	}
 end
 
@@ -209,27 +247,74 @@ function Config.CleanColor(value: any): Color3?
 	return if hex and (#hex == 3 or #hex == 6) then Color3.fromHex(hex) else nil
 end
 
--- A KeyCode, or the name it is saved as. None means no key.
-function Config.CleanKey(value: any): Enum.KeyCode?
-	if typeof(value) == "EnumItem" and value.EnumType == Enum.KeyCode then
-		return value :: any
+function Config.CleanColors(value: any, max: number): { Color3 }?
+	if type(value) ~= "table" then
+		return nil
 	end
-	if type(value) == "string" then
-		for _, key in Enum.KeyCode:GetEnumItems() do
-			if key.Name == value then
-				return key
-			end
+	local colors: { Color3 } = {}
+	for _, raw in value do
+		local color = Config.CleanColor(raw)
+		if color and #colors < max then
+			table.insert(colors, color)
+		end
+	end
+	return colors
+end
+
+-- Key combinations are text: "None", "T", "RightControl", "Ctrl+Shift+T". The modifiers come first, in this order.
+Config.Modifiers = {
+	{ name = "Ctrl", keys = { Enum.KeyCode.LeftControl, Enum.KeyCode.RightControl } },
+	{ name = "Alt", keys = { Enum.KeyCode.LeftAlt, Enum.KeyCode.RightAlt } },
+	{ name = "Shift", keys = { Enum.KeyCode.LeftShift, Enum.KeyCode.RightShift } },
+}
+
+-- The key at the end of a combination
+function Config.KeyOf(combo: string): Enum.KeyCode?
+	local last = string.match(combo, "[^+]+$")
+	for _, key in Enum.KeyCode:GetEnumItems() do
+		if key.Name == last then
+			return key
 		end
 	end
 	return nil
 end
 
+-- From a combination in any order, or a KeyCode
+function Config.CleanKey(value: any): string?
+	if typeof(value) == "EnumItem" and value.EnumType == Enum.KeyCode then
+		return value.Name
+	end
+	local key = if type(value) == "string" then Config.KeyOf(value) else nil
+	if not key then
+		return nil
+	end
+	local held: { [string]: boolean } = {}
+	for part in string.gmatch(value, "([^+]+)%+") do
+		held[part] = true
+	end
+	local combo = ""
+	for _, modifier in Config.Modifiers do
+		if held[modifier.name] then
+			combo ..= `{modifier.name}+`
+			held[modifier.name] = nil
+		end
+	end
+	return if next(held) then nil else combo .. key.Name
+end
+
 -- A value in the form it is saved in
-function Config.Encode(value: any): any
+function Config.Encode(value: any): any -- colors become hex text
 	if typeof(value) == "Color3" then
 		return `#{(value :: Color3):ToHex()}`
 	end
-	return if typeof(value) == "EnumItem" then value.Name else value
+	if type(value) == "table" then
+		local list = {}
+		for index, item in value do
+			list[index] = Config.Encode(item)
+		end
+		return list
+	end
+	return value
 end
 
 return Config

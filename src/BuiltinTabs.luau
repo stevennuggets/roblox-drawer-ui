@@ -28,7 +28,9 @@ export type Look = {
 	Scale: number, -- percent
 	Radius: number,
 	ReduceMotion: boolean,
-	ToggleKey: Enum.KeyCode,
+	ToggleKey: string, -- a key combination, see Config.CleanKey
+	PadFocus: string, -- "Fill" | "Outline"
+	PadTabs: boolean,
 }
 export type Actions = {
 	Apply: () -> (),
@@ -111,7 +113,7 @@ function BuiltinTabs.Layout(tab: any, layout: Layout, defaults: Layout, apply: (
 	tab:AddLabel("Drag the drawer's inner edge, or a floating window's corner, to resize it. Double-click there for the default size. A floating window moves by its header: – minimizes it, ◐ fades it while the mouse is elsewhere.")
 end
 
-function BuiltinTabs.Settings(tab: any, look: Look, defaults: Look, actions: Actions)
+function BuiltinTabs.Settings(tab: any, look: Look, defaults: Look, actions: Actions, gamepad: boolean)
 	local function add(method: string, key: string, options: { [string]: any })
 		tab[method](tab, field(look, defaults, key, actions.Apply, options))
 	end
@@ -121,6 +123,10 @@ function BuiltinTabs.Settings(tab: any, look: Look, defaults: Look, actions: Act
 	add("AddSlider", "Radius", { Name = "Corner radius", Min = 0, Max = 12, Suffix = "px" })
 	add("AddToggle", "ReduceMotion", { Name = "Reduce motion" })
 	add("AddKeybind", "ToggleKey", { Name = "Open / close" })
+	if gamepad then
+		add("AddDropdown", "PadFocus", { Name = "Gamepad highlight", Options = { "Fill", "Outline" } })
+		add("AddToggle", "PadTabs", { Name = "Gamepad can move onto the tabs" })
+	end
 
 	tab:AddButton({
 		Name = "Copy settings to clipboard",

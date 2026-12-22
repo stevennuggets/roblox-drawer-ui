@@ -9,6 +9,8 @@ local UserInputService = game:GetService("UserInputService")
 local Builder = require("./Builder")
 local BuiltinTabs = require("./BuiltinTabs")
 local Config = require("./Config")
+local Gamepad = require("./Gamepad")
+local Overlays = require("./Overlays")
 
 local Theme = Config.Theme
 
@@ -67,13 +69,22 @@ export type ColorOptions = {
 	Callback: ((value: Color3) -> ())?,
 	Disabled: (() -> boolean)?,
 }
+export type PaletteOptions = {
+	Name: string,
+	Default: { Color3 },
+	Max: number?, -- default 12
+	Flag: string?,
+	Callback: ((value: { Color3 }) -> ())?,
+	Disabled: (() -> boolean)?,
+}
+-- A key combination is text such as "T", "Ctrl+Shift+T" or "None". Default also takes a KeyCode.
 -- Callback: the key was changed. Pressed: the key was pressed.
 export type KeybindOptions = {
 	Name: string,
-	Default: Enum.KeyCode, -- None for no key
+	Default: string | Enum.KeyCode,
 	Pressed: (() -> ())?,
 	Flag: string?,
-	Callback: ((value: Enum.KeyCode) -> ())?,
+	Callback: ((value: string) -> ())?,
 	Disabled: (() -> boolean)?,
 }
 -- Confirm: the button shows this text and needs a second press
@@ -86,7 +97,8 @@ export type Tab = {
 	AddMultiDropdown: (self: any, options: MultiOptions) -> Element<{ string }>,
 	AddTextbox: (self: any, options: TextboxOptions) -> Element<string>,
 	AddColorPicker: (self: any, options: ColorOptions) -> Element<Color3>,
-	AddKeybind: (self: any, options: KeybindOptions) -> Element<Enum.KeyCode>,
+	AddPalette: (self: any, options: PaletteOptions) -> Element<{ Color3 }>,
+	AddKeybind: (self: any, options: KeybindOptions) -> Element<string>,
 	AddButton: (self: any, options: ButtonOptions) -> (),
 	AddLabel: (self: any, text: string | () -> string) -> (),
 }
@@ -94,6 +106,14 @@ export type Window = {
 	AddTab: (self: any, options: { Name: string, Icon: string? }) -> Tab,
 	AddLayoutTab: (self: any) -> (), -- lets the user pick the panel's shape
 	AddSettingsTab: (self: any) -> (), -- theme, size, key, export / import / reset
+	AddOverlaysTab: (self: any) -> (), -- show and pin each overlay
+	AddLogsTab: (self: any) -> (), -- what Log wrote, with a filter
+	AddOverlay: (self: any, options: Overlays.Options) -> (), -- a small window over the game
+	AddPerformanceOverlay: (self: any) -> (), -- FPS, frame times, memory
+	-- level: "Info" (default) | "Success" | "Warn" | "Error"
+	Toast: (self: any, message: string, level: string?, seconds: number?) -> (), -- 0 seconds: stays until clicked
+	Log: (self: any, message: string, level: string?) -> (),
+	ClearLog: (self: any) -> (),
 	Open: (self: any) -> (),
 	Close: (self: any) -> (),
 	Toggle: (self: any) -> (),
@@ -106,8 +126,11 @@ export type WindowOptions = {
 	Open: boolean?, -- open on the first run; after that the saved state decides
 	Parent: Instance?, -- default gethui(), else CoreGui. In a normal LocalScript pass PlayerGui.
 
+	Search: boolean?, -- a box that filters controls by name
+	Gamepad: boolean?, -- default true
+
 	-- First-run values of what the Layout and Settings tabs change
-	ToggleKey: Enum.KeyCode?, -- default RightControl
+	ToggleKey: (string | Enum.KeyCode)?, -- default RightControl; "Ctrl+Shift+M" works too
 	Theme: string?, -- "Midnight" (default) | "Dark" | "Light"
 	Accent: Color3?,
 	Mode: string?, -- "Drawer" (default) | "Floating"
@@ -166,6 +189,39 @@ local function isPress(input: InputObject): boolean
 	return input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch
 end
 
+local PAD_KEYS = {
+	Enum.KeyCode.ButtonA,
+	Enum.KeyCode.ButtonB,
+	Enum.KeyCode.ButtonL1,
+	Enum.KeyCode.ButtonR1,
+	Enum.KeyCode.DPadUp,
+	Enum.KeyCode.DPadDown,
+	Enum.KeyCode.DPadLeft,
+	Enum.KeyCode.DPadRight,
+	Enum.KeyCode.Thumbstick1,
+}
+
+-- The combination a key makes with the modifiers held right now. A modifier alone is just itself.
+local function comboOf(key: Enum.KeyCode): string
+	local combo = ""
+	for _, modifier in Config.Modifiers do
+		if table.find(modifier.keys, key) then
+			return key.Name
+		end
+		for _, held in modifier.keys do
+			if UserInputService:IsKeyDown(held) then
+				combo ..= `{modifier.name}+`
+				break
+			end
+		end
+	end
+	return combo .. key.Name
+end
+
+local ESCAPES = { ["&"] = "&amp;", ["<"] = "&lt;", [">"] = "&gt;", ['"'] = "&quot;", ["'"] = "&apos;" }
+
+type LogEntry = { time: string, level: string, message: string }
+
 type Drag = { input: InputObject, move: (position: Vector3) -> (), finish: (() -> ())? }
 
 local DrawerUI = { FileStore = Config.FileStore, AttributeStore = Config.AttributeStore, Version = Config.Version }
@@ -189,13 +245,18 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		PaneMin = 280,
 		Opacity = 35,
 	}
+	local toggleKey = Config.CleanKey(options.ToggleKey or Enum.KeyCode.RightControl)
+	assert(toggleKey, "DrawerUI: ToggleKey is a KeyCode, or text like \"Ctrl+Shift+M\"")
+	local gamepad = options.Gamepad ~= false
 	local look: BuiltinTabs.Look = {
 		Theme = options.Theme or "Midnight",
 		Accent = options.Accent or Theme.Accent,
 		Scale = 100,
 		Radius = Theme.Radius,
 		ReduceMotion = false,
-		ToggleKey = options.ToggleKey or Enum.KeyCode.RightControl,
+		ToggleKey = toggleKey,
+		PadFocus = "Fill",
+		PadTabs = false,
 	}
 	local defaultLayout, defaultLook = table.clone(layout), table.clone(look)
 	assert(EDGES[layout.Edge] and EDGES[layout.Tabs], "DrawerUI: Edge and Tabs are Right, Left, Top or Bottom")
@@ -242,7 +303,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 	end
 
 	-- --- window ---
-	local shell = Builder.Shell(title, UserInputService.KeyboardEnabled)
+	local shell = Builder.Shell(title, UserInputService.KeyboardEnabled or gamepad, options.Search == true)
 	local gui, dim, handle, drawer, scroll = shell.Gui, shell.Dim, shell.Handle, shell.Drawer, shell.Scroll
 
 	type TabRecord = {
@@ -252,6 +313,8 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		layout: (size: Vector2, showName: boolean, paneWidth: number) -> (),
 		card: Frame,
 		pane: ScrollingFrame,
+		slots: { { root: Frame, text: string } }, -- for the search
+		hit: boolean,
 	}
 	type Record = { get: () -> any, set: (value: any) -> (), default: any }
 	local isOpen, destroyed, hovered = false, false, false
@@ -261,8 +324,12 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 	local refreshers: { () -> () } = {} -- labels and Disabled functions, run after every change
 	local painters: { () -> () } = {} -- colors that depend on state, run when the theme changes
 	local drag: Drag? = nil
-	local recording: { key: Enum.KeyCode?, finish: (key: Enum.KeyCode?) -> () }? = nil
-	local toggleAction, panelAction = `DrawerUI/{title}/Toggle`, `DrawerUI/{title}/Panel`
+	local recording: { key: Enum.KeyCode?, combo: string?, finish: (combo: string?) -> () }? = nil
+	local toggleAction, panelAction, padAction = `DrawerUI/{title}/Toggle`, `DrawerUI/{title}/Panel`, `DrawerUI/{title}/Pad`
+	local covered: { [Instance]: GuiObject } = {} -- a control's slot -> the cover that greys it out
+	local query = ""
+	local pad: Gamepad.Gamepad
+	local overlays: Overlays.Overlays
 	local color: { [string]: Color3 } = {}
 
 	local following = false -- the tab bar and the panes scroll as one
@@ -286,6 +353,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		for _, run in refreshers do
 			run()
 		end
+		overlays.Update()
 	end
 
 	-- --- colors ---
@@ -347,16 +415,18 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 
 	local function paintFade()
 		local typing = UserInputService:GetFocusedTextBox()
-		local inUse = hovered or saved.full or drag ~= nil or (typing ~= nil and typing:IsDescendantOf(drawer))
+		local inUse = hovered or saved.full or pad.Active() or drag ~= nil or (typing ~= nil and typing:IsDescendantOf(drawer))
 		tween(shell.Fader, Theme.Tween.Fade, { GroupTransparency = if inUse then 0 else 1 - layout.Opacity / 100 })
 	end
 
 	-- Scrolls just far enough to show all of an object
-	local function reveal(frame: ScrollingFrame, object: GuiObject, axis: Vector2)
+	local function reveal(frame: ScrollingFrame, object: GuiObject, axis: Vector2, instant: boolean?)
 		local low = (object.AbsolutePosition - frame.AbsolutePosition):Dot(axis)
 		local past = low + (object.AbsoluteSize - frame.AbsoluteSize):Dot(axis)
 		local by = if low < 0 then low else math.max(past, 0)
-		if by ~= 0 then
+		if by ~= 0 and instant then
+			frame.CanvasPosition += axis * by
+		elseif by ~= 0 then
 			tween(frame, Theme.Tween.Slide, { CanvasPosition = frame.CanvasPosition + axis * by })
 		end
 	end
@@ -397,6 +467,9 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		local screen = gui.AbsoluteSize
 		-- AbsoluteSize may not have caught up with a Size that was just set
 		local width = if object == drawer then drawer.Size.X.Offset * shell.Scale.Scale else object.AbsoluteSize.X
+		if object.Parent == shell.Overlays then
+			object.Parent = gui -- dragged out of the row it lined up in
+		end
 		object.AnchorPoint = Vector2.zero
 		object.Position = UDim2.fromOffset(
 			math.clamp(point.x, 0, math.max(0, screen.X - width)),
@@ -428,6 +501,99 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 			end)
 		end)
 	end
+
+	-- Pressed with the mouse, a finger or a gamepad.
+	local function onPress(button: TextButton, run: () -> (), adjust: ((by: number) -> ())?)
+		button.Activated:Connect(function()
+			run()
+		end)
+		if button:IsDescendantOf(drawer) then
+			pad.Add({ object = button, press = run, adjust = adjust })
+		end
+	end
+
+	-- The small buttons in the header and on overlays. isOn: lights the ones that switch something.
+	local function windowButton(button: TextButton, isOn: () -> boolean, click: () -> ()): () -> ()
+		local hot = false
+		local function paint()
+			tween(button, Theme.Tween.Hover, {
+				BackgroundColor3 = if hot then color.Hover else color.Card,
+				TextColor3 = if isOn() then color.Accent elseif hot then color.Text else color.Muted,
+			})
+		end
+		table.insert(painters, paint)
+		onHover(button, function(value)
+			hot = value
+			paint()
+		end)
+		onPress(button, function()
+			if os.clock() - draggedAt > 0.25 then
+				click()
+				paint()
+			end
+		end)
+		return paint
+	end
+	overlays = Overlays.New({
+		gui = gui,
+		container = shell.Overlays,
+		saved = saved.overlays,
+		isOpen = function()
+			return isOpen
+		end,
+		place = place,
+		draggable = draggable,
+		windowButton = windowButton,
+		skin = skin,
+		save = queueSave,
+	})
+
+	-- --- gamepad ---
+	local function sideBar(): boolean
+		return layout.Tabs == "Left" or layout.Tabs == "Right"
+	end
+	local function drawHints()
+		shell.Hints.Text = if pad.Active()
+			then "D-pad  Move     A  Select     LB / RB  Tab     B  Close"
+			else `Q / E  Tab     Esc  Close     {look.ToggleKey}  Open / close`
+	end
+	pad = Gamepad.New({
+		drawer = drawer,
+		ring = shell.Ring,
+		region = function(object)
+			if object:IsDescendantOf(scroll) then
+				return "Body"
+			elseif object:IsDescendantOf(shell.Tabs) then
+				return "Tabs"
+			end
+			return if object:IsDescendantOf(shell.Header) then "Header" else "Search"
+		end,
+		reveal = function(object)
+			if object:IsDescendantOf(shell.Tabs) then
+				reveal(shell.Tabs, object, if sideBar() then Vector2.yAxis else Vector2.xAxis, true)
+				return
+			end
+			for _, tab in tabs do
+				if object:IsDescendantOf(tab.card) then
+					if columns() then
+						reveal(scroll, tab.pane, Vector2.xAxis, true)
+						reveal(tab.pane, object, Vector2.yAxis, true)
+					else
+						reveal(scroll, object, Vector2.yAxis, true)
+					end
+				end
+			end
+		end,
+		tabsBeside = sideBar,
+		tabsAllowed = function()
+			return look.PadTabs
+		end,
+		covered = covered,
+		changed = function()
+			drawHints()
+			paintFade()
+		end,
+	})
 
 	-- --- layout ---
 	local slide: Tween? = nil
@@ -476,7 +642,12 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		end
 
 		shell.Main.Visible = not minimized
-		shell.Hints.Visible = not minimized and UserInputService.KeyboardEnabled
+		shell.Hints.Visible = not minimized and shell.Hints.Size.Y.Offset > 0
+		shell.Search.Visible = not minimized and options.Search == true
+		-- overlays line up away from the drawer
+		local overRight, overDown = layout.Edge == "Left" and not floating, layout.Edge == "Top" and not floating
+		shell.OverlayList.HorizontalAlignment = if overRight then Enum.HorizontalAlignment.Right else Enum.HorizontalAlignment.Left
+		shell.OverlayList.VerticalAlignment = if overDown then Enum.VerticalAlignment.Bottom else Enum.VerticalAlignment.Top
 		shell.Minimize.Visible = floating and not full
 		shell.Fade.Visible = floating
 		shell.Corner.Visible = floating and not full and not minimized
@@ -530,7 +701,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 			then paneWidth
 			elseif fixed then (if upright then layout.TabHeight else layout.TabWidth)
 			else Config.Share(
-				(if upright then height - size.Header - shell.Hints.Size.Y.Offset else width) - margin * 2,
+				(if upright then height + shell.Main.Size.Y.Offset else width) - margin * 2,
 				#tabs,
 				gap,
 				if upright then size.Tab.Y else size.Tab.X
@@ -542,6 +713,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 			tab.paint()
 		end
 		paintFade()
+		overlays.Layout()
 		refresh()
 	end
 
@@ -608,30 +780,69 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		end
 	end
 
-	local function stopRecording(key: Enum.KeyCode?)
+	local function stopRecording(combo: string?)
 		local stopped = recording
 		if stopped then
 			recording = nil
-			stopped.finish(key)
+			stopped.finish(combo)
 		end
 	end
 
 	local show: (open: boolean) -> ()
 
 	local function onPanelKey(_: string, state: Enum.UserInputState, input: InputObject): Enum.ContextActionResult
-		if recording or not aimed() then
+		local key, begin = input.KeyCode, state == Enum.UserInputState.Begin
+		if recording then
+			if begin and key == Enum.KeyCode.ButtonB then
+				stopRecording(nil)
+			end
 			return Enum.ContextActionResult.Pass
 		end
-		if state == Enum.UserInputState.Begin then
-			if input.KeyCode == Enum.KeyCode.ButtonB then
-				show(false)
-			elseif input.KeyCode == Enum.KeyCode.Q or input.KeyCode == Enum.KeyCode.ButtonL1 then
-				stepTab(-1)
-			else
-				stepTab(1)
+		if not table.find(PAD_KEYS, key) then
+			if not aimed() then
+				return Enum.ContextActionResult.Pass
+			end
+			if begin then
+				stepTab(if key == Enum.KeyCode.Q then -1 else 1)
+			end
+			return Enum.ContextActionResult.Sink -- the game must not act on these too
+		end
+
+		-- A gamepad has no pointer to aim with: over a floating window its buttons are the game's, unless it opened the window
+		if layout.Mode == "Floating" and not saved.full and not pad.Active() then
+			return Enum.ContextActionResult.Pass
+		end
+		if begin or input.Position.Magnitude >= Theme.PadDeadzone then -- a resting stick still sends small changes
+			pad.Start()
+		end
+		if key == Enum.KeyCode.Thumbstick1 or string.find(key.Name, "^DPad") then
+			pad.Input(key, begin, input.Position)
+		elseif begin and key == Enum.KeyCode.ButtonA then
+			pad.Press()
+		elseif begin and key == Enum.KeyCode.ButtonB then
+			show(false)
+		elseif begin then
+			stepTab(if key == Enum.KeyCode.ButtonL1 then -1 else 1)
+			for _, tab in tabs do
+				if tab.name == currentTab then
+					pad.Focus(tab.card)
+				end
 			end
 		end
-		return Enum.ContextActionResult.Sink -- the game must not act on these too
+		return Enum.ContextActionResult.Sink
+	end
+
+	-- Roblox's own gamepad navigation would move a second highlight behind the panel
+	local navigation: boolean? = nil
+	local function holdNavigation(hold: boolean)
+		if hold and gamepad and navigation == nil then
+			navigation = GuiService.GuiNavigationEnabled
+			GuiService.GuiNavigationEnabled = false
+			GuiService.SelectedObject = nil
+		elseif not hold and navigation ~= nil then
+			GuiService.GuiNavigationEnabled = navigation
+			navigation = nil
+		end
 	end
 
 	function show(open: boolean)
@@ -647,20 +858,19 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		local dimmed = if drawer.Visible then dim.BackgroundTransparency else 1
 		if open then
 			applyLayout() -- the screen may have changed size
-			ContextActionService:BindActionAtPriority(
-				panelAction,
-				onPanelKey,
-				false,
-				Enum.ContextActionPriority.High.Value,
-				Enum.KeyCode.Q,
-				Enum.KeyCode.E,
-				Enum.KeyCode.ButtonL1,
-				Enum.KeyCode.ButtonR1,
-				Enum.KeyCode.ButtonB
-			)
+			holdNavigation(true)
+			local keys = { Enum.KeyCode.Q, Enum.KeyCode.E }
+			if gamepad then
+				table.move(PAD_KEYS, 1, #PAD_KEYS, 3, keys)
+			end
+			local priority = Enum.ContextActionPriority.High.Value
+			ContextActionService:BindActionAtPriority(panelAction, onPanelKey, false, priority, table.unpack(keys))
 		else
 			endDrag()
 			stopRecording(nil)
+			pad.Stop()
+			holdNavigation(false)
+			overlays.Layout()
 			hovered = false
 			ContextActionService:UnbindAction(panelAction)
 			local typing = UserInputService:GetFocusedTextBox()
@@ -702,44 +912,48 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		for _, paint in painters do
 			paint()
 		end
-		shell.Hints.Text = `Q / E  Tab     Esc  Close     {look.ToggleKey.Name}  Open / close`
+		drawHints()
+		shell.Ring.BackgroundTransparency = if look.PadFocus == "Fill" then Theme.PadTransparency else 1
+		shell.RingStroke.Color = if look.PadFocus == "Fill" then color.Accent else color.Text
 		ContextActionService:UnbindAction(toggleAction)
-		if look.ToggleKey ~= Enum.KeyCode.None then
+		local key = Config.KeyOf(look.ToggleKey)
+		if key and key ~= Enum.KeyCode.None then
 			ContextActionService:BindActionAtPriority(toggleAction, function(_: string, state: Enum.UserInputState)
-				if state == Enum.UserInputState.Begin and not recording then
+				if recording or comboOf(key) ~= look.ToggleKey then
+					return Enum.ContextActionResult.Pass
+				end
+				if state == Enum.UserInputState.Begin then
 					show(not isOpen)
 				end
 				return Enum.ContextActionResult.Sink
-			end, false, Enum.ContextActionPriority.High.Value, look.ToggleKey)
+			end, false, Enum.ContextActionPriority.High.Value, key)
 		end
 		applyLayout()
 	end
 
 	-- --- input ---
+	if gamepad then
+		-- View opens and closes. With several windows only the newest one gets the press.
+		ContextActionService:BindActionAtPriority(padAction, function(_: string, state: Enum.UserInputState)
+			if state == Enum.UserInputState.Begin then
+				if isOpen then
+					show(false)
+				else
+					show(true)
+					pad.Start()
+					for _, tab in tabs do
+						if tab.name == currentTab then
+							pad.Focus(tab.card)
+						end
+					end
+				end
+			end
+			return Enum.ContextActionResult.Sink
+		end, false, Enum.ContextActionPriority.High.Value, Enum.KeyCode.ButtonSelect)
+	end
 	dim.Activated:Connect(function()
 		show(false)
 	end)
-	-- The buttons in the header. isOn: lights the ones that switch something.
-	local function windowButton(button: TextButton, isOn: () -> boolean, click: () -> ())
-		local hot = false
-		local function paint()
-			tween(button, Theme.Tween.Hover, {
-				BackgroundColor3 = if hot then color.Hover else color.Card,
-				TextColor3 = if isOn() then color.Accent elseif hot then color.Text else color.Muted,
-			})
-		end
-		table.insert(painters, paint)
-		onHover(button, function(value)
-			hot = value
-			paint()
-		end)
-		button.Activated:Connect(function()
-			if os.clock() - draggedAt > 0.25 then
-				click()
-				paint()
-			end
-		end)
-	end
 	local function windowSwitch(button: TextButton, key: string)
 		local state = saved :: any
 		windowButton(button, function()
@@ -793,17 +1007,21 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 	hoverBox(handle)
 	gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(applyLayout)
 
-	local pressed: { (key: Enum.KeyCode) -> () } = {} -- keybinds
+	local pressed: { (combo: string) -> () } = {} -- keybinds
 	local connections = {
 		UserInputService.InputBegan:Connect(function(input, processed)
+			if not string.find(input.UserInputType.Name, "^Gamepad") then
+				pad.Stop() -- the mouse, a finger or the keyboard took over
+			end
 			if input.UserInputType ~= Enum.UserInputType.Keyboard then
 				return
 			end
+			local combo = comboOf(input.KeyCode)
 			if recording then
-				recording.key = input.KeyCode
+				recording.key, recording.combo = input.KeyCode, combo
 			elseif not processed then
 				for _, run in pressed do
-					run(input.KeyCode)
+					run(combo)
 				end
 			end
 		end),
@@ -819,7 +1037,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 			-- Recorded on release: on the press, the new key would already open or close the drawer
 			if recording and recording.key and recording.key == input.KeyCode then
 				local clear = input.KeyCode == Enum.KeyCode.Backspace or input.KeyCode == Enum.KeyCode.Delete
-				stopRecording(if clear then Enum.KeyCode.None else input.KeyCode)
+				stopRecording(if clear then "None" else recording.combo)
 			end
 		end),
 		UserInputService.TextBoxFocusReleased:Connect(paintFade),
@@ -849,6 +1067,10 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		end
 		ContextActionService:UnbindAction(toggleAction)
 		ContextActionService:UnbindAction(panelAction)
+		ContextActionService:UnbindAction(padAction)
+		pad.Stop()
+		holdNavigation(false)
+		overlays.Destroy()
 		if windows[title] == window then
 			windows[title] = nil :: any
 		end
@@ -856,7 +1078,113 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 	end
 	gui.Destroying:Connect(destroy)
 
+	-- --- toasts and logs ---
+	local toastCount = 0
+	local function toast(message: string, level: string?, seconds: number?)
+		local ui = Builder.Toast(message, Theme.Levels[level or "Info"] or Theme.Levels.Info)
+		skin(ui.Button)
+		local shown = shell.Toasts:GetChildren()
+		if #shown > Theme.ToastMax then -- the list layout is a child too
+			for _, child in shown do
+				if child:IsA("TextButton") then
+					child:Destroy() -- the oldest
+					break
+				end
+			end
+		end
+		toastCount += 1
+		ui.Button.LayoutOrder = toastCount
+		ui.Button.Parent = shell.Toasts
+		ui.Button.Activated:Connect(function()
+			ui.Button:Destroy()
+		end)
+		local time = seconds or Theme.ToastTime
+		ui.Bar.Visible = time > 0
+		if time > 0 then
+			-- The bar's shrinking is the timer, so it runs with reduced motion too, unseen. Hovering pauses it.
+			ui.Bar.BackgroundTransparency = if look.ReduceMotion or GuiService.ReducedMotionEnabled then 1 else 0
+			local timer = TweenService:Create(
+				ui.Bar,
+				TweenInfo.new(time, Enum.EasingStyle.Linear),
+				{ Size = UDim2.new(0, 0, 0, Theme.Size.TabMark) }
+			)
+			timer.Completed:Connect(function(state)
+				if state == Enum.PlaybackState.Completed then
+					ui.Button:Destroy()
+				end
+			end)
+			timer:Play()
+			onHover(ui.Button, function(hot)
+				if hot then
+					timer:Pause()
+				else
+					timer:Play()
+				end
+			end)
+		end
+	end
+
+	local logs: { LogEntry } = {}
+	local logAdded: ((entry: LogEntry) -> ())? = nil -- set by the Logs tab
+	local logCleared: (() -> ())? = nil
+	local function log(message: string, level: string?)
+		local entry = {
+			time = os.date("%H:%M:%S") :: string,
+			level = if level and Theme.Levels[level] then level else "Info",
+			message = message,
+		}
+		table.insert(logs, entry)
+		if #logs > Theme.LogMax then
+			table.remove(logs, 1)
+		end
+		if logAdded then
+			logAdded(entry)
+		end
+	end
+	local function clearLog()
+		table.clear(logs)
+		if logCleared then
+			logCleared()
+		end
+	end
+
 	-- --- tabs ---
+	local function applySearch()
+		local any = false
+		for _, tab in tabs do
+			-- a section whose name matches keeps all its controls
+			local all = query == "" or string.find(string.lower(tab.name), query, 1, true) ~= nil
+			tab.hit = false
+			for _, slot in tab.slots do
+				slot.root.Visible = all or string.find(slot.text, query, 1, true) ~= nil
+				tab.hit = tab.hit or slot.root.Visible
+			end
+			any = any or tab.hit
+			tab.paint()
+		end
+		shell.NoMatches.Visible = not any and #tabs > 0
+		scroll.CanvasPosition = Vector2.zero
+	end
+	local function search(text: string)
+		local new = string.lower(string.match(text, "^%s*(.-)%s*$") :: string)
+		if new ~= query then
+			query = new
+			applySearch()
+		end
+	end
+	if options.Search then
+		hoverBox(shell.Query)
+		shell.Query:GetPropertyChangedSignal("Text"):Connect(function()
+			search(shell.Query.Text)
+		end)
+		pad.Add({
+			object = shell.Query,
+			press = function()
+				shell.Query:CaptureFocus()
+			end,
+		})
+	end
+
 	local jumping = false -- a tab click is scrolling the list: the tab stays lit even if its section can't reach the top
 	local function light(name: string)
 		if currentTab ~= name then
@@ -888,7 +1216,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 			paintTabs()
 			return
 		end
-		if layout.Pages or jumping then
+		if layout.Pages or jumping or query ~= "" then
 			return
 		end
 		local at = tabs[1]
@@ -902,7 +1230,8 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		end
 	end)
 
-	local function addTab(_: any, tabOptions: { Name: string, Icon: string? }): Tab
+	type Mount = (row: GuiObject, disabled: (() -> boolean)?, text: string?) -> ()
+	local function addTab(_: any, tabOptions: { Name: string, Icon: string? }): (Tab, Mount)
 		local name, icon = tabOptions.Name, tabOptions.Icon
 		for _, other in tabs do
 			assert(other.name ~= name, `DrawerUI: there is already a tab called "{name}"`)
@@ -920,15 +1249,19 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		skin(pane)
 
 		local hot = false
+		local record: TabRecord
 		local function paintTab()
 			local cols = columns()
 			local on = if cols then inView(pane) else currentTab == name
+			local hit = query == "" or record.hit
 			tween(built.Button, Theme.Tween.Hover, {
 				BackgroundColor3 = if on or hot then color.Hover else color.Background,
 				TextColor3 = if on or hot then color.Text else color.Muted,
 			})
 			built.Mark.BackgroundTransparency = if on then 0 else 1
-			card.Visible = on or cols or not layout.Pages
+			-- while searching, every section with a match shows
+			card.Visible = if query ~= "" then hit else on or cols or not layout.Pages
+			pane.Visible = cols and hit
 		end
 		local function layoutTab(tabSize: Vector2, showName: boolean, paneWidth: number)
 			local size, side, cols = Theme.Size, layout.Tabs, columns()
@@ -936,7 +1269,6 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 			built.Button.Size = UDim2.fromOffset(tabSize.X, tabSize.Y)
 			built.Button.Text = if showName then (if icon then `{icon} {name}` else name) else letter
 			built.Button.TextSize = if showName then Theme.TextSize.Small else Theme.TextSize.Icon
-			pane.Visible = cols
 			pane.Size = UDim2.new(0, paneWidth, 1, 0)
 			local parent = if cols then pane else scroll
 			if card.Parent ~= parent then
@@ -955,7 +1287,9 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		end)
 
 		local function select()
-			local other = currentTab ~= name
+			local other = currentTab ~= name or query ~= ""
+			shell.Query.Text = ""
+			search("")
 			light(name)
 			if not following then
 				local upright = layout.Tabs == "Left" or layout.Tabs == "Right"
@@ -988,21 +1322,34 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 			saved.page = name
 			queueSave()
 		end
-		table.insert(tabs, { name = name, select = selectByUser, paint = paintTab, layout = layoutTab, card = card, pane = pane })
+		record = {
+			name = name,
+			select = selectByUser,
+			paint = paintTab,
+			layout = layoutTab,
+			card = card,
+			pane = pane,
+			slots = {},
+			hit = false,
+		}
+		table.insert(tabs, record)
 		table.insert(painters, paintTab)
-		built.Button.Activated:Connect(selectByUser)
+		onPress(built.Button, selectByUser)
 		if not currentTab or saved.page == name then
 			light(name)
 		end
 		applyLayout() -- the bar shows from the second tab on
 
 		local rows = 1 -- the card's heading is 1
-		local function mount(row: GuiObject, disabled: (() -> boolean)?)
+		-- text: what the search looks in, if not the control's name
+		local function mount(row: GuiObject, disabled: (() -> boolean)?, text: string?)
 			rows += 1
 			local slot = Builder.Slot(row)
 			slot.Root.LayoutOrder = rows
 			slot.Root.Parent = card
 			skin(slot.Root)
+			covered[slot.Root] = slot.Cover
+			table.insert(record.slots, { root = slot.Root, text = string.lower(text or row.Name) })
 			if disabled then
 				local function gate()
 					slot.Cover.Visible = disabled()
@@ -1084,6 +1431,45 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 			bar.Thumb.Position = UDim2.fromScale(alpha, 0.5)
 		end
 
+		-- Three bars and a hex box that edit one color. Returns a function that shows it.
+		local function bindPicker(
+			bars: { Builder.Bar },
+			box: TextBox,
+			get: () -> Color3,
+			set: (value: Color3) -> ()
+		): () -> ()
+			local hsv = { 0, 0, 0 } -- kept: a grey has no hue, so it can't be read back from the color
+			local function paint()
+				local value = get()
+				if Color3.fromHSV(hsv[1], hsv[2], hsv[3]) ~= value then
+					hsv = { value:ToHSV() }
+				end
+				for index, bar in bars do
+					paintBar(bar, hsv[index])
+				end
+				box.Text = Config.Encode(value)
+			end
+			for index, bar in bars do
+				local function change(alpha: number)
+					hsv[index] = math.clamp(alpha, 0, 1)
+					set(Color3.fromHSV(hsv[1], hsv[2], hsv[3]))
+				end
+				dragBar(bar, change)
+				pad.Add({
+					object = bar.Hit,
+					adjust = function(by)
+						change(hsv[index] + by * 0.02)
+					end,
+				})
+			end
+			box.FocusLost:Connect(function()
+				set(Config.CleanColor(box.Text) or get())
+				paint()
+			end)
+			hoverBox(box)
+			return paint
+		end
+
 		local tab: Tab = {
 			AddToggle = function(_: any, o: ToggleOptions)
 				local ui = Builder.Toggle(o.Name)
@@ -1097,7 +1483,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 						BackgroundColor3 = if on then color.OnAccent else color.Text,
 					})
 				end)
-				ui.Row.Activated:Connect(function()
+				onPress(ui.Row, function()
 					element:Set(not element:Get())
 				end)
 				hoverRow(ui.Row)
@@ -1132,6 +1518,25 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 						waiting = nil
 					end
 				end)
+				local function apply()
+					if waiting then
+						element:Set(waiting)
+						waiting = nil
+					end
+				end
+				pad.Add({
+					object = ui.Row,
+					adjust = function(by)
+						local value = clean((waiting or element:Get()) + by * increment) :: number
+						if o.Live == false then
+							waiting = value
+							paint(value)
+						else
+							element:Set(value)
+						end
+					end,
+					release = apply,
+				})
 				ui.Value.FocusLost:Connect(function()
 					local typed = string.match(ui.Value.Text, "-?%d*%.?%d+")
 					element:Set(tonumber(typed) or element:Get())
@@ -1144,30 +1549,91 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 			AddColorPicker = function(_: any, o: ColorOptions)
 				local ui = Builder.Color(o.Name)
 				mount(ui.Row, o.Disabled)
-				local hsv = { 0, 0, 0 } -- kept: a grey has no hue, so it can't be read back from the color
-				local element = bind(o.Name, o.Default, o.Flag, o.Callback, Config.CleanColor, function(value: Color3)
-					if Color3.fromHSV(hsv[1], hsv[2], hsv[3]) ~= value then
-						hsv = { value:ToHSV() }
-					end
-					for index, bar in ui.Bars do
-						paintBar(bar, hsv[index])
-					end
+				local element: Element<Color3>
+				local current = o.Default
+				local paint = bindPicker(ui.Bars, ui.Value, function()
+					return current
+				end, function(value)
+					element:Set(value)
+				end)
+				element = bind(o.Name, o.Default, o.Flag, o.Callback, Config.CleanColor, function(value: Color3)
+					current = value
+					paint()
 					ui.Swatch.BackgroundColor3 = value
-					ui.Value.Text = Config.Encode(value)
 				end)
-				for index, bar in ui.Bars do
-					dragBar(bar, function(alpha)
-						hsv[index] = alpha
-						element:Set(Color3.fromHSV(hsv[1], hsv[2], hsv[3]))
-					end)
-				end
-				ui.Value.FocusLost:Connect(function()
-					element:Set(ui.Value.Text :: any)
-				end)
-				ui.Swatch.Activated:Connect(function()
+				onPress(ui.Swatch, function()
 					ui.Picker.Visible = not ui.Picker.Visible
 				end)
-				hoverBox(ui.Value)
+				hoverRow(ui.Row)
+				return element
+			end,
+
+			AddPalette = function(_: any, o: PaletteOptions)
+				local ui = Builder.Palette(o.Name)
+				mount(ui.Row, o.Disabled)
+				local max = o.Max or 12
+				local element: Element<{ Color3 }>
+				local colors: { Color3 } = {}
+				local swatches: { TextButton } = {}
+				local open: number? = nil -- the swatch being edited
+				local paintPicker: () -> ()
+				local function paint()
+					while #swatches > #colors do
+						(table.remove(swatches) :: TextButton):Destroy()
+					end
+					while #swatches < #colors do
+						local index = #swatches + 1
+						local swatch = Builder.Swatch()
+						swatch.LayoutOrder = index
+						swatch.Parent = ui.Swatches
+						skin(swatch)
+						table.insert(swatches, swatch)
+						onPress(swatch, function()
+							open = if open == index then nil else index
+							paint()
+						end)
+					end
+					if open and open > #colors then
+						open = nil
+					end
+					for index, swatch in swatches do
+						swatch.BackgroundColor3 = colors[index]
+						local stroke = swatch:FindFirstChildOfClass("UIStroke") :: UIStroke
+						stroke.Color = if index == open then color.Accent else color.Border
+					end
+					ui.Add.Visible = #colors < max
+					ui.Picker.Visible = open ~= nil
+					if open then
+						paintPicker()
+					end
+				end
+				paintPicker = bindPicker(ui.Bars, ui.Value, function()
+					return colors[open or 1] or Color3.new()
+				end, function(value)
+					local new = table.clone(colors)
+					new[open or 1] = value
+					element:Set(new)
+				end)
+				element = bind(o.Name, o.Default, o.Flag, o.Callback, function(raw: any): { Color3 }?
+					return Config.CleanColors(raw, max)
+				end, function(value: { Color3 })
+					colors = value
+					paint()
+				end)
+				onPress(ui.Add, function()
+					local new = table.clone(colors)
+					table.insert(new, new[#new] or look.Accent)
+					open = #new
+					element:Set(new)
+				end)
+				onPress(ui.Remove, function()
+					local new = table.clone(colors)
+					table.remove(new, open or #new)
+					open = nil
+					element:Set(new)
+				end)
+				hoverBox(ui.Add)
+				hoverBox(ui.Remove)
 				hoverRow(ui.Row)
 				return element
 			end,
@@ -1176,24 +1642,24 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 				local ui = Builder.Keybind(o.Name)
 				mount(ui.Row, o.Disabled)
 				local lightKey = hoverBox(ui.Button)
-				local element = bind(o.Name, o.Default, o.Flag, o.Callback, Config.CleanKey, function(key: Enum.KeyCode)
-					ui.Button.Text = key.Name
+				local element = bind(o.Name, o.Default :: string, o.Flag, o.Callback, Config.CleanKey, function(combo: string)
+					ui.Button.Text = combo
 				end)
-				ui.Button.Activated:Connect(function()
+				onPress(ui.Button, function()
 					stopRecording(nil)
 					ui.Button.Text = "Press a key…" -- Backspace clears it
 					lightKey(true)
 					recording = {
-						finish = function(key: Enum.KeyCode?)
+						finish = function(combo: string?)
 							lightKey(false)
-							element:Set(key or element:Get())
+							element:Set(combo or element:Get())
 						end,
 					}
 				end)
 				local onPressed = o.Pressed
 				if onPressed then
-					table.insert(pressed, function(key)
-						if key == element:Get() and not (o.Disabled and o.Disabled()) then
+					table.insert(pressed, function(combo)
+						if combo == element:Get() and not (o.Disabled and o.Disabled()) then
 							task.spawn(onPressed)
 						end
 					end)
@@ -1226,11 +1692,14 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 					ui.Menu.Visible = visible
 					paintButton()
 				end
-				ui.Button.Activated:Connect(function()
+				onPress(ui.Button, function()
 					setMenu(not ui.Menu.Visible)
+				end, function(by) -- left and right on a gamepad: the option before or after
+					local index = table.find(o.Options, element:Get()) or 1
+					element:Set(o.Options[(index - 1 + by) % #o.Options + 1])
 				end)
 				for _, choice in ui.Options do
-					choice.Activated:Connect(function()
+					onPress(choice, function()
 						element:Set(choice.Name)
 						setMenu(false)
 					end)
@@ -1255,7 +1724,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 					end
 				end)
 				for _, chip in ui.Options do
-					chip.Activated:Connect(function()
+					onPress(chip, function()
 						local picked = table.clone(element:Get())
 						local index = table.find(picked, chip.Name)
 						if index then
@@ -1285,6 +1754,12 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 						element:Set(ui.Box.Text)
 					end
 				end)
+				pad.Add({
+					object = ui.Box,
+					press = function()
+						ui.Box:CaptureFocus()
+					end,
+				})
 				hoverBox(ui.Box)
 				hoverRow(ui.Row)
 				return element
@@ -1296,7 +1771,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 				mount(ui.Row, o.Disabled)
 				local busy, presses = false, 0
 				local askedAt = -math.huge
-				ui.Button.Activated:Connect(function()
+				onPress(ui.Button, function()
 					if busy then
 						return
 					end
@@ -1319,6 +1794,8 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 					busy = false
 					if not ok then
 						warn(`DrawerUI: "{o.Name}" failed: {err}`)
+						toast(tostring(err), "Error")
+						log(`{o.Name}: {err}`, "Error")
 					end
 					ui.Mark.Text = if ok then "✓" else "✕"
 					refresh()
@@ -1341,18 +1818,152 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 				else
 					label.Text = text
 				end
-				mount(label)
+				mount(label, nil, if type(text) == "string" then text else "")
 			end,
 		}
-		return tab
+		return tab, mount
 	end
 
-	window.AddTab = addTab
+	-- --- built-in tabs ---
+	local function addLogsTab()
+		local _, mount = addTab(nil, { Name = "Logs", Icon = "📜" })
+		local ui = Builder.Log()
+		mount(ui.Row, nil, "logs")
+		local lines: { TextLabel } = {}
+		local filter = ""
+		local stick = true -- at the end: keep following new lines
+
+		local function plain(entry: LogEntry): string
+			return `[{entry.time}] {string.upper(entry.level)} {entry.message}`
+		end
+		local function add(entry: LogEntry)
+			if not string.find(string.lower(plain(entry)), filter, 1, true) then
+				return
+			end
+			local list = ui.List
+			stick = list.CanvasPosition.Y >= list.AbsoluteCanvasSize.Y - list.AbsoluteWindowSize.Y - Theme.Size.Control
+			local message = string.gsub(entry.message, "[&<>\"']", ESCAPES)
+			local levelColor = Theme.Levels[entry.level]:ToHex()
+			local line = Builder.LogLine(
+				`<font color="{Theme.Log.Time}">{entry.time}</font> <font color="#{levelColor}"><b>{string.upper(entry.level)}</b></font> {message}`
+			)
+			line.LayoutOrder = if #lines > 0 then lines[#lines].LayoutOrder + 1 else 1
+			line.Parent = list
+			table.insert(lines, line)
+			if #lines > Theme.LogMax then
+				(table.remove(lines, 1) :: TextLabel):Destroy()
+			end
+		end
+		local function redraw()
+			for _, line in lines do
+				line:Destroy()
+			end
+			table.clear(lines)
+			for _, entry in logs do
+				add(entry)
+			end
+			stick = true
+		end
+		ui.List:GetPropertyChangedSignal("AbsoluteCanvasSize"):Connect(function()
+			if stick then
+				ui.List.CanvasPosition = Vector2.new(0, ui.List.AbsoluteCanvasSize.Y)
+			end
+		end)
+		ui.Filter:GetPropertyChangedSignal("Text"):Connect(function()
+			filter = string.lower(ui.Filter.Text)
+			redraw()
+		end)
+		pad.Add({
+			object = ui.Filter,
+			press = function()
+				ui.Filter:CaptureFocus()
+			end,
+		})
+		onPress(ui.Copy, function() -- first, so that a quick press on a gamepad doesn't clear the log
+			if not setclipboard then
+				toast("This executor has no setclipboard", "Error")
+				return
+			end
+			local all = { `drawer-ui v{Config.Version}` }
+			for _, entry in logs do
+				table.insert(all, plain(entry))
+			end
+			setclipboard(table.concat(all, "\n"))
+			toast("Copied to clipboard", "Success")
+		end)
+		onPress(ui.Clear, clearLog)
+		pad.Add({ object = ui.List, scroll = ui.List })
+		for _, box in { ui.Filter, ui.Copy, ui.Clear } :: { any } do
+			hoverBox(box)
+		end
+		logAdded, logCleared = add, redraw
+		redraw()
+	end
+
+	local overlayList: { Overlays.Overlay } = {}
+	local overlaysTab: Tab? = nil
+	local function addOverlaySwitches(overlay: Overlays.Overlay)
+		local tab = overlaysTab
+		if not tab then
+			return
+		end
+		local show_ = tab:AddToggle({
+			Name = overlay.name,
+			Default = overlay.get("show"),
+			Callback = function(value)
+				overlay.set("show", value)
+			end,
+		})
+		local pin = tab:AddToggle({
+			Name = `{overlay.name}: pinned`,
+			Default = overlay.get("pin"),
+			Callback = function(value)
+				overlay.set("pin", value)
+			end,
+			Disabled = function()
+				return not overlay.get("show")
+			end,
+		})
+		overlay.onChange = function()
+			show_:Set(overlay.get("show"))
+			pin:Set(overlay.get("pin"))
+		end
+	end
+	local function addOverlay(overlay: Overlays.Overlay)
+		table.insert(overlayList, overlay)
+		addOverlaySwitches(overlay)
+	end
+
+	window.AddTab = function(self: any, tabOptions: { Name: string, Icon: string? }): Tab
+		return (addTab(self, tabOptions))
+	end
+	window.AddLogsTab = addLogsTab
+	window.AddOverlaysTab = function()
+		local tab = addTab(nil, { Name = "Overlays", Icon = "📊" })
+		overlaysTab = tab
+		tab:AddLabel("Small windows over the game. Drag them while this panel is open. Pinned ones stay when it closes, and clicks go through them.")
+		for _, overlay in overlayList do
+			addOverlaySwitches(overlay)
+		end
+	end
+	window.AddOverlay = function(_: any, overlayOptions: Overlays.Options)
+		addOverlay(overlays.Add(overlayOptions))
+	end
+	window.AddPerformanceOverlay = function()
+		addOverlay(overlays.AddPerformance())
+	end
+	window.Toast = function(_: any, message: string, level: string?, seconds: number?)
+		toast(tostring(message), level, seconds)
+	end
+	window.Log = function(_: any, message: string, level: string?)
+		log(tostring(message), level)
+	end
+	window.ClearLog = clearLog
 	window.AddLayoutTab = function()
-		BuiltinTabs.Layout(addTab(nil, { Name = "Layout", Icon = "🧩" }), layout, defaultLayout, applyLayout, columns)
+		BuiltinTabs.Layout((addTab(nil, { Name = "Layout", Icon = "🧩" })), layout, defaultLayout, applyLayout, columns)
 	end
 	window.AddSettingsTab = function()
-		BuiltinTabs.Settings(addTab(nil, { Name = "Settings", Icon = "🛠️" }), look, defaultLook, {
+		BuiltinTabs.Settings((addTab(nil, { Name = "Settings", Icon = "🛠️" })), look, defaultLook, {
 			Apply = applyLook,
 			Export = function()
 				local values = {}
@@ -1374,10 +1985,11 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 				for _, record in records do
 					record.set(record.default)
 				end
+				overlays.Reset()
 				queueSave()
 				applyLook()
 			end,
-		})
+		}, gamepad)
 	end
 	window.Open = function()
 		show(true)

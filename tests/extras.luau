@@ -1,0 +1,243 @@
+-- Gamepad, search, logs, toasts, overlays and palettes: lune run tests/extras
+local h = require("./harness")
+local roblox = require("@lune/roblox")
+local task = require("@lune/task")
+local env, services, root, bound, input, gui, files, printed, genv = h.env, h.services, h.root, h.bound, h.input, h.gui, h.files, h.printed, h.genv
+local run, key, click, is = h.run, h.key, h.click, h.is
+local Enum = roblox.Enum
+
+h.test(function()
+	local V2 = roblox.Vector2
+	run("playground.lua")
+	local screen = root:find("DrawerUI_drawer-ui playground")
+	local drawer, scroll, tabs, pages, ring = screen:find("Drawer"), screen:find("Scroll"), screen:find("Tabs"), screen:find("Pages"), screen:find("Ring")
+	local ALIAS = "DrawerUI/drawer-ui playground/"
+	local Window = genv.DrawerUIWindows["drawer-ui playground"]
+	local function pick(tab, name, option) click(pages:find(tab):find(name):find(option)) end
+
+	-- toasts
+	local toasts = screen:find("Toasts")
+	local function messages()
+		local list = {}
+		for _, child in toasts.children do
+			if child.Name == "Toast" then table.insert(list, child:find("Message").Text) end
+		end
+		return table.concat(list, ",")
+	end
+	for i = 1, 7 do Window:Toast(`t{i}`) end
+	is(messages(), "t3,t4,t5,t6,t7", "at most five, oldest go first")
+	click(toasts:find("Toast"))
+	is(messages(), "t4,t5,t6,t7", "a click dismisses")
+	Window:Toast("stays", "Error", 0)
+	is(toasts.children[#toasts.children]:find("Bar").Visible, false, "0 seconds: no timer")
+	for _, child in table.clone(toasts.children) do if child.Name == "Toast" then child:Destroy() end end
+
+	-- logs
+	local logs = pages:find("Logs"):find("Lines")
+	local function lines()
+		local n = 0
+		for _, child in logs.children do if child.Name == "Line" then n += 1 end end
+		return n
+	end
+	is(lines(), 1, "logged at the start")
+	Window:Log("a <b> & c", "Warn")
+	is(string.find(logs.children[#logs.children].Text, "a &lt;b&gt; &amp; c", 1, true) ~= nil, true, "markup is shown, not parsed")
+	Window:Log("other")
+	pages:find("Logs"):find("Filter").Text = "warn"
+	task.wait(0.05)
+	is(lines(), 1, "filter by level")
+	click(pages:find("Logs"):find("Copy"))
+	is(string.find(env.clipboard, "WARN a <b> & c", 1, true) ~= nil and string.find(env.clipboard, "INFO other", 1, true) ~= nil, true, "copy takes every line, as plain text")
+	pages:find("Logs"):find("Filter").Text = ""
+	for i = 1, 510 do Window:Log(i) end
+	task.wait(0.05)
+	is(lines(), 500, "at most 500 lines")
+	click(pages:find("Logs"):find("Clear"))
+	is(lines(), 0, "cleared")
+
+	-- search
+	click(screen:find("Handle"))
+	local query = screen:find("Query")
+	query.Text = " DROPDOWN "
+	task.wait(0.05)
+	is(pages:find("Controls").Visible, true, "section with a match shows")
+	is(pages:find("Dropdown").Visible, true, "matching control shows")
+	is(pages:find("A switch").Visible, false, "others don't")
+	is(pages:find("Settings").Visible, false, "nor sections without a match")
+	query.Text = "settings"
+	task.wait(0.05)
+	is(pages:find("Settings"):find("Theme").Visible, true, "a section's name matches all its controls")
+	query.Text = "zzz"
+	task.wait(0.05)
+	is(screen:find("NoMatches").Visible, true, "no matches")
+	click(tabs:find("Text"))
+	is(query.Text, "", "picking a tab ends the search")
+	is(pages:find("A switch").Visible and not pages:find("Controls").Visible, true, "back to one page")
+
+	-- overlays
+	local mine, fps = screen:find("My overlay"), screen:find("Performance")
+	is(mine.Visible and mine:find("Top").Visible, true, "shows with the panel, with its buttons")
+	is(mine:find("Text").Text, "Hello from my script\nCounted to 0", "overlay text")
+	pages:find("Overlay demo"):find("Box").Text = "New"
+	task.wait(0.05)
+	is(mine:find("Text").Text, "New\nCounted to 0", "follows a change at once")
+	click(mine:find("Pin"))
+	local pinSwitch = pages:find("Overlays"):find("My overlay: pinned")
+	is(pinSwitch:find("Knob").Position.X.Offset > 10, true, "the switch in the Overlays tab follows")
+	click(screen:find("Close"))
+	is(mine.Visible, true, "pinned: stays when the panel closes")
+	is(mine:find("Top").Visible or mine.Active, false, "without buttons, and clicks go through")
+	is(fps.Visible, false, "unpinned: goes")
+	is(h.frame.Count(), 0, "nothing measured while hidden")
+	click(screen:find("Handle"))
+	is(h.frame.Count(), 1, "measuring while shown")
+	for _ = 1, 9 do h.frame:Fire(0.01) end
+	h.frame:Fire(0.11)
+	task.wait(1.1)
+	is(fps:find("Text").Text, "FPS: 50\nFrame: 20.0 ms\nSlowest: 110.0 ms\nMemory: 1234 MB", "frame times")
+	mine.fake.AbsolutePosition = V2.new(12, 12)
+	mine.InputBegan:Fire({ UserInputType = Enum.UserInputType.MouseButton1, Position = roblox.Vector3.new(20, 20, 0) })
+	input.InputChanged:Fire({ UserInputType = Enum.UserInputType.MouseMovement, Position = roblox.Vector3.new(320, 220, 0) })
+	input.InputEnded:Fire({ UserInputType = Enum.UserInputType.MouseButton1 })
+	is(mine.Position, roblox.UDim2.fromOffset(312, 212), "dragged")
+	task.wait(0.3) -- a click right after a drag is ignored
+	click(fps:find("Hide"))
+	is(fps.Visible, false, "hidden with its own button")
+	is(h.frame.Count(), 0, "and not measured any more")
+
+	-- palette
+	local palette = pages:find("Palette")
+	local function swatches()
+		local list = {}
+		for _, child in palette:find("Swatches").children do if child.Name == "Swatch" then table.insert(list, child) end end
+		return list
+	end
+	is(#swatches(), 3, "three colors")
+	click(palette:find("+"))
+	is(#swatches(), 4, "one added")
+	is(palette:find("Picker").Visible, true, "and open for editing")
+	palette:find("Value").Text = "#102030"
+	palette:find("Value").FocusLost:Fire()
+	is(swatches()[4].BackgroundColor3, roblox.Color3.fromHex("#102030"), "edited")
+	click(swatches()[1])
+	click(palette:find("Remove"))
+	is(#swatches(), 3, "removed")
+	is(swatches()[3].BackgroundColor3, roblox.Color3.fromHex("#102030"), "the right one")
+	is(palette:find("Picker").Visible, false, "picker closes")
+
+	-- all of it comes back
+	task.wait(0.6)
+	run("playground.lua")
+	screen = root:find("DrawerUI_drawer-ui playground")
+	drawer, scroll, tabs, pages, ring = screen:find("Drawer"), screen:find("Scroll"), screen:find("Tabs"), screen:find("Pages"), screen:find("Ring")
+	palette = pages:find("Palette")
+	is(#swatches(), 3, "palette restored")
+	local restored
+	for _, child in screen.children do if child.Name == "My overlay" then restored = child end end
+	is(restored.Position, roblox.UDim2.fromOffset(312, 212), "overlay position restored")
+	is(screen:find("Performance").Visible, false, "hidden overlay stays hidden")
+
+	-- gamepad. The stand-in has no layout, so give the controls places: one row each.
+	click(screen:find("Close"))
+	is(gui.GuiNavigationEnabled, true, "Roblox's navigation left alone while closed")
+	local function pad(action, code, state, x, y)
+		local on = bound[ALIAS .. action]
+		return on and on.fn("", state or Enum.UserInputState.Begin, { KeyCode = code, Position = roblox.Vector3.new(x or 0, y or 0, 0), UserInputType = Enum.UserInputType.Gamepad1 })
+	end
+	local function tap(code)
+		pad("Panel", code)
+		h.frame:Fire(0.016)
+		pad("Panel", code, Enum.UserInputState.End)
+		h.frame:Fire(0.016)
+		task.wait(0.05)
+	end
+	click(tabs:find("Controls"))
+	local controls = pages:find("Controls")
+	local function spot(object, x, y, width, height)
+		object.fake.AbsolutePosition, object.fake.AbsoluteSize = V2.new(x, y), V2.new(width, height)
+	end
+	drawer.fake.AbsolutePosition, drawer.fake.AbsoluteSize = V2.new(660, 0), V2.new(340, 700)
+	scroll.fake.AbsolutePosition, scroll.fake.AbsoluteSize = V2.new(712, 98), V2.new(288, 570)
+	local switch = controls:find("A switch"):find("A switch")
+	local slider = controls:find("Slider (greyed out while the switch is off)"):find("Slider (greyed out while the switch is off)")
+	local dropdown = controls:find("Dropdown"):find("Current")
+	spot(switch, 720, 200, 260, 40)
+	spot(slider, 720, 240, 260, 60)
+	spot(dropdown, 720, 320, 260, 34)
+	for index, name in { "X", "Y", "Z" } do spot(controls:find("Multi-select (also needs the switch)"):find(name), 720 + index * 40, 400, 30, 28) end
+	spot(controls:find("Shortcut"):find("Key"), 860, 460, 116, 28)
+	for index, name in { "Minimize", "Fade", "Full", "Close" } do spot(screen:find(name), 840 + index * 32, 10, 28, 28) end
+	spot(screen:find("Query"), 670, 56, 320, 34)
+	for index, button in tabs.children do if button.ClassName == "TextButton" then spot(button, 666, 60 + index * 40, 40, 38) end end
+	local function on(object) return ring.Position.X.Offset == object.AbsolutePosition.X - 660 and ring.Position.Y.Offset == object.AbsolutePosition.Y and ring.Visible end
+
+	pad("Pad", Enum.KeyCode.ButtonSelect)
+	h.frame:Fire(0.016)
+	is(drawer.Visible, true, "View opens")
+	is(gui.GuiNavigationEnabled, false, "Roblox's navigation off while open")
+	is(on(switch), true, "starts on the page's first control")
+	is(string.find(screen:find("Hints").Text, "LB / RB", 1, true) ~= nil, true, "hints name the gamepad's buttons")
+	tap(Enum.KeyCode.ButtonA)
+	is(slider.Parent:find("Disabled").Visible, true, "A flips the switch")
+	tap(Enum.KeyCode.DPadDown)
+	is(on(dropdown), true, "down skips the greyed out slider")
+	tap(Enum.KeyCode.DPadUp)
+	tap(Enum.KeyCode.ButtonA)
+	tap(Enum.KeyCode.DPadDown)
+	is(on(slider), true, "down")
+	local before = slider:find("Value").Text
+	tap(Enum.KeyCode.DPadRight)
+	is(tonumber(string.match(slider:find("Value").Text, "%d+")), tonumber(string.match(before, "%d+")) + 5, "right moves the slider a step")
+	is(on(slider), true, "and stays on it")
+	pad("Panel", Enum.KeyCode.DPadLeft)
+	h.frame:Fire(0.016)
+	task.wait(0.45)
+	h.frame:Fire(0.016)
+	task.wait(0.1)
+	h.frame:Fire(0.016)
+	pad("Panel", Enum.KeyCode.DPadLeft, Enum.UserInputState.End)
+	h.frame:Fire(0.016)
+	is(tonumber(string.match(slider:find("Value").Text, "%d+")), tonumber(string.match(before, "%d+")) - 10, "holding repeats")
+	pad("Panel", Enum.KeyCode.Thumbstick1, Enum.UserInputState.Change, 0.1, -0.9)
+	h.frame:Fire(0.016)
+	pad("Panel", Enum.KeyCode.Thumbstick1, Enum.UserInputState.Change, 0, 0)
+	h.frame:Fire(0.016)
+	is(on(dropdown), true, "the stick moves too")
+	tap(Enum.KeyCode.DPadRight)
+	is(dropdown.Text, "Option C  ▾", "right on a dropdown: next option")
+	tap(Enum.KeyCode.DPadDown)
+	is(on(controls:find("X")), true, "chips")
+	tap(Enum.KeyCode.DPadRight)
+	is(on(controls:find("Y")), true, "right goes to the next chip")
+	for _ = 1, 4 do tap(Enum.KeyCode.DPadUp) end
+	is(on(screen:find("Query")), true, "up from the page: the search box, not the tab bar")
+	tap(Enum.KeyCode.ButtonR1)
+	is(pages:find("Text").Visible, true, "RB: next tab")
+	tap(Enum.KeyCode.ButtonL1)
+	is(on(switch), true, "LB: back, on its first control")
+	tap(Enum.KeyCode.DPadLeft)
+	is(on(switch), true, "left doesn't reach the tabs by default")
+	click(pages:find("Settings"):find("Gamepad can move onto the tabs"):find("Gamepad can move onto the tabs"))
+	tap(Enum.KeyCode.DPadLeft)
+	is(ring.Position.X.Offset, 6, "but does with the setting on")
+	pick("Settings", "Gamepad highlight", "Outline")
+	is(ring.BackgroundTransparency, 1, "outline highlight")
+	input.InputBegan:Fire({ UserInputType = Enum.UserInputType.MouseButton1, KeyCode = Enum.KeyCode.None }, false)
+	is(ring.Visible, false, "the mouse takes over")
+	tap(Enum.KeyCode.ButtonB)
+	is(drawer.Visible, false, "B closes")
+	is(gui.GuiNavigationEnabled, true, "Roblox's navigation back on")
+
+	-- over a floating window the buttons are the game's, unless the gamepad opened it
+	pick("Layout", "Panel", "Floating")
+	click(screen:find("Handle"))
+	is(pad("Panel", Enum.KeyCode.ButtonA), Enum.ContextActionResult.Pass, "opened with the mouse: A is the game's")
+	click(screen:find("Close"))
+	pad("Pad", Enum.KeyCode.ButtonSelect)
+	is(pad("Panel", Enum.KeyCode.ButtonA), Enum.ContextActionResult.Sink, "opened with View: A is the panel's")
+	Window = genv.DrawerUIWindows["drawer-ui playground"]
+	Window:Destroy()
+	is(next(bound), nil, "keys unbound")
+	is(h.frame.Count(), 0, "no frame loop left")
+	is(gui.GuiNavigationEnabled, true, "navigation restored")
+end)

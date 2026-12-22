@@ -19,7 +19,7 @@ See [example.lua](example.lua) for a small script to start from.
 
 ## Playground
 
-Try every control. It changes nothing in the game and prints each change to the console (F9). Press `\` or click the button at the top right.
+Try every control. It changes nothing in the game and writes each change to its Logs tab. Press Insert or click the button at the top right.
 
 ```lua
 loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/main/playground.lua"))()
@@ -27,25 +27,27 @@ loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-
 
 ## Window
 
-`CreateWindow` options: `Title`, `Store`, `Open` (open on the first run), `Parent`, and these, which the user can change in the built-in tabs:
+`CreateWindow` options: `Title`, `Store`, `Open` (open on the first run), `Parent`, `Search` (`true` adds a box that filters controls by name), `Gamepad` (`false` turns it off), and these, which the user can change in the built-in tabs:
 
 | Option | Values, default first |
 |---|---|
-| `ToggleKey` | any `Enum.KeyCode`, RightControl |
+| `ToggleKey` | RightControl; any `Enum.KeyCode`, or text like `"Ctrl+Shift+M"` |
 | `Mode` | `"Drawer"`, `"Floating"` |
 | `Edge` | `"Right"`, `"Left"`, `"Top"`, `"Bottom"`: where the drawer slides in from |
 | `Tabs` | `"Left"`, `"Right"`, `"Top"`, `"Bottom"`: where the tab bar is |
 | `Theme` | `"Midnight"`, `"Dark"`, `"Light"` |
 | `Accent` | a `Color3` |
 
-Methods: `AddTab({ Name, Icon })`, `AddLayoutTab()`, `AddSettingsTab()`, `Open()`, `Close()`, `Toggle()`, `IsOpen()`, `Destroy()`.
+Methods: `AddTab({ Name, Icon })`, `AddLogsTab()`, `AddOverlaysTab()`, `AddLayoutTab()`, `AddSettingsTab()`, `AddOverlay(…)`, `AddPerformanceOverlay()`, `Toast(…)`, `Log(…)`, `ClearLog()`, `Open()`, `Close()`, `Toggle()`, `IsOpen()`, `Destroy()`.
 
-Call the two built-in tabs last, so they come after your own:
+Call the built-in tabs last, so they come after your own:
 
+- **Logs:** what `Window:Log` wrote, with a filter, copy and clear.
+- **Overlays:** switches to show and pin each overlay.
 - **Layout:** drawer or floating window, edge, tab bar side, tab sizes and names, one page per tab or one long list, pane sizes, width and height, faded opacity.
-- **Settings:** theme, accent color, size, corner radius, reduce motion, the open / close key, copy, import and reset.
+- **Settings:** theme, accent color, size, corner radius, reduce motion, the open / close key, gamepad highlight, copy, import and reset.
 
-Opens with the key or the button at the top right. Closes with the key, ✕, a click outside, gamepad B, or Escape. Q / E and LB / RB switch tabs.
+Opens with the key or the button at the top right. Closes with the key, ✕, a click outside, or Escape. Q / E switch tabs.
 Scripts can't take Escape over, so it opens the Roblox menu as well as closing the drawer.
 
 Running a script again replaces its window (matched by `Title`). The window stays through respawns.
@@ -55,6 +57,23 @@ Drag the drawer's inner edge, or a floating window's corner, to resize it; doubl
 A top or bottom drawer, and fullscreen, show every section side by side, each scrolling on its own.
 
 Over a floating window, Q / E, B and Escape only count while the mouse is on it, so the game keeps its keys.
+
+### Gamepad
+
+View opens and closes the panel, the D-pad or left stick moves, A selects, B closes, and LB / RB switch tabs. Left and right change a slider or dropdown. Roblox's own gamepad navigation is off while the panel is open.
+
+A floating window that was opened with the mouse leaves the gamepad to the game. Open it with View to control it.
+
+### Messages and overlays
+
+```lua
+Window:Toast("Saved", "Success") -- level: "Info", "Success", "Warn", "Error"; third argument: seconds, 0 stays until clicked
+Window:Log("Loaded 12 items") -- same levels; the last 500 lines, in memory only
+Window:AddPerformanceOverlay() -- FPS, frame times, memory
+Window:AddOverlay({ Name = "Clock", Text = function() return os.date("%X") end, Pinned = true })
+```
+
+An overlay is a small window over the game. Its text function runs once a second and after every change. Overlays show while the panel is open, and pinned ones (📌) stay when it closes. `Show = false` starts one hidden.
 
 ## Controls
 
@@ -66,7 +85,8 @@ Over a floating window, Q / E, B and Escape only count while the mouse is on it,
 | `AddMultiDropdown` | `Options`, `Default` (a list) |
 | `AddTextbox` | `Default`, `Placeholder`, `MaxLength` |
 | `AddColorPicker` | `Default` (a `Color3`) |
-| `AddKeybind` | `Default` (an `Enum.KeyCode`, `None` for no key), `Pressed` (runs when the key is pressed) |
+| `AddPalette` | `Default` (a list of `Color3`), `Max` (12) |
+| `AddKeybind` | `Default` (an `Enum.KeyCode`, or text like `"Alt+Shift+T"` or `"None"`), `Pressed` (runs when the keys are pressed). Its value is the text. |
 | `AddButton` | `Callback` (may yield: shows … then ✓ or ✕), `Confirm` (text to show until a second press) |
 | `AddLabel(text)` | text, or a function returning it |
 
@@ -90,6 +110,8 @@ The window goes in `gethui()`, or `CoreGui` if the executor has no `gethui`. Nei
 - `src/Config.luau`: theme tokens, palettes, stores, value checks
 - `src/Builder.luau`: builds the instances
 - `src/BuiltinTabs.luau`: the Layout and Settings tabs
+- `src/Gamepad.luau`: moving over the controls with a gamepad
+- `src/Overlays.luau`: the small windows over the game
 - `src/Controller.luau`: the API, tweens, input, saving, cleanup
 
-`node build.mjs` bundles them into `dist/DrawerUI.lua`. Test with `lune run tests/smoke`, `lune run tests/playground` and `lune run tests/layout`. Type-check with `luau-lsp analyze --definitions=globalTypes.d.luau --definitions=executor.d.luau src` ([globalTypes.d.luau](https://github.com/JohnnyMorganz/luau-lsp/blob/main/scripts/globalTypes.d.luau)).
+`node build.mjs` bundles them into `dist/DrawerUI.lua`. Test with `lune run tests/smoke`, and the same for `playground`, `layout` and `extras`. Type-check with `luau-lsp analyze --definitions=globalTypes.d.luau --definitions=executor.d.luau src` ([globalTypes.d.luau](https://github.com/JohnnyMorganz/luau-lsp/blob/main/scripts/globalTypes.d.luau)).

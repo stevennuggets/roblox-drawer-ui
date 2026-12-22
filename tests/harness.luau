@@ -36,6 +36,16 @@ function methods.FindFirstChildOfClass(self, class)
 	for _, child in self.children do if child.real.ClassName == class then return child end end
 	return nil
 end
+function methods.IsDescendantOf(self, other)
+	local at = self.parent
+	while at do
+		if at == other then return true end
+		at = at.Parent
+	end
+	return false
+end
+function methods.GetChildren(self) return table.clone(self.children) end
+function methods.CaptureFocus(self) self.fake.focused = true end
 function methods.SetAttribute(self, name, value) self.attributes[name] = value end
 function methods.GetAttributes(self) return self.attributes end
 function methods.GetDescendants(self)
@@ -72,6 +82,7 @@ local function newInstance(class)
 			if key == "Parent" then return state.parent end
 			if key == "real" or key == "children" or key == "fake" then return state[key] end
 			if state.fake[key] then return state.fake[key] end -- set by a test
+			if key == "AbsoluteCanvasSize" or key == "AbsoluteWindowSize" then return roblox.Vector2.new(200, 300) end
 			if key == "AbsolutePosition" then return roblox.Vector2.new(if class == "ScreenGui" then 0 else 100, 0) end
 			if key == "AbsoluteSize" then return if class == "ScreenGui" then roblox.Vector2.new(1000, 700) else roblox.Vector2.new(200, 20) end
 			return state.events[key] or state.real[key]
@@ -98,10 +109,14 @@ end
 local Enum = roblox.Enum
 local bound = {}
 local root = newInstance("Folder")
-local input = { InputBegan = signal(), InputChanged = signal(), InputEnded = signal(), TextBoxFocusReleased = signal(), KeyboardEnabled = true, GetFocusedTextBox = function() return nil end }
-local gui = { MenuOpened = signal(), ReducedMotionEnabled = false }
+local input = { InputBegan = signal(), InputChanged = signal(), InputEnded = signal(), TextBoxFocusReleased = signal(), KeyboardEnabled = true, GetFocusedTextBox = function() return nil end,
+	held = {}, IsKeyDown = function(self, code) return self.held[code] == true end }
+local gui = { MenuOpened = signal(), ReducedMotionEnabled = false, GuiNavigationEnabled = true }
+local run_ = { RenderStepped = signal() }
 local services = {
 	CoreGui = root,
+	RunService = run_,
+	Stats = { GetTotalMemoryUsageMb = function() return 1234 end },
 	GuiService = gui,
 	UserInputService = input,
 	Lighting = {},
@@ -117,7 +132,8 @@ local services = {
 	TweenService = {
 		Create = function(_, target, _, goal)
 			local completed = signal()
-			return { Completed = completed, Cancel = function() end, Play = function()
+			return { Completed = completed, Cancel = function() end, Pause = function() end, Play = function()
+				if target.Name == "Bar" and target.Parent and target.Parent.Name == "Toast" then return end -- a toast's timer: tests end it by hand
 				for key, value in goal do target[key] = value end
 				task.defer(function() completed:Fire(Enum.PlaybackState.Completed) end)
 			end }
@@ -140,6 +156,7 @@ env = {
 	-- Lune has no TweenInfo
 	TweenInfo = { new = function(...) return { ... } end },
 	task = task,
+	os = os,
 	getgenv = function() return genv end,
 	gethui = function() return root end,
 	isfile = function(path) return files[path] ~= nil end,
@@ -160,9 +177,14 @@ local function is(actual, expected, what)
 		process.exit(1)
 	end
 end
-local function done() print("ok") process.exit(0) end -- Lune 0.11 otherwise stays running here, with nothing left to do
+-- Runs a test and exits: Lune 0.11 otherwise stays running after the end, or after an error
+local function test(body)
+	local ok, err = xpcall(body, debug.traceback)
+	print(if ok then "ok" else err)
+	process.exit(if ok then 0 else 1)
+end
 
 return {
-	env = env, services = services, root = root, bound = bound, input = input, gui = gui, files = files, printed = printed,
-	genv = genv, run = run, key = key, click = click, is = is, done = done,
+	env = env, services = services, root = root, bound = bound, input = input, gui = gui, frame = run_.RenderStepped, files = files, printed = printed,
+	genv = genv, run = run, key = key, click = click, is = is, test = test,
 }

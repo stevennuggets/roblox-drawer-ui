@@ -101,6 +101,16 @@ local function line(size: UDim2, position: UDim2?): Frame
 	})
 end
 
+local function textBox(props: { [string]: any }): TextBox
+	local base = build(build(Instance.new("TextBox"), textProps()), boxed({
+		ClearTextOnFocus = false,
+		ClipsDescendants = true,
+		PlaceholderColor3 = "Muted",
+		Text = "",
+	}))
+	return build(base, props, { corner(), border(), padding(0, Space.Page) })
+end
+
 export type Shell = {
 	Gui: ScreenGui,
 	Dim: TextButton,
@@ -112,6 +122,14 @@ export type Shell = {
 	Fade: TextButton,
 	Full: TextButton,
 	Close: TextButton,
+	Search: Frame,
+	Query: TextBox,
+	NoMatches: TextLabel,
+	Ring: Frame,
+	RingStroke: UIStroke,
+	Toasts: Frame,
+	Overlays: Frame,
+	OverlayList: UIListLayout,
 	Main: Frame,
 	Hints: TextLabel,
 	Fader: CanvasGroup,
@@ -156,7 +174,7 @@ local function windowButton(name: string, icon: string): TextButton
 end
 
 -- Sizes and positions that depend on the layout (which edge, where the tabs go) are the controller's: see applyLayout
-function Builder.Shell(title: string, showHints: boolean): Shell
+function Builder.Shell(title: string, showHints: boolean, showSearch: boolean): Shell
 	local dim = button({
 		Name = "Dim",
 		-- Oversized: the ScreenGui stops below the Roblox top bar, the dimming shouldn't
@@ -230,7 +248,15 @@ function Builder.Shell(title: string, showHints: boolean): Shell
 		BackgroundColor3 = "Background",
 		ZIndex = 2,
 	})
-	local pages = frame({ Name = "Pages" }, { scroll, cover })
+	local noMatches = label({
+		Name = "NoMatches",
+		Size = UDim2.new(1, 0, 0, Size.Search),
+		TextXAlignment = Enum.TextXAlignment.Center,
+		TextColor3 = "Muted",
+		Text = "No matches",
+		Visible = false,
+	})
+	local pages = frame({ Name = "Pages" }, { scroll, noMatches, cover })
 	local divider = line(UDim2.new())
 
 	local hintHeight = if showHints then Size.Hints else 0
@@ -248,10 +274,21 @@ function Builder.Shell(title: string, showHints: boolean): Shell
 		Visible = showHints,
 	}, { padding(0, Space.Row) })
 
+	local query = textBox({ Name = "Query", PlaceholderText = "Search…" })
+	local searchHeight = if showSearch then Size.Search else 0
+	local search = frame({
+		Name = "Search",
+		Position = UDim2.fromOffset(0, Size.Header),
+		Size = UDim2.new(1, 0, 0, searchHeight),
+		Visible = showSearch,
+	}, {
+		frame({ Name = "Inset", Size = UDim2.fromScale(1, 1) }, { padding(Space.Small, Space.Page), query }),
+		line(UDim2.new(1, 0, 0, 1), UDim2.new(0, 0, 1, -1)),
+	})
 	local main = frame({
 		Name = "Main",
-		Position = UDim2.fromOffset(0, Size.Header),
-		Size = UDim2.new(1, 0, 1, -(Size.Header + hintHeight)),
+		Position = UDim2.fromOffset(0, Size.Header + searchHeight),
+		Size = UDim2.new(1, 0, 1, -(Size.Header + searchHeight + hintHeight)),
 	}, { tabs, divider, pages })
 
 	-- What resizes it: a drawer's inner edge, a floating window's bottom right corner
@@ -270,6 +307,11 @@ function Builder.Shell(title: string, showHints: boolean): Shell
 		ZIndex = 5,
 	})
 
+	-- Lies over the control a gamepad is on
+	local ringStroke = border()
+	ringStroke.Thickness = Size.Ring
+	local ring = frame({ Name = "Ring", BackgroundColor3 = "Accent", Visible = false, ZIndex = 6 }, { corner(), ringStroke })
+
 	local scale = Instance.new("UIScale")
 	local drawer = frame({
 		Name = "Drawer",
@@ -282,10 +324,12 @@ function Builder.Shell(title: string, showHints: boolean): Shell
 		scale,
 		border(),
 		header,
+		search,
 		main,
 		hints,
 		grip,
 		resizeCorner,
+		ring,
 	})
 	-- Holds the drawer only while fading is on, because a CanvasGroup can blur text on low graphics settings
 	local fader = build(Instance.new("CanvasGroup"), {
@@ -295,13 +339,28 @@ function Builder.Shell(title: string, showHints: boolean): Shell
 		ZIndex = 3,
 	})
 
+	local toasts = frame({
+		Name = "Toasts",
+		AnchorPoint = Vector2.new(1, 0),
+		Position = UDim2.new(1, -Size.ToastMargin, 0, Size.ToastMargin),
+		Size = UDim2.new(0, Size.Toast, 1, -Size.ToastMargin * 2),
+		ZIndex = 5,
+	}, { list(Space.Small, { VerticalAlignment = Enum.VerticalAlignment.Bottom }) })
+	local overlayList = list(Space.Small)
+	local overlays = frame({
+		Name = "Overlays",
+		Position = UDim2.fromOffset(Size.HandleMargin, Size.HandleMargin),
+		Size = UDim2.new(1, -Size.HandleMargin * 2, 1, -Size.HandleMargin * 2),
+		ZIndex = 2,
+	}, { overlayList })
+
 	local gui = build(Instance.new("ScreenGui"), {
 		Name = `DrawerUI_{title}`,
 		ResetOnSpawn = false,
 		ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
 		ClipToDeviceSafeArea = false, -- lets the dimming reach under a phone's notch
 		DisplayOrder = 100,
-	}, { dim, handle, fader, drawer })
+	}, { dim, overlays, handle, fader, drawer, toasts })
 
 	return {
 		Gui = gui,
@@ -314,6 +373,14 @@ function Builder.Shell(title: string, showHints: boolean): Shell
 		Fade = fade,
 		Full = full,
 		Close = close,
+		Search = search,
+		Query = query,
+		NoMatches = noMatches,
+		Ring = ring,
+		RingStroke = ringStroke,
+		Toasts = toasts,
+		Overlays = overlays,
+		OverlayList = overlayList,
 		Main = main,
 		Hints = hints,
 		Fader = fader,
@@ -468,6 +535,13 @@ local function valueBox(): TextBox
 	}), { corner(), border() })
 end
 
+local function optionButton(option: string): TextButton
+	return button(
+		boxed({ Name = option, Text = option, TextTruncate = Enum.TextTruncate.AtEnd }),
+		{ corner(), border(), padding(0, Space.Page) }
+	)
+end
+
 export type Bar = { Hit: TextButton, Fill: Frame, Thumb: Frame }
 
 local function bar(): Bar
@@ -511,15 +585,7 @@ function Builder.Slider(name: string): Slider
 	return { Row = column(name, { top, slider.Hit }), Value = value, Bar = slider }
 end
 
-export type Color = { Row: Frame, Value: TextBox, Swatch: TextButton, Picker: Frame, Bars: { Bar } }
-
-function Builder.Color(name: string): Color
-	local value = valueBox()
-	local swatch = button({
-		Name = "Swatch",
-		Size = UDim2.fromOffset(Size.CloseButton, Size.CloseButton),
-		BackgroundTransparency = 0,
-	}, { corner(), border() })
+local function colorPicker(): (Frame, { Bar })
 	local bars: { Bar } = {}
 	local children: { Instance } = { list(Space.Tiny) }
 	for _, part in { "Hue", "Saturation", "Brightness" } do
@@ -541,8 +607,64 @@ function Builder.Color(name: string): Color
 		AutomaticSize = Enum.AutomaticSize.Y,
 		Visible = false,
 	}, children)
+	return picker, bars
+end
+
+local function swatchButton(): TextButton
+	return button({
+		Name = "Swatch",
+		Size = UDim2.fromOffset(Size.CloseButton, Size.CloseButton),
+		BackgroundTransparency = 0,
+	}, { corner(), border() })
+end
+
+export type Color = { Row: Frame, Value: TextBox, Swatch: TextButton, Picker: Frame, Bars: { Bar } }
+
+function Builder.Color(name: string): Color
+	local value = valueBox()
+	local swatch = swatchButton()
+	local picker, bars = colorPicker()
 	local top = lineOf({ caption(name, Size.ValueBox.X + Size.CloseButton + Space.Small * 2), value, swatch })
 	return { Row = column(name, { top, picker }), Value = value, Swatch = swatch, Picker = picker, Bars = bars }
+end
+
+-- Click a swatch and its color opens below, with Remove; + adds one
+export type Palette = {
+	Row: Frame,
+	Swatches: Frame,
+	Add: TextButton,
+	Picker: Frame,
+	Bars: { Bar },
+	Value: TextBox,
+	Remove: TextButton,
+}
+
+Builder.Swatch = swatchButton
+
+function Builder.Palette(name: string): Palette
+	local add = optionButton("+")
+	add.Size = UDim2.fromOffset(Size.CloseButton, Size.CloseButton)
+	add.LayoutOrder = 1000 -- after the swatches
+	local swatches = frame({
+		Name = "Swatches",
+		Size = UDim2.fromScale(1, 0),
+		AutomaticSize = Enum.AutomaticSize.Y,
+	}, { list(Space.Tiny, { FillDirection = Enum.FillDirection.Horizontal, Wraps = true }) })
+	add.Parent = swatches
+	local picker, bars = colorPicker()
+	local value, remove = valueBox(), optionButton("Remove")
+	remove.Size = UDim2.fromOffset(Size.ValueBox.X, Size.ValueBox.Y)
+	local edit = lineOf({ value, remove })
+	edit.Parent = picker
+	return {
+		Row = column(name, { caption(name), swatches, picker }),
+		Swatches = swatches,
+		Add = add,
+		Picker = picker,
+		Bars = bars,
+		Value = value,
+		Remove = remove,
+	}
 end
 
 export type Keybind = { Row: Frame, Button: TextButton }
@@ -555,13 +677,6 @@ function Builder.Keybind(name: string): Keybind
 		TextTruncate = Enum.TextTruncate.AtEnd,
 	}), { corner(), border() })
 	return { Row = column(name, { lineOf({ caption(name, Size.NamedTab + Space.Small), key }) }), Button = key }
-end
-
-local function optionButton(option: string): TextButton
-	return button(
-		boxed({ Name = option, Text = option, TextTruncate = Enum.TextTruncate.AtEnd }),
-		{ corner(), border(), padding(0, Space.Page) }
-	)
 end
 
 export type Dropdown = { Row: Frame, Button: TextButton, Menu: Frame, Options: { TextButton } }
@@ -610,14 +725,117 @@ end
 export type Textbox = { Row: Frame, Box: TextBox }
 
 function Builder.Textbox(name: string, placeholder: string?): Textbox
-	local box = build(build(Instance.new("TextBox"), textProps()), boxed({
-		Name = "Box",
-		ClearTextOnFocus = false,
-		ClipsDescendants = true,
-		PlaceholderText = placeholder or "",
-		PlaceholderColor3 = "Muted",
-	}), { corner(), border(), padding(0, Space.Page) })
+	local box = textBox({ Name = "Box", PlaceholderText = placeholder or "" })
 	return { Row = column(name, { caption(name), box }), Box = box }
+end
+
+export type Log = { Row: Frame, Filter: TextBox, Copy: TextButton, Clear: TextButton, List: ScrollingFrame }
+
+function Builder.Log(): Log
+	local filter = textBox({ Name = "Filter", PlaceholderText = "Filter logs…" })
+	local copy, clear = optionButton("Copy"), optionButton("Clear")
+	for _, action in { copy, clear } do
+		action.Size = UDim2.fromOffset(0, Size.Control)
+		action.AutomaticSize = Enum.AutomaticSize.X
+		action.TextTruncate = Enum.TextTruncate.None
+	end
+	local lines = scroller("Lines", { padding(Space.Small, Space.Page), list(0) })
+	lines.Size = UDim2.new(1, 0, 0, Size.Log)
+	lines.BackgroundTransparency = 0
+	lines.BackgroundColor3 = Theme.Log.Background
+	return {
+		Row = column("Logs", { filter, lineOf({ copy, clear }), lines }),
+		Filter = filter,
+		Copy = copy,
+		Clear = clear,
+		List = lines,
+	}
+end
+
+function Builder.LogLine(richText: string): TextLabel
+	return label({
+		Name = "Line",
+		Size = UDim2.fromScale(1, 0),
+		AutomaticSize = Enum.AutomaticSize.Y,
+		Font = Theme.FontMono,
+		TextSize = Theme.TextSize.Small,
+		TextColor3 = Theme.Log.Text,
+		TextWrapped = true,
+		RichText = true,
+		Text = richText,
+	})
+end
+
+export type Toast = { Button: TextButton, Bar: Frame }
+
+function Builder.Toast(message: string, level: Color3): Toast
+	local bar = frame({
+		Name = "Bar",
+		AnchorPoint = Vector2.new(0, 1),
+		Position = UDim2.fromScale(0, 1),
+		Size = UDim2.new(1, 0, 0, Size.TabMark),
+		BackgroundTransparency = 0,
+		BackgroundColor3 = level,
+	})
+	local toast = button({
+		Name = "Toast",
+		Size = UDim2.fromScale(1, 0),
+		AutomaticSize = Enum.AutomaticSize.Y,
+		BackgroundTransparency = 0,
+		BackgroundColor3 = "Card",
+	}, {
+		corner(1.5),
+		border(),
+		label({
+			Name = "Message",
+			Size = UDim2.fromScale(1, 0),
+			AutomaticSize = Enum.AutomaticSize.Y,
+			TextWrapped = true,
+			Text = message,
+		}, { padding(Space.Page, Space.Row) }),
+		frame({
+			Name = "Level",
+			Size = UDim2.new(0, Size.TabMark + 1, 1, 0),
+			BackgroundTransparency = 0,
+			BackgroundColor3 = level,
+		}),
+		bar,
+	})
+	return { Button = toast, Bar = bar }
+end
+
+export type Overlay = { Frame: Frame, Head: Frame, Pin: TextButton, Close: TextButton, Text: TextLabel }
+
+function Builder.Overlay(name: string): Overlay
+	local pin, close = windowButton("Pin", "📌"), windowButton("Hide", "✕")
+	local head = lineOf({
+		label({
+			Name = "Title",
+			Size = UDim2.new(1, -(Size.CloseButton + Space.Small) * 2, 0, Size.CloseButton),
+			Font = Theme.FontBold,
+			TextSize = Theme.TextSize.Small,
+			TextTruncate = Enum.TextTruncate.AtEnd,
+			Text = name,
+		}),
+		pin,
+		close,
+	})
+	local text = label({
+		Name = "Text",
+		Size = UDim2.fromScale(1, 0),
+		AutomaticSize = Enum.AutomaticSize.Y,
+		TextSize = Theme.TextSize.Small,
+		TextWrapped = true,
+	})
+	local overlay = frame({
+		Name = name,
+		Size = UDim2.fromOffset(Size.Overlay, 0),
+		AutomaticSize = Enum.AutomaticSize.Y,
+		BackgroundTransparency = 0,
+		BackgroundColor3 = "Background",
+		ZIndex = 2,
+	}, { corner(), border(), padding(Space.Small, Space.Page), list(Space.Tiny), head, text })
+	return { Frame = overlay, Head = head, Pin = pin, Close = close, Text = text }
 end
 
 export type Button = { Row: Frame, Button: TextButton, Mark: TextLabel }
