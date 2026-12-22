@@ -66,8 +66,10 @@ h.test(function()
 	pick(layoutTab, "Tab bar", "Top")
 	is(screen:find("Tabs").Size.X.Scale, 1, "tab bar on top")
 	is(screen:find("Pages").Position.Y.Offset, 52, "page below the tab bar")
+	screen.fake.AbsoluteSize = roblox.Vector2.new(1200, 700) -- room for the names
 	click(layoutTab:find("Show tab names when they fit"):find("Show tab names when they fit"))
 	is(screen:find("Tabs"):find("Colors").Text, "🎨 Colors", "tab names")
+	screen.fake.AbsoluteSize = viewport
 	is(layoutTab:find("One page per tab"):find("Disabled").Visible, true, "a bottom drawer always shows every section")
 	pick(layoutTab, "Drawer slides in from", "Left")
 	click(layoutTab:find("One page per tab"):find("One page per tab"))

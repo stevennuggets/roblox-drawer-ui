@@ -65,13 +65,14 @@ These are first-run values, which the user can change in the built-in tabs:
 Methods:
 
 - `AddTab({ Name, Icon, Open })`: `Open = true` starts the section expanded when `Pages` is off
-- `AddLayoutTab()`, `AddOverlaysTab()`, `AddLogsTab()`, `AddSettingsTab()`
+- `AddLayoutTab()`, `AddOverlaysTab()`, `AddLogsTab()`, `AddProfilesTab()`, `AddSettingsTab()`
 - every `Add…` from [Controls](#controls): on the window itself, the control goes above the tabs' own
 - `Open()`, `Close()`, `Toggle()`, `IsOpen()`, `Destroy()`
 - `Confirm(question)`: asks in the panel's style, waits, and returns `true` or `false`
 - `Toast(…)`, `Log(…)`, `ClearLog()`, `AddOverlay(…)`, `AddPerformanceOverlay()`: see [below](#messages-and-overlays)
 - `SetStatus(text)`
 - `Get(flag)`, `Set(flag, value)`: a control's value by its `Flag`
+- `GetProfile()`, `GetProfiles()`, `SetProfile(name)`, `CreateProfile(name)`, `RenameProfile(name)`, `DeleteProfile(name)`: see [Profiles](#profiles)
 - `ImportSettings(data)`: an export, or `{ flag = value }`. Returns how many fit.
 - `ResetPosition()`: everything back in its place and size
 - `Refresh()`: runs label, box, overlay and `Disabled` functions again now, after something else changed
@@ -84,6 +85,7 @@ Call the built-in tabs last, so they come after your own:
 - **Logs:** what `Window:Log` wrote, with a filter, copy and clear.
 - **Overlays:** switches to show and pin each overlay.
 - **Layout:** drawer or floating window, edge, tab bar side, tab sizes and names, one page per tab or one long list, pane sizes, width and height, faded opacity.
+- **Profiles:** switch between sets of settings, and make, rename or delete them.
 - **Settings:** theme, accent color, size, corner radius, reduce motion, the open / close key, gamepad highlight, export and import (a file or the clipboard) and reset.
 
 Opens with the key or the button at the top right. Closes with the key, ✕, a click outside, or Escape. Q / E switch tabs.
@@ -141,6 +143,14 @@ Everything but the log takes `Info` (an ⓘ tooltip) and `Disabled` (`true`, or 
 
 They return an object with `:Get()` and `:Set(value)`.
 
+A dropdown's options can change later, for a player list for example: `Dropdown:SetOptions({ "a", "b" }, value)`. It picks `value` if you give one, else keeps its value, or takes the first option if that is gone.
+
+## Profiles
+
+`Window:AddProfilesTab()` lets the user keep several sets of settings and switch between them. A new profile starts as a copy of the current one. Every change is saved to the profile in use, so there is no save button. Switching runs the `Callback` of each control whose value changes.
+
+A profile holds every control with a `Flag`. The panel's own theme, size and layout, and the overlays, are the same in all of them. Export, import and reset work on the current profile. The one called Default is always there, and holds the settings from before you added profiles.
+
 ## Saving
 
 A store is `{ Load = () -> saved?, Save = (saved) -> () }`, and both may yield. Two are included: `DrawerUI.FileStore(name)` writes `DrawerUI/<name>.json` in the executor's workspace folder, and `DrawerUI.AttributeStore(instance, attribute)` needs no executor.
@@ -160,4 +170,4 @@ The window goes in `gethui()`, or `CoreGui` if the executor has no `gethui`. Nei
 - `src/Overlays.luau`: the small windows over the game
 - `src/Controller.luau`: the API, tweens, input, saving, cleanup
 
-`node build.mjs` bundles them into `dist/DrawerUI.lua`. Test with `lune run tests/smoke`, and the same for `playground`, `layout`, `extras` and `controls`. Type-check with `luau-lsp analyze --definitions=globalTypes.d.luau --definitions=executor.d.luau src` ([globalTypes.d.luau](https://github.com/JohnnyMorganz/luau-lsp/blob/main/scripts/globalTypes.d.luau)).
+`node build.mjs` bundles them into `dist/DrawerUI.lua`. Test with `lune run tests/smoke`, and the same for `playground`, `layout`, `extras`, `controls` and `profiles`. Type-check with `luau-lsp analyze --definitions=globalTypes.d.luau --definitions=executor.d.luau src` ([globalTypes.d.luau](https://github.com/JohnnyMorganz/luau-lsp/blob/main/scripts/globalTypes.d.luau)).

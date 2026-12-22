@@ -2,7 +2,7 @@
 -- Theme tokens, saved-state types and value checks. Nothing in here touches the UI.
 local HttpService = game:GetService("HttpService")
 
-local Config = { Version = "1.4.1" }
+local Config = { Version = "1.5.0" }
 
 local function palette(hex: { [string]: string }): { [string]: Color3 }
 	local colors = {}
@@ -108,6 +108,8 @@ Config.Theme = {
 	WheelStep = 120, -- pixels per notch when Ctrl + wheel scrolls panes sideways
 }
 
+Config.DefaultProfile = "Default" -- always there
+
 -- Smallest and largest drawer, in pixels before scaling
 Config.Limits = { Width = NumberRange.new(240, 1600), Height = NumberRange.new(160, 1600) }
 
@@ -125,6 +127,8 @@ export type Saved = {
 	fade: boolean,
 	overlays: { [string]: OverlayState }, -- by name
 	sections: { [string]: boolean }, -- open or collapsed, by tab name
+	profile: string, -- the one in use. Its values are in values; its entry in profiles is from when it was last left.
+	profiles: { [string]: { [string]: any } },
 }
 
 -- Both may yield. If Load errors, the window runs on defaults and never calls Save, so it can't overwrite good data.
@@ -227,6 +231,16 @@ function Config.CleanSaved(raw: any): Saved
 			sections[name] = open
 		end
 	end
+	local profiles: { [string]: { [string]: any } } = {}
+	for name, values in if type(saved.profiles) == "table" then saved.profiles else {} do
+		if type(name) == "string" and type(values) == "table" then
+			profiles[name] = table.clone(values)
+		end
+	end
+	local profile = if type(saved.profile) == "string" then saved.profile else Config.DefaultProfile
+	for _, name in { profile, Config.DefaultProfile } do
+		profiles[name] = profiles[name] or {}
+	end
 	return {
 		values = if type(saved.values) == "table" then table.clone(saved.values) else {},
 		page = if type(saved.page) == "string" then saved.page else nil,
@@ -238,6 +252,8 @@ function Config.CleanSaved(raw: any): Saved
 		fade = saved.fade == true,
 		overlays = overlays,
 		sections = sections,
+		profile = profile,
+		profiles = profiles,
 	}
 end
 

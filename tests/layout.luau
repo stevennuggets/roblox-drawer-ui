@@ -12,7 +12,7 @@ h.test(function()
 	local drawer, scroll, tabs, pages = screen:find("Drawer"), screen:find("Scroll"), screen:find("Tabs"), screen:find("Pages")
 	local viewport = screen
 	local layoutTab = pages:find("Layout")
-	local count = 9 -- tabs in the playground
+	local count = 10 -- tabs in the playground
 	local function pick(name, option) click(layoutTab:find(name):find(option)) end
 	local function flip(name) click(layoutTab:find(name):find(name)) end
 	local function type_(name, text)
@@ -98,7 +98,7 @@ h.test(function()
 
 	-- picking a tab brings its pane into view; the lit tabs are the panes in sight
 	scroll.fake.AbsolutePosition, scroll.fake.AbsoluteSize = roblox.Vector2.new(0, 0), roblox.Vector2.new(1000, 400)
-	for index, name in { "Controls", "Text", "Overlay demo", "Colors", "Feedback", "Layout", "Overlays", "Logs", "Settings" } do
+	for index, name in { "Controls", "Text", "Overlay demo", "Colors", "Feedback", "Layout", "Overlays", "Logs", "Profiles", "Settings" } do
 		local each = scroll:find(name .. " pane")
 		each.fake.AbsolutePosition, each.fake.AbsoluteSize = roblox.Vector2.new((index - 1) * 370, 0), roblox.Vector2.new(360, 400)
 	end

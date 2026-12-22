@@ -41,6 +41,16 @@ export type Actions = {
 	ExportPath: string,
 }
 
+export type Profiles = {
+	Current: () -> string,
+	List: () -> { string }, -- Default first
+	Switch: (name: string) -> (),
+	Create: (name: string) -> (), -- a copy of the current one, and switches to it
+	Rename: (name: string) -> (), -- the current one
+	Delete: (name: string) -> (),
+	Changed: (() -> ())?, -- the tab follows
+}
+
 local SIDES = { "Right", "Left", "Top", "Bottom" }
 
 -- options for a control that edits target[key]
@@ -123,6 +133,46 @@ function BuiltinTabs.Layout(tab: any, layout: Layout, defaults: Layout, apply: (
 		end,
 	})
 	tab:AddLabel("Drag the drawer's inner edge, or a floating window's corner, to resize it. Double-click there for the default size. A floating window moves by its header: – minimizes it, ◐ fades it while the mouse is elsewhere.")
+end
+
+function BuiltinTabs.Profiles(tab: any, profiles: Profiles, toast: (message: string, level: string?) -> ())
+	local picker = tab:AddDropdown({
+		Name = "Profile", Options = profiles.List(), Default = profiles.Current(), Callback = profiles.Switch,
+	})
+	profiles.Changed = function()
+		picker:SetOptions(profiles.List(), profiles.Current())
+	end
+	local function isDefault(): boolean
+		return profiles.Current() == Config.DefaultProfile
+	end
+	local name = tab:AddTextbox({ Name = "Name", Placeholder = "For a new profile, or to rename this one", MaxLength = 40 })
+	local row = tab:AddRow()
+	row:AddButton({
+		Name = "New",
+		Info = "Starts as a copy of the current profile",
+		Callback = function()
+			profiles.Create(name:Get())
+			name:Set("")
+			toast(`Now using "{profiles.Current()}"`, "Success")
+		end,
+	})
+	row:AddButton({
+		Name = "Rename",
+		Disabled = isDefault,
+		Callback = function()
+			profiles.Rename(name:Get())
+			name:Set("")
+		end,
+	})
+	row:AddButton({
+		Name = "Delete",
+		Confirm = "Delete the current profile and its settings?",
+		Disabled = isDefault,
+		Callback = function()
+			profiles.Delete(profiles.Current())
+		end,
+	})
+	tab:AddLabel("Changes are saved to the current profile as you make them. The panel's own theme, size and layout are the same in every profile.")
 end
 
 function BuiltinTabs.Settings(tab: any, look: Look, defaults: Look, actions: Actions, gamepad: boolean)

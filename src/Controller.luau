@@ -14,6 +14,12 @@ local Overlays = require("./Overlays")
 
 local Theme = Config.Theme
 
+-- SetOptions: new choices. Picks value if given, else keeps the current one, or the first if that is gone.
+export type Dropdown = {
+	Get: (self: any) -> any,
+	Set: (self: any, value: any) -> (),
+	SetOptions: (self: any, options: { any }, value: any?) -> (),
+}
 export type Element<T> = { Get: (self: any) -> T, Set: (self: any, value: T) -> () }
 
 -- true, or a function that is asked again after every change
@@ -114,7 +120,7 @@ export type Common = { Disabled: Gate?, Info: string? }
 export type Controls = {
 	AddToggle: (self: any, options: ToggleOptions) -> Element<boolean>,
 	AddSlider: (self: any, options: SliderOptions) -> Element<number>,
-	AddDropdown: (self: any, options: DropdownOptions) -> Element<any>,
+	AddDropdown: (self: any, options: DropdownOptions) -> Dropdown,
 	AddMultiDropdown: (self: any, options: MultiOptions) -> Element<{ any }>,
 	AddTextbox: (self: any, options: TextboxOptions) -> Element<string>,
 	AddColorPicker: (self: any, options: ColorOptions) -> Element<Color3>,
@@ -134,6 +140,7 @@ export type Window = Controls & {
 	Gui: ScreenGui,
 	AddTab: (self: any, options: TabOptions) -> Tab,
 	AddLayoutTab: (self: any) -> (), -- lets the user pick the panel's shape
+	AddProfilesTab: (self: any) -> (), -- switch between sets of settings
 	AddSettingsTab: (self: any) -> (), -- theme, size, key, export / import / reset
 	AddOverlaysTab: (self: any) -> (), -- show and pin each overlay
 	AddLogsTab: (self: any) -> (), -- what Log wrote, with a filter
@@ -147,6 +154,13 @@ export type Window = Controls & {
 	SetStatus: (self: any, text: string?) -> (), -- a grey line under the title
 	Get: (self: any, flag: string) -> any, -- a control's value, by its Flag
 	Set: (self: any, flag: string, value: any) -> (),
+	-- Profiles hold the values of the script's own controls, not the panel's theme, size and layout
+	GetProfile: (self: any) -> string,
+	GetProfiles: (self: any) -> { string },
+	SetProfile: (self: any, name: string) -> (),
+	CreateProfile: (self: any, name: string) -> (), -- a copy of the current one, and switches to it
+	RenameProfile: (self: any, name: string) -> (), -- the current one
+	DeleteProfile: (self: any, name: string) -> (),
 	Refresh: (self: any) -> (), -- runs label, box, overlay and Disabled functions again now
 	Columns: (self: any) -> boolean, -- whether every section shows side by side right now
 	ImportSettings: (self: any, data: any) -> number, -- an export, or { flag = value }. Returns how many fit.
@@ -497,6 +511,9 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 			tween(stroke, Theme.Tween.Hover, { Color = if lit or hot then color.Accent else color.Border })
 		end
 		table.insert(painters, paint)
+		object.Destroying:Connect(function()
+			table.remove(painters, table.find(painters, paint))
+		end)
 		onHover(object, function(value)
 			hot = value
 			paint()
@@ -1893,19 +1910,13 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 			AddDropdown = function(_: any, o: DropdownOptions)
 				local choices = Config.Choices(o.Options, o.Placeholder)
 				assert(#choices > 0, `DrawerUI: "{o.Name}" has no Options`)
-				local texts: { string } = {}
-				for index, choice in choices do
-					texts[index] = choice.text
-				end
-				local ui = Builder.Dropdown(o.Name, texts)
+				local ui = Builder.Dropdown(o.Name)
 				mount(ui.Row, o)
+				local buttons: { TextButton } = {}
 				local lights: { (lit: boolean) -> () } = {}
-				for index, choice in ui.Options do
-					lights[index] = hoverBox(choice)
-				end
 				local current = 1
 				local function paintButton()
-					ui.Button.Text = `{texts[current]}  {if ui.Menu.Visible then "▴" else "▾"}`
+					ui.Button.Text = `{choices[current].text}  {if ui.Menu.Visible then "▴" else "▾"}`
 				end
 				local first = if o.Default == nil then choices[1].value else o.Default
 				local element = bind(o.Name, first, o.Flag, o.Callback, function(raw: any): any
@@ -1930,15 +1941,42 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 				end, function(by) -- left and right on a gamepad: the option before or after
 					element:Set(choices[(current - 1 + by) % #choices + 1].value)
 				end)
-				for index, choice in ui.Options do
-					onPress(choice, function()
-						element:Set(choices[index].value)
-						setMenu(false)
-					end)
+				-- Buttons are reused, and the ones left over are hidden
+				local function drawOptions()
+					for index = #buttons + 1, #choices do
+						local button = Builder.Option("")
+						button.LayoutOrder = index
+						button.Parent = ui.Menu
+						skin(button)
+						buttons[index], lights[index] = button, hoverBox(button)
+						onPress(button, function()
+							element:Set(choices[index].value)
+							setMenu(false)
+						end)
+					end
+					for index, button in buttons do
+						local choice = choices[index]
+						button.Visible = choice ~= nil
+						button.Text = if choice then choice.text else ""
+						button.Name = button.Text
+						lights[index](index == current)
+					end
 				end
+				drawOptions()
 				hoverBox(ui.Button)
 				hoverRow(ui.Row)
-				return element
+				return {
+					Get = element.Get,
+					Set = element.Set,
+					SetOptions = function(_: any, new: { any }, value: any?)
+						local newChoices = Config.Choices(new, o.Placeholder)
+						assert(#newChoices > 0, `DrawerUI: "{o.Name}" has no Options`)
+						choices = newChoices
+						local wanted = if value == nil then element:Get() else value
+						element:Set(if Config.CleanChoice(wanted, choices) == nil then choices[1].value else wanted)
+						drawOptions()
+					end,
+				}
 			end,
 
 			AddMultiDropdown = function(_: any, o: MultiOptions)
@@ -2412,6 +2450,115 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 	end
 	window.Set = function(_: any, flag: string, value: any)
 		recordOf(flag).set(value)
+	end
+	-- --- profiles ---
+	local function isPanels(flag: string): boolean
+		local key = string.match(flag, "^ui(.+)$")
+		return key ~= nil and ((layout :: any)[key] ~= nil or (look :: any)[key] ~= nil)
+	end
+	local function ownValues(): { [string]: any }
+		local values = {}
+		for flag, value in saved.values do
+			if not isPanels(flag) then
+				values[flag] = value
+			end
+		end
+		return values
+	end
+	local profiles: BuiltinTabs.Profiles
+	local function profilesChanged()
+		queueSave()
+		if profiles.Changed then
+			profiles.Changed()
+		end
+		refresh()
+	end
+	local function newName(raw: string): string
+		local name = string.match(raw, "^%s*(.-)%s*$") :: string
+		assert(name ~= "", "Type a name for the profile first")
+		assert(not saved.profiles[name], `There is already a profile called "{name}"`)
+		return name
+	end
+	profiles = {
+		Changed = nil :: (() -> ())?,
+		Current = function()
+			return saved.profile
+		end,
+		List = function()
+			local names: { string } = {}
+			for name in saved.profiles do
+				if name ~= Config.DefaultProfile then
+					table.insert(names, name)
+				end
+			end
+			table.sort(names)
+			table.insert(names, 1, Config.DefaultProfile)
+			return names
+		end,
+		Switch = function(name)
+			if name == saved.profile then
+				return
+			end
+			local values = assert(saved.profiles[name], `There is no profile called "{name}"`)
+			local old = ownValues()
+			saved.profiles[saved.profile] = old
+			saved.profile = name
+			for flag in old do
+				saved.values[flag] = nil
+			end
+			for flag, value in values do
+				saved.values[flag] = value -- also of controls that don't exist (yet)
+			end
+			for flag, record in records do
+				if not isPanels(flag) and (values[flag] == nil or not record.set(values[flag])) then
+					record.set(record.default)
+				end
+			end
+			profilesChanged()
+		end,
+		Create = function(raw)
+			local name = newName(raw)
+			saved.profiles[saved.profile] = ownValues()
+			saved.profiles[name] = {}
+			saved.profile = name
+			profilesChanged()
+		end,
+		Rename = function(raw)
+			assert(saved.profile ~= Config.DefaultProfile, "The default profile can't be renamed")
+			local name = newName(raw)
+			saved.profiles[saved.profile] = nil
+			saved.profiles[name] = {}
+			saved.profile = name
+			profilesChanged()
+		end,
+		Delete = function(name)
+			assert(name ~= Config.DefaultProfile, "The default profile can't be deleted")
+			assert(saved.profiles[name], `There is no profile called "{name}"`)
+			if name == saved.profile then
+				profiles.Switch(Config.DefaultProfile)
+			end
+			saved.profiles[name] = nil
+			profilesChanged()
+		end,
+	}
+	window.GetProfile = profiles.Current
+	window.GetProfiles = profiles.List
+	window.SetProfile = function(_: any, name: string)
+		profiles.Switch(name)
+	end
+	window.CreateProfile = function(_: any, name: string)
+		profiles.Create(name)
+	end
+	window.RenameProfile = function(_: any, name: string)
+		profiles.Rename(name)
+	end
+	window.DeleteProfile = function(_: any, name: string)
+		profiles.Delete(name)
+	end
+	window.AddProfilesTab = function()
+		BuiltinTabs.Profiles(addTab(nil, { Name = "Profiles", Icon = "👤" }), profiles, function(message, level)
+			toast(message, level)
+		end)
 	end
 	window.Refresh = refresh
 	window.Columns = columns

@@ -780,25 +780,20 @@ function Builder.Keybind(name: string): Keybind
 	return { Row = column(name, { lineOf({ caption(name, Size.NamedTab + Space.Small), key }) }), Button = key }
 end
 
-export type Dropdown = { Row: Frame, Button: TextButton, Menu: Frame, Options: { TextButton } }
+export type Dropdown = { Row: Frame, Button: TextButton, Menu: Frame }
 
-function Builder.Dropdown(name: string, options: { string }): Dropdown
-	local buttons: { TextButton } = {}
-	local children: { Instance } = { list(Space.Tiny) }
-	for _, option in options do
-		local choice = optionButton(option)
-		table.insert(buttons, choice)
-		table.insert(children, choice)
-	end
+function Builder.Dropdown(name: string): Dropdown
 	local menu = frame({
 		Name = "Menu",
 		Size = UDim2.fromScale(1, 0),
 		AutomaticSize = Enum.AutomaticSize.Y,
 		Visible = false,
-	}, children)
+	}, { list(Space.Tiny) })
 	local current = optionButton("Current")
-	return { Row = column(name, { caption(name), current, menu }), Button = current, Menu = menu, Options = buttons }
+	return { Row = column(name, { caption(name), current, menu }), Button = current, Menu = menu }
 end
+
+Builder.Option = optionButton
 
 export type Chips = { Row: Frame, Options: { TextButton } }
 
