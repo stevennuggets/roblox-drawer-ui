@@ -277,6 +277,7 @@ h.test(function()
 	genv.DrawerUIWindows.smooth:Open()
 	for _ = 1, 2 do -- the first press only shows where the gamepad is
 		for _, state in { "Begin", "End" } do
+			input.held[Enum.KeyCode.DPadRight] = state == "Begin"
 			bound["DrawerUI/smooth/Panel"].fn("", Enum.UserInputState[state], { KeyCode = Enum.KeyCode.DPadRight, Position = roblox.Vector3.zero, UserInputType = Enum.UserInputType.Gamepad1 })
 			h.frame:Fire(0.016)
 		end
