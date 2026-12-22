@@ -200,6 +200,7 @@ First read https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/main
 - Change the line that loads the library to exactly the one in the README's starter template. If the library is pasted into the script instead, replace that copy with the line.
 - Go through the README's "Changes that need edits" list and fix everything in it that applies.
 - Don't lose my saved settings: keep the FileStore name, and every Flag and Default, as they are.
+- Don't combine separate minimum and maximum sliders into an AddRangeSlider, as that loses their saved values. List them at the end, so I can decide.
 - Add the built-in tabs it doesn't have yet, last and in the template's order: Layout, Overlays, Logs, Profiles, Settings.
 - If the script has its own controls for the panel's theme, size, position or key, its own config or profile saving, or its own FPS counter or status window, replace them with the built-in tabs and overlays. Tell me which saved values that loses, if any.
 - Give every setting a Flag, or profiles and saving will skip it.
@@ -226,6 +227,7 @@ First read https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/main
 - Keep all the built-in tabs from the template (Layout, Overlays, Logs, Profiles, Settings). They replace the old menu's theme, menu key, config and profile pages, so don't port those.
 - Move on-screen counters, watermarks and status text into overlays, notifications into Window:Toast, and useful print() lines into Window:Log.
 - Keep the old names, defaults, ranges, increments and options. If the old library had flags, keep the same names.
+- The one exception: combine a minimum and a maximum slider for the same thing into one AddRangeSlider, with the old two defaults as its Default. Make sure the script reads both ends from it.
 - Don't set Mode, Edge, Tabs, TabSize, Theme, PadFocus or PadTabs in CreateWindow: I want the library's default look.
 - Follow every rule in the README's Rules list.
 - Don't change what the script does in the game.
@@ -312,6 +314,7 @@ Mode:SetOptions({ "c", "d" }) -- change a dropdown's options later
 - Add all five built-in tabs to every script, after its own tabs. Leave one out only if the user asks. Don't build your own theme, menu key, menu size, config, profile or log page, and don't draw your own HUD: use `AddOverlay`.
 - Leave `Mode`, `Edge`, `Tabs`, `TabSize`, `Theme`, `PadFocus` and `PadTabs` out of `CreateWindow` unless the user asks for another look.
 - Give every setting a `Flag`, unique in the script. Without one it isn't saved, exported or part of a profile. Flags starting with `ui` belong to the panel.
+- Use one `AddRangeSlider` for a minimum and a maximum of the same thing, not two sliders. In a script that already uses this library, leave an existing pair as it is unless the user agrees: combining it loses both saved values.
 - Read the script's keys, mouse buttons and gamepad buttons only through `AddKeybind`, with `Pressed`, `Released` or `:IsHeld()`, so the user can change them. Don't read them from `UserInputService` or `ContextActionService`.
 - Give every `AddKeybind` a `Pad`, unique in the script. Games use most single buttons, and both would happen, so prefer two together, such as `"ButtonL1+ButtonX"`. For something held while aiming or moving, use one button that fits it, such as `"ButtonL2"`. Not `"DPadDown+ButtonR3"`, which opens the panel, nor `ButtonSelect` and `ButtonStart`, which are Roblox's.
 - Leave `PadToggle` out of `CreateWindow` unless the user asks for other buttons.
@@ -334,7 +337,7 @@ Mode:SetOptions({ "c", "d" }) -- change a dropdown's options later
 | Section, group box | a tab of its own, or an `AddLabel` above its controls |
 | Toggle, checkbox | `AddToggle` |
 | Slider | `AddSlider` |
-| Range slider (two thumbs) | `AddRangeSlider` |
+| Range slider, or separate minimum and maximum sliders for one thing | `AddRangeSlider` |
 | Dropdown; one with several choices | `AddDropdown`; `AddMultiDropdown` |
 | Refreshing a dropdown's options | `Dropdown:SetOptions(options)` |
 | Input | `AddTextbox` |
