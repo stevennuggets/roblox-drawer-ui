@@ -188,8 +188,9 @@ h.test(function()
 	input.InputEnded:Fire(key(Enum.KeyCode.T))
 	is(table.concat(genv.ran, " "), "one both up both up", "the key works too")
 	screen = root:find("DrawerUI_p")
-	local function record(row, ...)
-		click(screen:find(row):find("Pad"))
+	local box = screen:find("one"):find("Key")
+	local function record(...)
+		click(box)
 		local on = bound["DrawerUI/p/Record"].fn
 		for _, one in { ... } do
 			on("", Enum.UserInputState.Begin, one)
@@ -198,12 +199,17 @@ h.test(function()
 		on("", Enum.UserInputState.End, (...))
 		for _, one in { ... } do input.InputEnded:Fire(one) end
 	end
-	is(screen:find("one"):find("Pad").Text, "🎮 X", "shown next to the key")
-	genv.ran = {}
-	record("one", B1)
-	is(screen:find("one"):find("Pad").Text, "🎮 B", "a single button, also one the panel uses")
-	is(screen:find("one"):find("Key").Text, "None", "the key is separate")
 	W:Open()
+	is(box.Text, "None", "opened with the mouse: the key")
+	W:Close()
+	input.held = { [Enum.KeyCode.DPadDown] = true }
+	bound["DrawerUI/p/Pad"].fn("", Enum.UserInputState.Begin, button(Enum.KeyCode.ButtonR3))
+	input.held = {}
+	is(box.Text, "X", "opened with the gamepad: its button")
+	genv.ran = {}
+	record(B1)
+	is(box.Text, "B", "a single button, also one the panel uses")
+	is(W:Get("one"), "None", "the key is separate")
 	bound["DrawerUI/p/Panel"].fn("", Enum.UserInputState.Begin, B1)
 	input.InputBegan:Fire(B1, true)
 	input.InputEnded:Fire(B1)
@@ -218,8 +224,8 @@ h.test(function()
 		W:AddTab({ Name = "t" }):AddKeybind({ Name = "one", Flag = "one" }) return W]])
 	is(W:Get("one.pad"), "ButtonB", "saved")
 	W:Destroy()
-	W = run([[local W = DrawerUI:CreateWindow({ Title = "p", Gamepad = false }) W:AddTab({ Name = "t" }):AddKeybind({ Name = "one" }) W:AddSettingsTab() return W]])
-	is(root:find("DrawerUI_p"):find("one"):find("Pad"), nil, "none with Gamepad = false")
+	W = run([[local W = DrawerUI:CreateWindow({ Title = "p", Gamepad = false }) W:AddTab({ Name = "t" }):AddKeybind({ Name = "one", Flag = "one" }) W:AddSettingsTab() return W]])
+	is(pcall(W.Get, W, "one.pad"), false, "none with Gamepad = false")
 	W:Destroy()
 
 	-- callbacks see all of a profile, and only for what changed

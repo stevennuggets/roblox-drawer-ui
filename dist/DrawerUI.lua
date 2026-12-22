@@ -3,7 +3,7 @@ local Config = (function()
 -- Theme tokens, saved-state types and value checks. Nothing in here touches the UI.
 local HttpService = game:GetService("HttpService")
 
-local Config = { Version = "1.11.0" }
+local Config = { Version = "1.12.0" }
 
 local function palette(hex: { [string]: string }): { [string]: Color3 }
 	local colors = {}
@@ -1320,24 +1320,16 @@ function Builder.Palette(name: string): Palette
 	}
 end
 
-type Keybind = { Row: Frame, Button: TextButton, Pad: TextButton? }
+type Keybind = { Row: Frame, Button: TextButton }
 
--- pad: with a second button next to it, for the gamepad
-function Builder.Keybind(name: string, pad: boolean): Keybind
-	local function box(boxName: string): TextButton
-		return button(boxed({
-			Name = boxName,
-			Size = if pad then UDim2.new(0.5, -Space.Small / 2, 0, Size.CloseButton) else UDim2.fromOffset(Size.NamedTab, Size.CloseButton),
-			TextXAlignment = Enum.TextXAlignment.Center,
-			TextTruncate = Enum.TextTruncate.AtEnd,
-		}), { corner(), border() })
-	end
-	local key = box("Key")
-	if not pad then
-		return { Row = column(name, { lineOf({ caption(name, Size.NamedTab + Space.Small), key }) }), Button = key }
-	end
-	local padKey = box("Pad")
-	return { Row = column(name, { caption(name), lineOf({ key, padKey }) }), Button = key, Pad = padKey }
+function Builder.Keybind(name: string): Keybind
+	local key = button(boxed({
+		Name = "Key",
+		Size = UDim2.fromOffset(Size.NamedTab, Size.CloseButton),
+		TextXAlignment = Enum.TextXAlignment.Center,
+		TextTruncate = Enum.TextTruncate.AtEnd,
+	}), { corner(), border() })
+	return { Row = column(name, { lineOf({ caption(name, Size.NamedTab + Space.Small), key }) }), Button = key }
 end
 
 type Dropdown = { Row: Frame, Button: TextButton, Menu: Frame }
@@ -3344,6 +3336,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 	local currentTab: string? = nil
 	local records: { [string]: Profiles.Record } = {} -- by flag, for export, import and reset
 	local refreshers: { () -> () } = {} -- labels and Disabled functions, run after every change
+	local padPainters: { () -> () } = {} -- what shows something else while a gamepad is used
 	local painters: { () -> () } = {} -- colors that depend on state, run when the theme changes
 	local drag: Drag? = nil
 	local recording: { takes: string?, key: Key?, combo: string?, finish: (combo: string?) -> () }? = nil
@@ -3694,6 +3687,9 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		changed = function()
 			drawHints()
 			paintFade()
+			for _, paint in padPainters do
+				paint()
+			end
 		end,
 		moved = function() -- fades in from white, so the eye finds it
 			shell.Ring.BackgroundColor3 = Color3.new(1, 1, 1)
@@ -4316,9 +4312,8 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 			if recording and mouse and (isPress(input) or recording.takes) then
 				stopRecording(nil) -- clicked elsewhere: what is typed next is not the new shortcut
 			elseif recording and recording.takes == "Pad" then
-				if input.KeyCode == Enum.KeyCode.Backspace or input.KeyCode == Enum.KeyCode.Delete then
-					stopRecording("None")
-				end
+				local clear = input.KeyCode == Enum.KeyCode.Backspace or input.KeyCode == Enum.KeyCode.Delete
+				stopRecording(if clear then "None" else nil)
 			elseif recording then
 				recording.key, recording.combo = key, comboOf(key)
 			elseif not processed or (mouse and not isOpen) then -- a game that uses the button itself marks it as processed
@@ -4886,9 +4881,16 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 			end,
 
 			AddKeybind = function(_: any, o: KeybindOptions)
-				local ui = Builder.Keybind(o.Name, gamepad)
+				local ui = Builder.Keybind(o.Name)
 				mount(ui.Row, o)
+				local lightKey = hoverBox(ui.Button)
 				local panel = o.Panel
+				-- One box for both: the gamepad's buttons while one is used, else the key
+				local keyText, padText = "", ""
+				local function paint()
+					ui.Button.Text = if pad.Active() then padText else keyText
+				end
+				table.insert(padPainters, paint)
 				local element = bind(
 					o.Name,
 					(o.Default or "None") :: string,
@@ -4896,32 +4898,13 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 					o.Callback,
 					if panel then Config.CleanKey else Config.CleanShortcut,
 					function(combo: string)
-						ui.Button.Text = combo
+						keyText = combo
+						paint()
 					end
 				)
-				local function records(button: TextButton, takes: string?, waiting: string, target: Element<string>)
-					local light = hoverBox(button)
-					onPress(button, function()
-						stopRecording(nil)
-						button.Text = waiting -- Backspace clears it
-						light(true)
-						recording = {
-							takes = takes,
-							finish = function(combo: string?)
-								light(false)
-								target:Set(combo or target:Get())
-							end,
-						}
-						if takes == "Pad" then
-							recordPad()
-						end
-					end)
-				end
-				records(ui.Button, if panel then "Keys" else nil, "Press a key…", element)
 				local padElement: Element<string>? = nil
-				local padButton = ui.Pad
-				if padButton then
-					local bound = bind(
+				if gamepad then
+					padElement = bind(
 						`{o.Name} (gamepad)`,
 						(if panel then panel.Default else o.Pad or "None") :: string,
 						if panel then panel.Flag elseif o.Flag then `{o.Flag}.pad` else nil,
@@ -4930,12 +4913,28 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 							return Config.CleanPadKey(raw, panel == nil)
 						end,
 						function(combo: string)
-							padButton.Text = `🎮 {Config.PadName(combo)}`
+							padText = Config.PadName(combo)
+							paint()
 						end
 					)
-					records(padButton, "Pad", "Press buttons…", bound)
-					padElement = bound
 				end
+				onPress(ui.Button, function()
+					stopRecording(nil)
+					local onPad = padElement ~= nil and pad.Active()
+					local target = if onPad then padElement :: Element<string> else element
+					ui.Button.Text = if onPad then "Press buttons…" else "Press a key…" -- Backspace clears it
+					lightKey(true)
+					recording = {
+						takes = if onPad then "Pad" elseif panel then "Keys" else nil,
+						finish = function(combo: string?)
+							lightKey(false)
+							target:Set(combo or target:Get())
+						end,
+					}
+					if onPad then
+						recordPad()
+					end
+				end)
 				local held: { Key }? = nil
 				if not panel then
 					table.insert(pressed, {
@@ -4966,8 +4965,8 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 				if not o.Info then
 					local keys = if panel then "a key combination" else "a key combination, or the right or middle mouse button"
 					local text = `Click, then press {keys}. Backspace clears it.`
-					if ui.Pad then
-						text ..= " 🎮 is for a gamepad: click it, then press one button, or several together."
+					if gamepad then
+						text ..= " While you use a gamepad, this is its button instead: one, or several pressed together."
 						if panel then
 							text ..= " A button the panel uses, such as A or the D-pad, only works together with another."
 						end

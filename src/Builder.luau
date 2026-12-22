@@ -768,24 +768,16 @@ function Builder.Palette(name: string): Palette
 	}
 end
 
-export type Keybind = { Row: Frame, Button: TextButton, Pad: TextButton? }
+export type Keybind = { Row: Frame, Button: TextButton }
 
--- pad: with a second button next to it, for the gamepad
-function Builder.Keybind(name: string, pad: boolean): Keybind
-	local function box(boxName: string): TextButton
-		return button(boxed({
-			Name = boxName,
-			Size = if pad then UDim2.new(0.5, -Space.Small / 2, 0, Size.CloseButton) else UDim2.fromOffset(Size.NamedTab, Size.CloseButton),
-			TextXAlignment = Enum.TextXAlignment.Center,
-			TextTruncate = Enum.TextTruncate.AtEnd,
-		}), { corner(), border() })
-	end
-	local key = box("Key")
-	if not pad then
-		return { Row = column(name, { lineOf({ caption(name, Size.NamedTab + Space.Small), key }) }), Button = key }
-	end
-	local padKey = box("Pad")
-	return { Row = column(name, { caption(name), lineOf({ key, padKey }) }), Button = key, Pad = padKey }
+function Builder.Keybind(name: string): Keybind
+	local key = button(boxed({
+		Name = "Key",
+		Size = UDim2.fromOffset(Size.NamedTab, Size.CloseButton),
+		TextXAlignment = Enum.TextXAlignment.Center,
+		TextTruncate = Enum.TextTruncate.AtEnd,
+	}), { corner(), border() })
+	return { Row = column(name, { lineOf({ caption(name, Size.NamedTab + Space.Small), key }) }), Button = key }
 end
 
 export type Dropdown = { Row: Frame, Button: TextButton, Menu: Frame }

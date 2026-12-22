@@ -3,7 +3,7 @@
 A slide-in settings drawer for Roblox scripts, ported from [userscript-drawer-ui](https://github.com/stevennuggets/userscript-drawer-ui). One file, loaded with `loadstring`.
 
 ```lua
-local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.11.0/dist/DrawerUI.lua"))()
+local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.12.0/dist/DrawerUI.lua"))()
 
 local Window = DrawerUI:CreateWindow({ Title = "My menu", Store = DrawerUI.FileStore("my-menu") })
 local Main = Window:AddTab({ Name = "Main", Icon = "🏠" })
@@ -105,7 +105,7 @@ Over a floating window, Q / E, B and Escape only count while the mouse is on it,
 
 ### Gamepad
 
-D-pad down + a press of the right stick (R3) opens and closes the panel; Settings can change it to other buttons. With several scripts running, they open the one started last, so give each its own. The D-pad or left stick moves, A selects, B closes, and LB / RB switch tabs. B also cancels a question. Left and right change a slider or dropdown. Roblox's own gamepad navigation is off while the panel is open.
+D-pad down + a press of the right stick (R3) opens and closes the panel. To choose other buttons, open Settings with the gamepad and press A on Open / close. With several scripts running, they open the one started last, so give each its own. The D-pad or left stick moves, A selects, B closes, and LB / RB switch tabs. B also cancels a question. Left and right change a slider or dropdown. Roblox's own gamepad navigation is off while the panel is open.
 
 A floating window that was opened with the mouse leaves the gamepad to the game. Open it with the gamepad to control it.
 
@@ -131,7 +131,7 @@ An overlay is a small window over the game. Its text function runs once a second
 | `AddTextbox` | `Default`, `Placeholder`, `MaxLength`, `Rows` (several lines), `Live` (`false`: applies on Enter or when left) |
 | `AddColorPicker` | `Default` (a `Color3`) |
 | `AddPalette` | `Default` (a list of `Color3`), `Max` (12) |
-| `AddKeybind` | `Default` (an `Enum.KeyCode`, `Enum.UserInputType.MouseButton2`, or text like `"Alt+Shift+T"`, `"MouseButton2"` or `"None"`), `Pad` (gamepad buttons that do the same, such as `"ButtonL2"` or `"ButtonL1+ButtonX"`; `"None"` if left out), `Pressed` and `Released` (run when it goes down and up). Its value is the text. `:IsHeld()` tells whether it is down now, on either. The user can set both, next to each other. The gamepad's is saved as `<Flag>.pad`. A key without Shift, Ctrl or Alt also works while one of those is held. |
+| `AddKeybind` | `Default` (an `Enum.KeyCode`, `Enum.UserInputType.MouseButton2`, or text like `"Alt+Shift+T"`, `"MouseButton2"` or `"None"`), `Pad` (gamepad buttons that do the same, such as `"ButtonL2"` or `"ButtonL1+ButtonX"`; `"None"` if left out), `Pressed` and `Released` (run when it goes down and up). Its value is the text. `:IsHeld()` tells whether it is down now, on either. The box shows and sets the gamepad's buttons while the panel is used with a gamepad, else the key. The buttons are saved as `<Flag>.pad`. A key without Shift, Ctrl or Alt also works while one of those is held. |
 | `AddButton` | `Callback` (may yield: shows a spinner, then ✓ or ✕), `Confirm` (a question to answer first) |
 | `AddBox` | `Text`: a dark box for longer text, or a function returning it |
 | `AddLabel(text, options)` | text, or a function returning it |
@@ -237,7 +237,7 @@ My script:
 Every built-in tab, with one control as an example. Fill in the tabs in the middle.
 
 ```lua
-local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.11.0/dist/DrawerUI.lua"))()
+local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.12.0/dist/DrawerUI.lua"))()
 
 local Window = DrawerUI:CreateWindow({
 	Title = "My script", -- unique per script: running it again replaces the window with this title
@@ -350,7 +350,7 @@ Settings saved by the other library aren't read. The user sets them once more, o
 
 A script keeps the version in its loadstring line until you change that line. From 1.6 or older, that line has `main` in it and always loads the newest version: replace it with the template's. When you update, check these:
 
-- **1.11:** none. New: every keybind has a second button for a gamepad, with `Pad` as its default.
+- **1.11, 1.12:** none. New: every keybind also has gamepad buttons, with `Pad` as the default. Its box shows them while a gamepad is used.
 - **1.10:** none. New: keybinds take mouse buttons, `Released` and `:IsHeld()`.
 - **1.9:** none. The panel shows and frees the mouse cursor itself: remove code of your own that does so.
 - **1.8:** none. The gamepad opens the panel with D-pad down + R3 instead of View, which Roblox uses for its own navigation. New: `PadToggle`.
