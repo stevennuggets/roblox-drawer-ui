@@ -42,6 +42,8 @@ h.test(function()
 	end
 	start(', Sounds = { Click = "boop.mp3", Tab = 96158989044754, Close = "gone.wav", Open = "None" }')
 	is(row("Button"):find("notes.txt"), nil, "only sound files")
+	is(row("Button"):find("Default - boop.mp3") ~= nil, true, "the list names a script's default")
+	is(row("Panel closes"):find("Default - Swipe") ~= nil, true, "or what plays instead of a missing file")
 	W:Open()
 	is(heard(), "", "a script can silence one")
 	press("btn")

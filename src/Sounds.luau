@@ -124,6 +124,7 @@ end
 
 export type Sounds = {
 	Play: (effect: string) -> (),
+	DefaultName: (effect: string) -> string,
 	Preview: (effect: string, failed: () -> ()) -> (), -- failed: runs if the sound hasn't loaded after a while
 }
 
@@ -181,6 +182,9 @@ function Sounds.New(parent: Instance, settings: Settings, own: { [string]: strin
 
 	return {
 		Play = play,
+		DefaultName = function(effect)
+			return tostring(if assetOf(defaults[effect]) then defaults[effect] else builtIn[effect])
+		end,
 		Preview = function(effect, failed)
 			play(effect)
 			task.delay(Theme.SoundWait, function()

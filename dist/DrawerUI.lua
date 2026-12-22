@@ -3,7 +3,7 @@ local Config = (function()
 -- Theme tokens, saved-state types and value checks. Nothing in here touches the UI.
 local HttpService = game:GetService("HttpService")
 
-local Config = { Version = "1.18.0" }
+local Config = { Version = "1.18.1" }
 
 local function palette(hex: { [string]: string }): { [string]: Color3 }
 	local colors = {}
@@ -705,6 +705,7 @@ end
 
 type Sounds = {
 	Play: (effect: string) -> (),
+	DefaultName: (effect: string) -> string,
 	Preview: (effect: string, failed: () -> ()) -> (), -- failed: runs if the sound hasn't loaded after a while
 }
 
@@ -762,6 +763,9 @@ function Sounds.New(parent: Instance, settings: Settings, own: { [string]: strin
 
 	return {
 		Play = play,
+		DefaultName = function(effect)
+			return tostring(if assetOf(defaults[effect]) then defaults[effect] else builtIn[effect])
+		end,
 		Preview = function(effect, failed)
 			play(effect)
 			task.delay(Theme.SoundWait, function()
@@ -3725,7 +3729,7 @@ function BuiltinTabs.Sounds(tab: any, settings: Sounds.Settings, sounds: Sounds.
 		local picker = tab:AddDropdown({
 			Name = effect.name,
 			Options = choices,
-			Placeholder = "Default",
+			Placeholder = `Default - {sounds.DefaultName(effect.key)}`,
 			Flag = `ui{key}`,
 			Disabled = isOff,
 			Callback = function(value: string)

@@ -42,6 +42,7 @@ h.test(function()
 	-- each effect, and one sound per press
 	start()
 	is(heard(), "", "silent until something happens")
+	is(row("Button"):find("Default - Click") ~= nil, true, "the list names the default")
 	W:Open()
 	is(heard(), plain("Open"), "opens")
 	click(row("tog"):find("tog"))

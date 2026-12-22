@@ -226,7 +226,7 @@ function BuiltinTabs.Sounds(tab: any, settings: Sounds.Settings, sounds: Sounds.
 		local picker = tab:AddDropdown({
 			Name = effect.name,
 			Options = choices,
-			Placeholder = "Default",
+			Placeholder = `Default - {sounds.DefaultName(effect.key)}`,
 			Flag = `ui{key}`,
 			Disabled = isOff,
 			Callback = function(value: string)
