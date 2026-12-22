@@ -3,7 +3,7 @@ local Config = (function()
 -- Theme tokens, saved-state types and value checks. Nothing in here touches the UI.
 local HttpService = game:GetService("HttpService")
 
-local Config = { Version = "1.21.0" }
+local Config = { Version = "1.22.0" }
 
 local function palette(hex: { [string]: string }): { [string]: Color3 }
 	local colors = {}
@@ -109,6 +109,8 @@ Config.Theme = {
 	TipDelay = 0.4,
 	SoundGap = 0.05, -- between two ticks of a slider
 	SoundWait = 5, -- a picked sound that hasn't loaded by then counts as broken
+	ProbeVolume = 0.02, -- of a sound that is played to measure it
+	ProbeTime = 1.5, -- how much of it is measured
 	WheelStep = 120, -- pixels per notch when Ctrl + wheel scrolls panes sideways
 }
 
@@ -639,17 +641,24 @@ local BUILT_IN: { { any } } = {
 	{ "Low notification", 17208372272 },
 }
 local IDS: { [string]: number } = {}
+local ROBLOXS: { [string]: boolean } = {} -- their SoundIds
 for _, sound in BUILT_IN do
 	IDS[sound[1]] = sound[2]
+	ROBLOXS[`rbxassetid://{sound[2]}`] = true
 end
+
+-- The user's own sounds get about as loud as this one
+local MEASURE = `rbxassetid://{IDS["Bright click"]}`
+local LEVEL = 0.6 -- of it: most files need less than Volume's limit of 10 then
+local MOST = 20 -- times louder or quieter
 
 -- nil without the functions that files need
 Sounds.Folder = if listfiles and getcustomasset and isfolder and makefolder then Config.SoundFolder else nil :: string?
 
--- Sounds: on or off. OwnSounds: the user's list. SoundPack: a folder's name, or "". Sound<key>: what is picked for an effect, "" for its default.
+-- Sounds: on or off. SoundEven: plays the user's own sounds equally loud. OwnSounds: the user's list. SoundPack: a folder's name, or "". Sound<key>: what is picked for an effect, "" for its default.
 type Settings = { [string]: any }
 function Sounds.Defaults(): Settings
-	local settings: Settings = { Sounds = true, SoundVolume = 50, OwnSounds = "", SoundPack = "" }
+	local settings: Settings = { Sounds = true, SoundVolume = 50, OwnSounds = "", SoundPack = "", SoundEven = true }
 	for _, effect in Sounds.Effects do
 		settings[`Sound{effect.key}`] = ""
 	end
@@ -811,6 +820,61 @@ function Sounds.New(parent: Instance, settings: Settings, own: { [string]: strin
 		return assetOf(settings[`Sound{effect}`]) or assetOf(defaultOf(effect)) or ""
 	end
 
+	local loudness: { [string]: number } = {} -- by SoundId; 0 while it is measured, and if that didn't work
+	-- Plays it once, too quiet to hear. Every sound is measured at the same volume, so it doesn't matter
+	-- whether PlaybackLoudness counts the volume in: Roblox doesn't say.
+	local function measure(id: string)
+		if loudness[id] then
+			return
+		end
+		loudness[id] = 0
+		task.spawn(function()
+			local probe = Instance.new("Sound")
+			probe.Name = "Probe"
+			probe.SoundId = id
+			probe.Volume = Theme.ProbeVolume
+			probe.Parent = parent
+			local from = os.clock()
+			while not probe.IsLoaded and os.clock() - from < Theme.SoundWait do
+				task.wait()
+			end
+			local loudest = 0
+			if probe.IsLoaded then
+				probe:Play()
+				from = os.clock()
+				while os.clock() - from < Theme.ProbeTime do
+					task.wait()
+					loudest = math.max(loudest, probe.PlaybackLoudness)
+				end
+			end
+			loudness[id] = loudest
+			probe:Destroy()
+		end)
+	end
+	-- What makes a sound of the user as loud as the others. Roblox's own already fit together.
+	local function gainOf(effect: string, id: string): number
+		if not settings.SoundEven or id == "" or ROBLOXS[id] then
+			return 1
+		end
+		measure(MEASURE)
+		measure(id)
+		local wanted, is = loudness[MEASURE] * LEVEL, loudness[id]
+		if wanted == 0 or is == 0 then
+			return 1
+		end
+		local quiet = if effect == "Slide" or effect == "Hover" then 0.3 else 1 -- these play all the time
+		return math.clamp(wanted / is, 1 / MOST, MOST) * quiet
+	end
+	-- Ahead of time, so that the first one heard is right too
+	local function measureAll()
+		if settings.Sounds then
+			for _, effect in Sounds.Effects do
+				gainOf(effect.key, idOf(effect.key))
+			end
+		end
+	end
+	measureAll()
+
 	local players: { [string]: Sound } = {}
 	local pending: string? = nil
 	local playedAt = -math.huge
@@ -832,7 +896,7 @@ function Sounds.New(parent: Instance, settings: Settings, own: { [string]: strin
 		if player.SoundId ~= id then
 			player.SoundId = id
 		end
-		player.Volume = math.clamp(settings.SoundVolume, 0, 100) / 100
+		player.Volume = math.min(math.clamp(settings.SoundVolume, 0, 100) / 100 * gainOf(effect, id), 10)
 		player:Play()
 		playedAt = os.clock()
 	end
@@ -852,7 +916,11 @@ function Sounds.New(parent: Instance, settings: Settings, own: { [string]: strin
 		DefaultName = function(effect)
 			return tostring(defaultOf(effect))
 		end,
-		LoadPack = loadPack,
+		LoadPack = function()
+			local problem = loadPack()
+			measureAll()
+			return problem
+		end,
 		Preview = function(effect, failed)
 			play(effect)
 			task.delay(Theme.SoundWait, function()
@@ -3800,7 +3868,7 @@ function BuiltinTabs.Profiles(tab: any, profiles: Profiles.Profiles, toast: (mes
 	tab:AddLabel("Changes are saved to the current profile as you make them. The panel's own theme, size, sounds and layout are the same in every profile.")
 end
 
-function BuiltinTabs.Sounds(tab: any, settings: Sounds.Settings, sounds: Sounds.Sounds, toast: (message: string, level: string?, seconds: number?) -> ())
+function BuiltinTabs.Sounds(tab: any, settings: Sounds.Settings, defaults: Sounds.Settings, sounds: Sounds.Sounds, toast: (message: string, level: string?, seconds: number?) -> ())
 	local folder = Sounds.Folder
 	if folder and not isfolder(folder) then
 		makefolder(folder)
@@ -3850,6 +3918,11 @@ function BuiltinTabs.Sounds(tab: any, settings: Sounds.Settings, sounds: Sounds.
 		})
 		tab:AddLabel(`To add a pack, put a folder in {folder} in the executor's workspace folder, with a pack.json that has a file, a Roblox sound ID or a name from the lists below for each thing: \{ "Click": "pop.mp3", "Open": 123456789, "Tab": "Ping" \}. It can have {Sounds.Names}. What it leaves out is silent.`)
 	end
+	tab:AddToggle(field(settings, defaults, "SoundEven", function() end, { -- read when a sound plays
+		Name = "Even volume",
+		Info = "Makes sound packs and your own sounds equally loud, by measuring each one. The first time a new sound plays may still be too loud or too quiet.",
+		Disabled = isOff,
+	}))
 	for _, effect in Sounds.Effects do
 		local key = `Sound{effect.key}`
 		local picker = tab:AddDropdown({
@@ -6518,7 +6591,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		BuiltinTabs.Profiles(addTab(nil, { Name = "Profiles", Icon = "👤" }), profiles, messages.Toast)
 	end
 	window.AddSoundsTab = function()
-		BuiltinTabs.Sounds(addTab(nil, { Name = "Sounds", Icon = "🔊" }), soundSettings, sounds, messages.Toast)
+		BuiltinTabs.Sounds(addTab(nil, { Name = "Sounds", Icon = "🔊" }), soundSettings, defaultSounds, sounds, messages.Toast)
 	end
 	window.Refresh = refresh
 	window.Columns = columns

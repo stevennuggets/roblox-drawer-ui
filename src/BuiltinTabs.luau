@@ -210,7 +210,7 @@ function BuiltinTabs.Profiles(tab: any, profiles: Profiles.Profiles, toast: (mes
 	tab:AddLabel("Changes are saved to the current profile as you make them. The panel's own theme, size, sounds and layout are the same in every profile.")
 end
 
-function BuiltinTabs.Sounds(tab: any, settings: Sounds.Settings, sounds: Sounds.Sounds, toast: (message: string, level: string?, seconds: number?) -> ())
+function BuiltinTabs.Sounds(tab: any, settings: Sounds.Settings, defaults: Sounds.Settings, sounds: Sounds.Sounds, toast: (message: string, level: string?, seconds: number?) -> ())
 	local folder = Sounds.Folder
 	if folder and not isfolder(folder) then
 		makefolder(folder)
@@ -260,6 +260,11 @@ function BuiltinTabs.Sounds(tab: any, settings: Sounds.Settings, sounds: Sounds.
 		})
 		tab:AddLabel(`To add a pack, put a folder in {folder} in the executor's workspace folder, with a pack.json that has a file, a Roblox sound ID or a name from the lists below for each thing: \{ "Click": "pop.mp3", "Open": 123456789, "Tab": "Ping" \}. It can have {Sounds.Names}. What it leaves out is silent.`)
 	end
+	tab:AddToggle(field(settings, defaults, "SoundEven", function() end, { -- read when a sound plays
+		Name = "Even volume",
+		Info = "Makes sound packs and your own sounds equally loud, by measuring each one. The first time a new sound plays may still be too loud or too quiet.",
+		Disabled = isOff,
+	}))
 	for _, effect in Sounds.Effects do
 		local key = `Sound{effect.key}`
 		local picker = tab:AddDropdown({

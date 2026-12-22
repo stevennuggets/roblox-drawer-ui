@@ -2,7 +2,7 @@
 -- Theme tokens, saved-state types and value checks. Nothing in here touches the UI.
 local HttpService = game:GetService("HttpService")
 
-local Config = { Version = "1.21.0" }
+local Config = { Version = "1.22.0" }
 
 local function palette(hex: { [string]: string }): { [string]: Color3 }
 	local colors = {}
@@ -108,6 +108,8 @@ Config.Theme = {
 	TipDelay = 0.4,
 	SoundGap = 0.05, -- between two ticks of a slider
 	SoundWait = 5, -- a picked sound that hasn't loaded by then counts as broken
+	ProbeVolume = 0.02, -- of a sound that is played to measure it
+	ProbeTime = 1.5, -- how much of it is measured
 	WheelStep = 120, -- pixels per notch when Ctrl + wheel scrolls panes sideways
 }
 
