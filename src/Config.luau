@@ -2,7 +2,7 @@
 -- Theme tokens, saved-state types and value checks. Nothing in here touches the UI.
 local HttpService = game:GetService("HttpService")
 
-local Config = { Version = "1.14.0" }
+local Config = { Version = "1.15.0" }
 
 local function palette(hex: { [string]: string }): { [string]: Color3 }
 	local colors = {}
@@ -80,6 +80,7 @@ Config.Theme = {
 		SliderTrack = 4,
 		SliderThumb = Vector2.new(10, 18),
 		ValueBox = Vector2.new(76, 24),
+		RangeBox = 58, -- one of the two of a range slider
 		Scrollbar = 4,
 		Handle = 32,
 		HandleMargin = 12,
@@ -389,6 +390,14 @@ function Config.CleanColor(value: any): Color3?
 	return if hex and (#hex == 3 or #hex == 6) then Color3.fromHex(hex) else nil
 end
 
+-- { low, high }, in either order
+function Config.CleanRange(value: any, min: number, max: number, step: number): { number }?
+	if type(value) ~= "table" or #value ~= 2 then
+		return nil
+	end
+	local a, b = Config.CleanNumber(value[1], min, max, step), Config.CleanNumber(value[2], min, max, step)
+	return if a and b then { math.min(a, b), math.max(a, b) } else nil
+end
 function Config.CleanColors(value: any, max: number): { Color3 }?
 	if type(value) ~= "table" then
 		return nil

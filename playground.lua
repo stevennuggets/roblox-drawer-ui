@@ -1,6 +1,6 @@
 -- Try every control. Click the button top right or press Insert to open. Changes nothing in the game; every change is written to the Logs tab.
 -- Run: loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/main/playground.lua"))()
-local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.14.0/dist/DrawerUI.lua"))()
+local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.15.0/dist/DrawerUI.lua"))()
 local HttpService = game:GetService("HttpService")
 local Players = game:GetService("Players")
 
@@ -31,6 +31,9 @@ local Amount = Controls:AddSlider({
 Controls:AddSlider({
 	Name = "Slider with presets", Min = 0.5, Max = 3, Increment = 0.25, Default = 1, Flag = "speed",
 	Format = function(value) return value .. "x" end, Presets = { 1, 1.5, 2 },
+})
+Controls:AddRangeSlider({
+	Name = "Range", Min = 0, Max = 100, Increment = 5, Suffix = "%", Default = { 20, 80 }, Flag = "range", -- { low, high }
 })
 local Choice = Controls:AddDropdown({
 	Name = "Dropdown", Options = { { "a", "Option A" }, { "b", "Option B" }, { "c", "Option C" } }, Default = "b", -- a value, and the text to show

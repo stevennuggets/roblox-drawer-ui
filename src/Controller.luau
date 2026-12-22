@@ -61,6 +61,21 @@ export type SliderOptions = {
 	Disabled: Gate?,
 	Info: string?,
 }
+-- Its value is { low, high }
+export type RangeOptions = {
+	Name: string,
+	Min: number,
+	Max: number,
+	Increment: number?,
+	Suffix: string?,
+	Format: ((value: number) -> string)?, -- gets one end at a time
+	Live: boolean?,
+	Default: { number }?, -- without one, from Min to Max
+	Flag: string?,
+	Callback: ((value: { number }) -> ())?,
+	Disabled: Gate?,
+	Info: string?,
+}
 export type DropdownOptions = {
 	Name: string,
 	Options: { any }, -- values, or { value, text to show } pairs. A value is text or a number.
@@ -132,6 +147,7 @@ export type Common = { Disabled: Gate?, Info: string? }
 export type Controls = {
 	AddToggle: (self: any, options: ToggleOptions) -> Element<boolean>,
 	AddSlider: (self: any, options: SliderOptions) -> Element<number>,
+	AddRangeSlider: (self: any, options: RangeOptions) -> Element<{ number }>,
 	AddDropdown: (self: any, options: DropdownOptions) -> Dropdown,
 	AddMultiDropdown: (self: any, options: MultiOptions) -> Element<{ any }>,
 	AddTextbox: (self: any, options: TextboxOptions) -> Element<string>,
@@ -1984,6 +2000,15 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		end
 
 		-- Dragging along a slider's bar. move gets 0 to 1.
+		-- How a slider shows a number
+		local function numberText(format: ((value: number) -> string)?, suffix: string?): (value: number) -> string
+			return function(value)
+				local ok, text = pcall(format or function()
+					return `{value}{suffix or ""}`
+				end, value)
+				return if ok then tostring(text) else tostring(value)
+			end
+		end
 		local function dragBar(bar: Builder.Bar, move: (alpha: number) -> (), finish: (() -> ())?)
 			local function moveTo(position: Vector3)
 				move(math.clamp((position.X - bar.Hit.AbsolutePosition.X) / bar.Hit.AbsoluteSize.X, 0, 1))
@@ -2061,13 +2086,8 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 
 			AddSlider = function(_: any, o: SliderOptions)
 				assert(o.Max > o.Min, `DrawerUI: "{o.Name}" needs Max above Min`)
-				local increment, suffix = o.Increment or 1, o.Suffix or ""
-				local function show_(value: number): string
-					local ok, text = pcall(o.Format or function()
-						return `{value}{suffix}`
-					end, value)
-					return if ok then tostring(text) else tostring(value)
-				end
+				local increment = o.Increment or 1
+				local show_ = numberText(o.Format, o.Suffix)
 				local presets = o.Presets or {}
 				local texts: { string } = {}
 				for index, preset in presets do
@@ -2136,6 +2156,111 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 					element:Set(tonumber(typed) or element:Get())
 				end)
 				hoverBox(ui.Value)
+				hoverRow(ui.Row)
+				return element
+			end,
+
+			AddRangeSlider = function(_: any, o: RangeOptions)
+				assert(o.Max > o.Min, `DrawerUI: "{o.Name}" needs Max above Min`)
+				local increment = o.Increment or 1
+				local show_ = numberText(o.Format, o.Suffix)
+				local ui = Builder.Range(o.Name)
+				mount(ui.Row, o)
+				local editing = { false, false }
+				local active = 1 -- the end a gamepad changes
+				local function alphaOf(value: number): number
+					return (value - o.Min) / (o.Max - o.Min)
+				end
+				local function clean(raw: any): number?
+					return Config.CleanNumber(raw, o.Min, o.Max, increment)
+				end
+				local function paint(range: { number })
+					local low, high = alphaOf(range[1]), alphaOf(range[2])
+					ui.Bar.Fill.Position, ui.Bar.Fill.Size = UDim2.fromScale(low, 0), UDim2.fromScale(high - low, 1)
+					for index, thumb in ui.Thumbs do
+						thumb.Position = UDim2.fromScale(alphaOf(range[index]), 0.5)
+						thumb.BackgroundTransparency = if pad.Active() and index ~= active then 0.6 else 0
+						ui.Values[index].Text = if editing[index] then tostring(range[index]) else show_(range[index])
+					end
+				end
+				local element = bind(o.Name, o.Default or { o.Min, o.Max }, o.Flag, o.Callback, function(raw: any): { number }?
+					return Config.CleanRange(raw, o.Min, o.Max, increment)
+				end, paint)
+				local waiting: { number }? = nil -- Live = false: where it is while it is held
+				local function current(): { number }
+					return waiting or element:Get()
+				end
+				local function repaint()
+					paint(current())
+				end
+				table.insert(padPainters, repaint)
+				local function apply()
+					if waiting then
+						element:Set(waiting)
+						waiting = nil
+					end
+				end
+				-- One end stops at the other
+				local function moveEnd(index: number, value: number)
+					local range = table.clone(current())
+					range[index] = if index == 1 then math.min(value, range[2]) else math.max(value, range[1])
+					if o.Live == false then
+						waiting = range
+						paint(range)
+					else
+						element:Set(range)
+					end
+				end
+				local grabbed: number? = nil
+				dragBar(ui.Bar, function(alpha)
+					local value = clean(o.Min + alpha * (o.Max - o.Min)) :: number
+					local low, high = current()[1], current()[2]
+					local index = grabbed
+					if not index then
+						if low == high then
+							if value == low then
+								return -- on top of each other: which one it is shows when it moves
+							end
+							index = if value < low then 1 else 2
+						else
+							index = if alpha - alphaOf(low) <= alphaOf(high) - alpha then 1 else 2
+						end
+						grabbed, active = index, index :: number
+					end
+					moveEnd(index :: number, value)
+				end, function()
+					grabbed = nil
+					apply()
+				end)
+				pad.Add({
+					object = ui.Row,
+					press = function()
+						apply()
+						active = 3 - active
+						repaint()
+					end,
+					adjust = function(by)
+						moveEnd(active, clean(current()[active] + by * increment) :: number)
+					end,
+					release = apply,
+				})
+				for index, box in ui.Values do
+					box.Focused:Connect(function()
+						editing[index] = true
+						repaint()
+					end)
+					box.FocusLost:Connect(function()
+						editing[index] = false
+						local typed = tonumber((string.match(box.Text, "-?%d*%.?%d+")))
+						moveEnd(index, clean(typed) or current()[index])
+						apply()
+						repaint()
+					end)
+					hoverBox(box)
+				end
+				if gamepad and not o.Info then
+					tip(ui.Row, "On a gamepad, A switches between the two ends.")
+				end
 				hoverRow(ui.Row)
 				return element
 			end,

@@ -177,6 +177,7 @@ h.test(function()
 	spot(controls:find("Next to it"):find("Action"), 880, 200, 100, 34)
 	local presets = controls:find("Slider with presets")
 	spot(presets:find("Hit"), 720, 500, 260, 20)
+	spot(controls:find("Range"):find("Range"), 720, 560, 260, 40)
 	for index, name in { "1x", "1.5x", "2x" } do spot(presets:find(name), 720 + index * 40, 530, 30, 28) end
 	spot(controls:find("Shortcut (click to rebind)"):find("Key"), 860, 460, 116, 28)
 	for index, name in { "Minimize", "Fade", "Full", "Close" } do spot(screen:find(name), 840 + index * 32, 10, 28, 28) end

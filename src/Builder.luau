@@ -585,10 +585,10 @@ function Builder.Toggle(name: string): Toggle
 	return { Row = row, Track = track, Knob = knob }
 end
 
-local function valueBox(): TextBox
+local function valueBox(name: string?, width: number?): TextBox
 	return build(build(Instance.new("TextBox"), textProps()), boxed({
-		Name = "Value",
-		Size = UDim2.fromOffset(Size.ValueBox.X, Size.ValueBox.Y),
+		Name = name or "Value",
+		Size = UDim2.fromOffset(width or Size.ValueBox.X, Size.ValueBox.Y),
 		TextXAlignment = Enum.TextXAlignment.Center,
 		ClearTextOnFocus = false,
 	}), { corner(), border() })
@@ -625,16 +625,20 @@ end
 
 export type Bar = { Hit: TextButton, Fill: Frame, Thumb: Frame }
 
-local function bar(): Bar
-	local fill = frame({ Name = "Fill", BackgroundTransparency = 0, BackgroundColor3 = "Accent" })
-	local thumb = frame({
-		Name = "Thumb",
+local function thumbOf(name: string): Frame
+	return frame({
+		Name = name,
 		AnchorPoint = Vector2.new(0.5, 0.5),
 		Size = UDim2.fromOffset(Size.SliderThumb.X, Size.SliderThumb.Y),
 		BackgroundTransparency = 0,
 		BackgroundColor3 = "Text",
 		ZIndex = 2,
 	}, { corner() })
+end
+
+local function bar(): Bar
+	local fill = frame({ Name = "Fill", BackgroundTransparency = 0, BackgroundColor3 = "Accent" })
+	local thumb = thumbOf("Thumb")
 	local hit = button({
 		Name = "Hit",
 		Size = UDim2.new(1, 0, 0, Size.SliderHit),
@@ -665,6 +669,17 @@ function Builder.Slider(name: string, presets: { string }): Slider
 	local top = lineOf({ caption(name, Size.ValueBox.X + Space.Small), value })
 	local chips, buttons = chipRow(presets)
 	return { Row = column(name, { top, slider.Hit, chips }), Value = value, Bar = slider, Presets = buttons }
+end
+
+-- Two of each: the low end, then the high one
+export type Range = { Row: Frame, Bar: Bar, Values: { TextBox }, Thumbs: { Frame } }
+
+function Builder.Range(name: string): Range
+	local from, to, slider = valueBox("From", Size.RangeBox), valueBox("To", Size.RangeBox), bar()
+	local high = thumbOf("HighThumb")
+	high.Parent = slider.Hit
+	local top = lineOf({ caption(name, 2 * (Size.RangeBox + Space.Small)), from, to })
+	return { Row = column(name, { top, slider.Hit }), Bar = slider, Values = { from, to }, Thumbs = { slider.Thumb, high } }
 end
 
 local function colorPicker(): (Frame, { Bar })

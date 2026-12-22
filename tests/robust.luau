@@ -179,6 +179,78 @@ h.test(function()
 	input.stick = {}
 	W:Destroy()
 
+	-- a slider with two ends
+	local R
+	genv.calls = 0
+	W, R = run([[local W = DrawerUI:CreateWindow({ Title = "range", Store = DrawerUI.FileStore("range") }) local T = W:AddTab({ Name = "t" })
+		return W, T:AddRangeSlider({ Name = "r", Min = 0, Max = 100, Increment = 5, Suffix = "%", Default = { 80, 20 }, Flag = "r", Callback = function() G.calls += 1 end })]])
+	screen = root:find("DrawerUI_range")
+	local row = screen:find("Pages"):find("r")
+	local hit, from, to = row:find("Hit"), row:find("From"), row:find("To")
+	local function now() return table.concat(R:Get(), "-") end
+	local press1 = Enum.UserInputType.MouseButton1
+	local function drag(...) -- the bar is at x 100, 200 wide: 2 pixels are 1
+		for index, x in { ... } do
+			local at = { UserInputType = if index == 1 then press1 else Enum.UserInputType.MouseMovement, Position = { X = 100 + x * 2 } };
+			(if index == 1 then hit.InputBegan else input.InputChanged):Fire(at)
+		end
+		input.InputEnded:Fire({ UserInputType = press1 })
+	end
+	is(now(), "20-80", "sorted")
+	is(`{from.Text} {to.Text}`, "20% 80%", "both shown")
+	drag(30)
+	is(now(), "30-80", "the closer end moves")
+	drag(70, 90)
+	is(now(), "30-90", "the other one")
+	drag(30, 100)
+	is(now(), "90-90", "an end stops at the other")
+	drag(90, 60)
+	is(now(), "60-90", "on top of each other, dragged left: the low one")
+	drag(60, 95)
+	drag(90, 100)
+	is(now(), "90-100", "dragged right: the high one")
+	from:CaptureFocus()
+	is(from.Text, "90", "plain while edited")
+	from.Text = "12"
+	from:ReleaseFocus()
+	is(now(), "10-100", "typed, and on a step")
+	to:CaptureFocus()
+	to.Text = "abc"
+	to:ReleaseFocus()
+	is(`{now()} {to.Text}`, "10-100 100%", "not a number: stays")
+	local calls = genv.calls
+	R:Set({ 10, 100 })
+	R:Set({ 10 })
+	R:Set("x")
+	is(`{now()} {genv.calls - calls}`, "10-100 0", "the same or a wrong value does nothing")
+	W:Destroy()
+	W, R = run([[local W = DrawerUI:CreateWindow({ Title = "range", Store = DrawerUI.FileStore("range") }) local T = W:AddTab({ Name = "t" })
+		return W, T:AddRangeSlider({ Name = "r", Min = 0, Max = 100, Increment = 5, Live = false, Flag = "r" })]])
+	is(now(), "10-100", "saved")
+	row = root:find("DrawerUI_range"):find("Pages"):find("r")
+	hit = row:find("Hit")
+	hit.InputBegan:Fire({ UserInputType = press1, Position = { X = 140 } })
+	is(`{now()} {row:find("From").Text}`, "10-100 20", "Live = false: only shown while held")
+	input.InputEnded:Fire({ UserInputType = press1 })
+	is(now(), "20-100", "applied when let go")
+	-- on a gamepad: left and right move an end, A changes which
+	local function tap(code)
+		input.held = { [code] = true }
+		h.frame:Fire(0.016)
+		input.held = {}
+		h.frame:Fire(0.016)
+		h.frame:Fire(0.016)
+	end
+	W:Open()
+	tap(Enum.KeyCode.ButtonA) -- onto the slider
+	tap(Enum.KeyCode.DPadRight)
+	is(now(), "25-100", "the low end")
+	tap(Enum.KeyCode.ButtonA)
+	is(row:find("Thumb").BackgroundTransparency > 0.5, true, "the other one is faded")
+	tap(Enum.KeyCode.DPadLeft)
+	is(now(), "25-95", "the high end")
+	W:Destroy()
+
 	-- shortcuts while sprinting
 	genv.ran = {}
 	W, K = run([[local W = DrawerUI:CreateWindow({ Title = "c", ToggleKey = "F6" }) local T = W:AddTab({ Name = "t" })
