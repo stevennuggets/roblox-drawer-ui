@@ -1,6 +1,6 @@
 -- Try every control. Click the button top right or press Insert to open. Changes nothing in the game; every change is written to the Logs tab.
 -- Run: loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/main/playground.lua"))()
-local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.17.0/dist/DrawerUI.lua"))()
+local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.18.0/dist/DrawerUI.lua"))()
 local HttpService = game:GetService("HttpService")
 local Players = game:GetService("Players")
 
@@ -116,5 +116,6 @@ Window:AddLayoutTab() -- drawer or floating window, edge, tab bar, size
 Window:AddOverlaysTab()
 Window:AddLogsTab()
 Window:AddProfilesTab() -- switch between sets of settings, export / import them
-Window:AddSettingsTab() -- theme, accent, size, key, reset
+Window:AddSoundsTab() -- pick the sound of each effect
+Window:AddSettingsTab() -- theme, accent, size, sounds on or off, key, reset
 Window:Log("Playground loaded", "Success")

@@ -20,6 +20,7 @@ export type Context = {
 	hoverBox: (box: TextButton) -> (lit: boolean) -> (),
 	onHover: (object: GuiObject, paint: (hot: boolean) -> ()) -> (),
 	destroyed: () -> boolean,
+	playSound: (effect: string) -> (),
 }
 export type Messages = {
 	Toast: (message: string, level: string?, seconds: number?) -> (),
@@ -58,6 +59,7 @@ function Messages.New(context: Context): Messages
 			ui.Root.Parent = context.gui
 			local asker = coroutine.running()
 			local function finish(value: boolean)
+				context.playSound("Click")
 				answer = nil
 				context.pad.SetModal(nil)
 				ui.Root:Destroy()
@@ -78,10 +80,12 @@ function Messages.New(context: Context): Messages
 			context.hoverBox(ui.Cancel)
 			context.hoverBox(ui.Ok)
 			context.pad.SetModal(ui.Root)
+			context.playSound("Message")
 			return coroutine.yield()
 		end,
 
 		Toast = function(message, level, seconds)
+			context.playSound(if level == "Warn" or level == "Error" then "Error" else "Message")
 			local ui = Builder.Toast(message, Theme.Levels[level or "Info"] or Theme.Levels.Info)
 			context.skin(ui.Button)
 			local shown = context.toasts:GetChildren()

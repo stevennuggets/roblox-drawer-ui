@@ -12,7 +12,7 @@ h.test(function()
 	local drawer, scroll, tabs, pages = screen:find("Drawer"), screen:find("Scroll"), screen:find("Tabs"), screen:find("Pages")
 	local viewport = screen
 	local layoutTab = pages:find("Layout")
-	local count = 10 -- tabs in the playground
+	local count = 11 -- tabs in the playground
 	local function pick(name, option) click(layoutTab:find(name):find(option)) end
 	local function flip(name) click(layoutTab:find(name):find(name)) end
 	local function type_(name, text)

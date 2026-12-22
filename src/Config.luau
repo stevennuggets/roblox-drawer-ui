@@ -2,7 +2,7 @@
 -- Theme tokens, saved-state types and value checks. Nothing in here touches the UI.
 local HttpService = game:GetService("HttpService")
 
-local Config = { Version = "1.17.0" }
+local Config = { Version = "1.18.0" }
 
 local function palette(hex: { [string]: string }): { [string]: Color3 }
 	local colors = {}
@@ -106,6 +106,8 @@ Config.Theme = {
 	ToastMax = 5,
 	LogMax = 500, -- lines, in memory only
 	TipDelay = 0.4,
+	SoundGap = 0.05, -- between two ticks of a slider
+	SoundWait = 5, -- a picked sound that hasn't loaded by then counts as broken
 	WheelStep = 120, -- pixels per notch when Ctrl + wheel scrolls panes sideways
 }
 
@@ -139,6 +141,7 @@ export type Store = {
 }
 
 local FOLDER = "DrawerUI"
+Config.SoundFolder = `{FOLDER}/sounds`
 
 local function writeJson(path: string, value: any)
 	if not isfolder(FOLDER) then

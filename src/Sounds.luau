@@ -1,0 +1,196 @@
+--!strict
+-- The sound effects, and which sound each one is: one from the list below, a Roblox sound ID, or a file of the user's.
+local Config = require("./Config")
+
+local Theme = Config.Theme
+
+local Sounds = {}
+
+-- What makes a sound, in the order of the Sounds tab
+Sounds.Effects = {
+	{ key = "Open", name = "Panel opens", sound = "Sweep" },
+	{ key = "Close", name = "Panel closes", sound = "Swipe" },
+	{ key = "Click", name = "Button", sound = "Click" },
+	{ key = "Tab", name = "Tab", sound = "Soft click" },
+	{ key = "On", name = "Switch on", sound = "Bright click" },
+	{ key = "Off", name = "Switch off", sound = "Switch" },
+	{ key = "Slide", name = "Slider moves", sound = "Tick" },
+	{ key = "Hover", name = "Mouse over a control", sound = "None" },
+	{ key = "Message", name = "Message or question", sound = "Notification" },
+	{ key = "Error", name = "Warning or error", sound = "Low notification" },
+}
+
+-- All uploaded by Roblox itself, so they play in every game
+local BUILT_IN: { { any } } = {
+	{ "Click", 15675032796 },
+	{ "Soft click", 16480550292 },
+	{ "Bright click", 15675059323 },
+	{ "Metal click", 16480551554 },
+	{ "Switch", 12222170 },
+	{ "Tick", 17208348006 },
+	{ "Select", 17208396156 },
+	{ "Pop", 15675055424 },
+	{ "Whistle", 15675062723 },
+	{ "Snap", 12222140 },
+	{ "Ping", 12221990 },
+	{ "Sweep", 15675046931 },
+	{ "Swipe", 17208405682 },
+	{ "Paper", 15675037413 },
+	{ "Whoosh", 15675012262 },
+	{ "Delete", 15675075163 },
+	{ "Notification", 17208361335 },
+	{ "Low notification", 17208372272 },
+}
+local IDS: { [string]: number } = {}
+for _, sound in BUILT_IN do
+	IDS[sound[1]] = sound[2]
+end
+
+-- nil without the functions that files need
+Sounds.Folder = if listfiles and getcustomasset and isfolder and makefolder then Config.SoundFolder else nil :: string?
+
+-- Sounds: on or off. Own: the user's list. Sound<key>: what is picked for an effect, "" for its default.
+export type Settings = { [string]: any }
+function Sounds.Defaults(): Settings
+	local settings: Settings = { Sounds = true, SoundVolume = 50, OwnSounds = "" }
+	for _, effect in Sounds.Effects do
+		settings[`Sound{effect.key}`] = ""
+	end
+	return settings
+end
+
+local function isFile(name: string): boolean
+	local ending = string.match(string.lower(name), "%.(%w+)$")
+	return ending == "mp3" or ending == "ogg" or ending == "wav"
+end
+
+-- For Sound.SoundId: "" is silent, nil isn't a sound
+local function assetOf(value: any): string?
+	local text = tostring(value)
+	if text == "None" then
+		return ""
+	elseif IDS[text] then
+		return `rbxassetid://{IDS[text]}`
+	elseif string.find(text, "^rbxasset") then
+		return text
+	elseif isFile(text) then
+		local ok, asset = pcall(function()
+			return getcustomasset(`{Config.SoundFolder}/{text}`)
+		end)
+		return if ok then asset else nil -- it is gone, or this executor can't
+	end
+	local id = string.match(text, "%d%d%d%d%d+") -- also in a link
+	return if id then `rbxassetid://{id}` else nil
+end
+
+-- One per line: an ID or a link, with a name before it if the user likes. Also returns the first line without an ID.
+local function readOwn(text: string): ({ { string } }, string?)
+	local own: { { string } } = {}
+	local bad: string? = nil
+	for line in string.gmatch(text, "[^\r\n]+") do
+		local name, rest = string.match(line, "^%s*(.-)%s*=%s*(.+)$")
+		if name == nil or name == "" or string.find(name, "://", 1, true) then -- a link can have a = too
+			name, rest = nil, line
+		end
+		local id = string.match(rest :: string, "%d%d%d%d%d+")
+		if id then
+			table.insert(own, { id, name or id })
+		elseif string.find(line, "%S") then
+			bad = bad or line
+		end
+	end
+	return own, bad
+end
+
+-- The options of an effect's dropdown, and the first line of the user's list that has no ID
+function Sounds.Choices(ownText: string): ({ any }, string?)
+	local choices: { any } = { "None" }
+	for _, sound in BUILT_IN do
+		table.insert(choices, sound[1])
+	end
+	local own, bad = readOwn(ownText)
+	table.move(own, 1, #own, #choices + 1, choices)
+	if Sounds.Folder then
+		local ok, paths = pcall(listfiles, Sounds.Folder)
+		for _, path in if ok then paths else {} do
+			local name = string.match(path, "[^/\\]+$")
+			if name and isFile(name) then
+				table.insert(choices, name)
+			end
+		end
+	end
+	return choices, bad
+end
+
+export type Sounds = {
+	Play: (effect: string) -> (),
+	Preview: (effect: string, failed: () -> ()) -> (), -- failed: runs if the sound hasn't loaded after a while
+}
+
+-- own: the script's sounds, by effect
+function Sounds.New(parent: Instance, settings: Settings, own: { [string]: string | number }): Sounds
+	local builtIn: { [string]: string | number } = {}
+	for _, effect in Sounds.Effects do
+		builtIn[effect.key] = effect.sound
+	end
+	local defaults = table.clone(builtIn)
+	for key, value in own do
+		assert(defaults[key], `DrawerUI: Sounds has no "{key}"`)
+		assert(isFile(tostring(value)) or assetOf(value), `DrawerUI: Sounds.{key} is a sound's name, ID or file, not "{value}"`)
+		defaults[key] = value
+	end
+	local function idOf(effect: string): string
+		return assetOf(settings[`Sound{effect}`]) or assetOf(defaults[effect]) or assetOf(builtIn[effect]) or ""
+	end
+
+	local players: { [string]: Sound } = {}
+	local pending: string? = nil
+	local playedAt = -math.huge
+	-- One press can mean several things: a button that closes the panel, or shows a message. Only the last one is heard.
+	local function flush()
+		local effect = pending :: string
+		pending = nil
+		local id = if settings.Sounds then idOf(effect) else ""
+		if id == "" then
+			return
+		end
+		local player = players[effect]
+		if not player then
+			player = Instance.new("Sound")
+			player.Name = `Sound{effect}`
+			player.Parent = parent
+			players[effect] = player
+		end
+		if player.SoundId ~= id then
+			player.SoundId = id
+		end
+		player.Volume = math.clamp(settings.SoundVolume, 0, 100) / 100
+		player:Play()
+		playedAt = os.clock()
+	end
+	local function play(effect: string)
+		-- These come in a stream, and must not replace the others
+		if (effect == "Slide" or effect == "Hover") and (pending or os.clock() - playedAt < Theme.SoundGap) then
+			return
+		end
+		if not pending then
+			task.defer(flush)
+		end
+		pending = effect
+	end
+
+	return {
+		Play = play,
+		Preview = function(effect, failed)
+			play(effect)
+			task.delay(Theme.SoundWait, function()
+				local player = players[effect]
+				if player and player.Parent and player.SoundId == idOf(effect) and not player.IsLoaded then
+					failed()
+				end
+			end)
+		end,
+	}
+end
+
+return Sounds

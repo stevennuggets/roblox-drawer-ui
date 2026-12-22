@@ -1,10 +1,11 @@
 --!strict
--- The Layout and Settings tabs. They use the same controls a script does; the controller applies what they change.
+-- The Layout, Profiles, Sounds and Settings tabs. They use the same controls a script does; the controller applies what they change.
 local HttpService = game:GetService("HttpService")
 
 local AutoLoad = require("./AutoLoad")
 local Config = require("./Config")
 local Profiles = require("./Profiles")
+local Sounds = require("./Sounds")
 
 local BuiltinTabs = {}
 
@@ -206,10 +207,78 @@ function BuiltinTabs.Profiles(tab: any, profiles: Profiles.Profiles, toast: (mes
 			end,
 		})
 	end
-	tab:AddLabel("Changes are saved to the current profile as you make them. The panel's own theme, size and layout are the same in every profile.")
+	tab:AddLabel("Changes are saved to the current profile as you make them. The panel's own theme, size, sounds and layout are the same in every profile.")
 end
 
-function BuiltinTabs.Settings(tab: any, look: Look, defaults: Look, actions: Actions, gamepad: boolean, autoLoad: boolean)
+function BuiltinTabs.Sounds(tab: any, settings: Sounds.Settings, sounds: Sounds.Sounds, toast: (message: string, level: string?, seconds: number?) -> ())
+	local folder = Sounds.Folder
+	if folder and not isfolder(folder) then
+		makefolder(folder)
+	end
+	local function isOff(): boolean
+		return not settings.Sounds
+	end
+	tab:AddLabel("Pick a sound for each thing the panel does. It plays when you pick it. The volume, and the switch for all of them, are in Settings.")
+	local choices = Sounds.Choices(settings.OwnSounds)
+	local pickers: { any } = {}
+	for _, effect in Sounds.Effects do
+		local key = `Sound{effect.key}`
+		local picker = tab:AddDropdown({
+			Name = effect.name,
+			Options = choices,
+			Placeholder = "Default",
+			Flag = `ui{key}`,
+			Disabled = isOff,
+			Callback = function(value: string)
+				if settings[key] ~= value then -- the same: it was restored at the start
+					settings[key] = value
+					sounds.Preview(effect.key, function()
+						toast(`The sound for "{effect.name}" didn't load. It may be private or removed: try another one.`, "Warn")
+					end)
+				end
+			end,
+		})
+		table.insert(pickers, picker)
+	end
+	local function reload()
+		local new, bad = Sounds.Choices(settings.OwnSounds)
+		for _, picker in pickers do
+			picker:SetOptions(new)
+		end
+		if bad then
+			toast(`There is no sound ID in "{bad}"`, "Warn")
+		end
+	end
+	tab:AddTextbox({
+		Name = "Your own sounds",
+		Info = "Roblox sound IDs, or links to them, one per line. Put a name and = before it if you like. They are added to every list above.",
+		Placeholder = "My click = 123456789",
+		Rows = 4,
+		Live = false,
+		Flag = "uiOwnSounds",
+		Callback = function(value: string)
+			if settings.OwnSounds ~= value then
+				settings.OwnSounds = value
+				reload()
+			end
+		end,
+	})
+	if folder then
+		tab:AddLabel(`Sound files (.mp3, .ogg, .wav) work too: put them in {folder} in the executor's workspace folder.`)
+		tab:AddButton({ Name = "Look for new sound files", Callback = reload })
+	end
+end
+
+function BuiltinTabs.Settings(
+	tab: any,
+	look: Look,
+	defaults: Look,
+	actions: Actions,
+	gamepad: boolean,
+	autoLoad: boolean,
+	sounds: Sounds.Settings,
+	defaultSounds: Sounds.Settings
+)
 	local function add(method: string, key: string, options: { [string]: any })
 		tab[method](tab, field(look, defaults, key, actions.Apply, options))
 	end
@@ -218,6 +287,14 @@ function BuiltinTabs.Settings(tab: any, look: Look, defaults: Look, actions: Act
 	add("AddSlider", "Scale", { Name = "Size", Min = 50, Max = 200, Increment = 5, Suffix = "%", Live = false, Presets = { 100, 125, 150 }, Info = "Makes the whole panel bigger or smaller, like a display scaling setting" })
 	add("AddSlider", "Radius", { Name = "Corner radius", Min = 0, Max = 12, Suffix = "px", Presets = { 0, 2, 6 }, Info = "0 is square; the window, cards and controls round together" })
 	add("AddToggle", "ReduceMotion", { Name = "Reduce motion", Info = "Turns off every animation in the panel. Always so when your system asks for reduced motion." })
+	local function noApply() end -- read when a sound plays
+	tab:AddToggle(field(sounds, defaultSounds, "Sounds", noApply, { Name = "Sound effects" }))
+	tab:AddSlider(field(sounds, defaultSounds, "SoundVolume", noApply, {
+		Name = "Volume", Min = 0, Max = 100, Increment = 5, Suffix = "%",
+		Disabled = function()
+			return not sounds.Sounds
+		end,
+	}))
 	add("AddKeybind", "ToggleKey", { Name = "Open / close", Panel = field(look, defaults, "PadToggle", actions.Apply, {}) })
 	if gamepad then
 		add("AddDropdown", "PadFocus", { Name = "Gamepad highlight", Options = { { "Outline", "White outline" }, { "Fill", "Filled with the accent color" } } })

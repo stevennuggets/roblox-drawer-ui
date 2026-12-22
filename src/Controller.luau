@@ -16,6 +16,7 @@ local Logs = require("./Logs")
 local Messages = require("./Messages")
 local Overlays = require("./Overlays")
 local Profiles = require("./Profiles")
+local Sounds = require("./Sounds")
 
 local Theme = Config.Theme
 local isPress = Keys.IsPress
@@ -170,7 +171,8 @@ export type Window = Controls & {
 	AddTab: (self: any, options: TabOptions) -> Tab,
 	AddLayoutTab: (self: any) -> (), -- lets the user pick the panel's shape
 	AddProfilesTab: (self: any) -> (), -- switch between sets of settings, export and import them
-	AddSettingsTab: (self: any) -> (), -- theme, size, key, reset
+	AddSoundsTab: (self: any) -> (), -- pick the sound of each effect
+	AddSettingsTab: (self: any) -> (), -- theme, size, sounds on or off, key, reset
 	AddOverlaysTab: (self: any) -> (), -- show and pin each overlay
 	AddLogsTab: (self: any) -> (), -- what Log wrote, with a filter
 	AddOverlay: (self: any, options: Overlays.Options) -> (), -- a small window over the game
@@ -246,6 +248,9 @@ export type WindowOptions = {
 	PadToggle: (string | Enum.KeyCode)?, -- gamepad buttons that open and close it, default "DPadDown+ButtonR3"
 	PadFocus: string?, -- "Fill" (default) | "Outline"
 	PadTabs: boolean?,
+	-- false: off. Or other sounds, by effect (see Sounds.Effects): { Click = "Pop", Open = 123456789, Tab = "None" }
+	Sounds: (boolean | { [string]: string | number })?,
+	SoundVolume: number?, -- percent, default 50
 }
 
 -- Where the drawer sits on each edge, and which AnchorPoint puts it just off screen or fully in, at any size.
@@ -358,7 +363,10 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 			end
 		end
 	end
-	local defaultLayout, defaultLook = table.clone(layout), table.clone(look)
+	local soundSettings = Sounds.Defaults()
+	soundSettings.Sounds = options.Sounds ~= false
+	soundSettings.SoundVolume = options.SoundVolume or soundSettings.SoundVolume
+	local defaultLayout, defaultLook, defaultSounds = table.clone(layout), table.clone(look), table.clone(soundSettings)
 	assert(EDGES[layout.Edge] and EDGES[layout.Tabs], "DrawerUI: Edge and Tabs are Right, Left, Top or Bottom")
 	assert(layout.Mode == "Drawer" or layout.Mode == "Floating", "DrawerUI: Mode is Drawer or Floating")
 	assert(Config.Palettes[look.Theme], "DrawerUI: Theme is Midnight, Dark or Light")
@@ -377,7 +385,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 	-- Flags of the Layout and Settings tabs. The rest are the script's own, and belong to a profile.
 	local function isPanels(flag: string): boolean
 		local key = string.match(flag, "^ui(.+)$")
-		return key ~= nil and ((layout :: any)[key] ~= nil or (look :: any)[key] ~= nil)
+		return key ~= nil and ((layout :: any)[key] ~= nil or (look :: any)[key] ~= nil or soundSettings[key] ~= nil)
 	end
 	local function readSaved(raw: any): Config.Saved
 		local read = Config.CleanSaved(raw)
@@ -408,6 +416,13 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 	-- Dragging resizes the drawer even in a script without a Layout tab, so its size is read here
 	for key, limit in Config.Limits :: { [string]: NumberRange } do
 		(layout :: any)[key] = Config.CleanNumber(saved.values[`ui{key}`], limit.Min, limit.Max, 1) or (layout :: any)[key]
+	end
+	-- The first sound can play before the tabs are there
+	for key, value in soundSettings do
+		local kept = saved.values[`ui{key}`]
+		if type(kept) == type(value) then
+			soundSettings[key] = kept
+		end
 	end
 	local destroyed = false
 	local saving: thread? = nil
@@ -455,6 +470,8 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 	-- --- window ---
 	local shell = Builder.Shell(title, options.Hints ~= false and (UserInputService.KeyboardEnabled or gamepad), options.Search == true)
 	local gui, dim, handle, drawer, scroll = shell.Gui, shell.Dim, shell.Handle, shell.Drawer, shell.Scroll
+
+	local sounds = Sounds.New(gui, soundSettings, if type(options.Sounds) == "table" then options.Sounds else {})
 
 	-- root: a control's slot, or the whole row it is in. text: what the search looks in.
 	type Slot = { root: Frame, text: string }
@@ -566,6 +583,9 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 
 	local function hoverRow(row: GuiObject)
 		onHover(row, function(hot)
+			if hot then
+				sounds.Play("Hover")
+			end
 			tween(row, Theme.Tween.Hover, { BackgroundColor3 = if hot then color.Hover else color.Card })
 		end)
 	end
@@ -589,6 +609,9 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		onHover(object, function(value)
 			hot = value
 			paint()
+			if hot then
+				sounds.Play("Hover")
+			end
 		end)
 		return function(value: boolean)
 			if lit ~= value then
@@ -722,11 +745,13 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 
 	-- Pressed with the mouse, a finger or a gamepad.
 	local function onPress(button: TextButton, run: () -> (), adjust: ((by: number) -> ())?)
-		button.Activated:Connect(function()
+		local function press()
+			sounds.Play("Click") -- run may play something else instead
 			run()
-		end)
+		end
+		button.Activated:Connect(press)
 		if button:IsDescendantOf(drawer) then
-			pad.Add({ object = button, press = run, adjust = adjust })
+			pad.Add({ object = button, press = press, adjust = adjust })
 		end
 	end
 
@@ -839,6 +864,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 			end
 		end,
 		moved = function() -- fades in from white, so the eye finds it
+			sounds.Play("Hover")
 			shell.Ring.BackgroundColor3 = Color3.new(1, 1, 1)
 			tween(shell.Ring, Theme.Tween.Fade, { BackgroundColor3 = color.Accent })
 		end,
@@ -855,6 +881,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		destroyed = function()
 			return destroyed
 		end,
+		playSound = sounds.Play,
 	})
 	local logs = Logs.New({
 		about = `{title}{if options.Version then ` v{options.Version}` else ""} · drawer-ui v{Config.Version}`,
@@ -1106,6 +1133,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 				typing:ReleaseFocus()
 			end
 		end
+		sounds.Play(if open then "Open" else "Close") -- after Cancel, which plays one too
 
 		if layout.Mode == "Floating" then
 			drawer.Visible = open
@@ -1587,6 +1615,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 			end
 			for index, bar in bars do
 				local function change(alpha: number)
+					sounds.Play("Slide")
 					hsv[index] = math.clamp(alpha, 0, 1)
 					set(Color3.fromHSV(hsv[1], hsv[2], hsv[3]))
 				end
@@ -1620,6 +1649,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 					})
 				end)
 				onPress(ui.Row, function()
+					sounds.Play(if element:Get() then "Off" else "On")
 					element:Set(not element:Get())
 				end)
 				hoverRow(ui.Row)
@@ -1661,25 +1691,25 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 						waiting = nil
 					end
 				end
-				dragBar(ui.Bar, function(alpha)
-					local value = clean(o.Min + alpha * (o.Max - o.Min)) :: number
+				local function moveTo(raw: number)
+					local value = clean(raw) :: number
+					if value ~= (waiting or element:Get()) then
+						sounds.Play("Slide")
+					end
 					if o.Live == false then
 						waiting = value
 						paint(value)
 					else
 						element:Set(value)
 					end
+				end
+				dragBar(ui.Bar, function(alpha)
+					moveTo(o.Min + alpha * (o.Max - o.Min))
 				end, apply)
 				pad.Add({
 					object = if #presets > 0 then ui.Bar.Hit else ui.Row, -- the row would hold the presets' own places
 					adjust = function(by)
-						local value = clean((waiting or element:Get()) + by * increment) :: number
-						if o.Live == false then
-							waiting = value
-							paint(value)
-						else
-							element:Set(value)
-						end
+						moveTo((waiting or element:Get()) + by * increment)
 					end,
 					release = apply,
 				})
@@ -1746,6 +1776,9 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 				local function moveEnd(index: number, value: number)
 					local range = table.clone(current())
 					range[index] = if index == 1 then math.min(value, range[2]) else math.max(value, range[1])
+					if range[index] ~= current()[index] then
+						sounds.Play("Slide")
+					end
 					if o.Live == false then
 						waiting = range
 						paint(range)
@@ -1777,6 +1810,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 				pad.Add({
 					object = ui.Row,
 					press = function()
+						sounds.Play("Click")
 						apply()
 						active = 3 - active
 						repaint()
@@ -1863,6 +1897,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 							delete.Visible = over
 						end)
 						delete.Activated:Connect(function()
+							sounds.Play("Click")
 							remove(index)
 						end)
 					end
@@ -2037,6 +2072,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 				onPress(ui.Button, function()
 					setMenu(not ui.Menu.Visible)
 				end, function(by) -- left and right on a gamepad: the option before or after
+					sounds.Play("Slide")
 					element:Set(choices[(current - 1 + by) % #choices + 1].value)
 				end)
 				-- Buttons are reused, and the ones left over are hidden
@@ -2295,6 +2331,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		end
 		local section = newSection(name, ui, expanded)
 		local function expand(open: boolean)
+			sounds.Play("Click")
 			saved.sections[name] = open
 			queueSave()
 			section.fold()
@@ -2382,6 +2419,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		end
 		local function selectByUser()
 			select()
+			sounds.Play("Tab")
 			saved.page = name
 			queueSave()
 		end
@@ -2526,6 +2564,9 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 	window.AddProfilesTab = function()
 		BuiltinTabs.Profiles(addTab(nil, { Name = "Profiles", Icon = "👤" }), profiles, messages.Toast)
 	end
+	window.AddSoundsTab = function()
+		BuiltinTabs.Sounds(addTab(nil, { Name = "Sounds", Icon = "🔊" }), soundSettings, sounds, messages.Toast)
+	end
 	window.Refresh = refresh
 	window.Columns = columns
 	local function importSettings(data: any): number
@@ -2578,7 +2619,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 				queueSave()
 				applyLook()
 			end,
-		}, gamepad, options.AutoLoad ~= nil)
+		}, gamepad, options.AutoLoad ~= nil, soundSettings, defaultSounds)
 	end
 	window.Open = function()
 		show(true)

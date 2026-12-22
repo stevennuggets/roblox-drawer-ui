@@ -3,7 +3,7 @@ local Config = (function()
 -- Theme tokens, saved-state types and value checks. Nothing in here touches the UI.
 local HttpService = game:GetService("HttpService")
 
-local Config = { Version = "1.17.0" }
+local Config = { Version = "1.18.0" }
 
 local function palette(hex: { [string]: string }): { [string]: Color3 }
 	local colors = {}
@@ -107,6 +107,8 @@ Config.Theme = {
 	ToastMax = 5,
 	LogMax = 500, -- lines, in memory only
 	TipDelay = 0.4,
+	SoundGap = 0.05, -- between two ticks of a slider
+	SoundWait = 5, -- a picked sound that hasn't loaded by then counts as broken
 	WheelStep = 120, -- pixels per notch when Ctrl + wheel scrolls panes sideways
 }
 
@@ -140,6 +142,7 @@ type Store = {
 }
 
 local FOLDER = "DrawerUI"
+Config.SoundFolder = `{FOLDER}/sounds`
 
 local function writeJson(path: string, value: any)
 	if not isfolder(FOLDER) then
@@ -575,6 +578,203 @@ function Config.Encode(value: any): any -- colors become hex text
 end
 
 return Config
+end)()
+
+local Sounds = (function()
+-- The sound effects, and which sound each one is: one from the list below, a Roblox sound ID, or a file of the user's.
+
+local Theme = Config.Theme
+
+local Sounds = {}
+
+-- What makes a sound, in the order of the Sounds tab
+Sounds.Effects = {
+	{ key = "Open", name = "Panel opens", sound = "Sweep" },
+	{ key = "Close", name = "Panel closes", sound = "Swipe" },
+	{ key = "Click", name = "Button", sound = "Click" },
+	{ key = "Tab", name = "Tab", sound = "Soft click" },
+	{ key = "On", name = "Switch on", sound = "Bright click" },
+	{ key = "Off", name = "Switch off", sound = "Switch" },
+	{ key = "Slide", name = "Slider moves", sound = "Tick" },
+	{ key = "Hover", name = "Mouse over a control", sound = "None" },
+	{ key = "Message", name = "Message or question", sound = "Notification" },
+	{ key = "Error", name = "Warning or error", sound = "Low notification" },
+}
+
+-- All uploaded by Roblox itself, so they play in every game
+local BUILT_IN: { { any } } = {
+	{ "Click", 15675032796 },
+	{ "Soft click", 16480550292 },
+	{ "Bright click", 15675059323 },
+	{ "Metal click", 16480551554 },
+	{ "Switch", 12222170 },
+	{ "Tick", 17208348006 },
+	{ "Select", 17208396156 },
+	{ "Pop", 15675055424 },
+	{ "Whistle", 15675062723 },
+	{ "Snap", 12222140 },
+	{ "Ping", 12221990 },
+	{ "Sweep", 15675046931 },
+	{ "Swipe", 17208405682 },
+	{ "Paper", 15675037413 },
+	{ "Whoosh", 15675012262 },
+	{ "Delete", 15675075163 },
+	{ "Notification", 17208361335 },
+	{ "Low notification", 17208372272 },
+}
+local IDS: { [string]: number } = {}
+for _, sound in BUILT_IN do
+	IDS[sound[1]] = sound[2]
+end
+
+-- nil without the functions that files need
+Sounds.Folder = if listfiles and getcustomasset and isfolder and makefolder then Config.SoundFolder else nil :: string?
+
+-- Sounds: on or off. Own: the user's list. Sound<key>: what is picked for an effect, "" for its default.
+type Settings = { [string]: any }
+function Sounds.Defaults(): Settings
+	local settings: Settings = { Sounds = true, SoundVolume = 50, OwnSounds = "" }
+	for _, effect in Sounds.Effects do
+		settings[`Sound{effect.key}`] = ""
+	end
+	return settings
+end
+
+local function isFile(name: string): boolean
+	local ending = string.match(string.lower(name), "%.(%w+)$")
+	return ending == "mp3" or ending == "ogg" or ending == "wav"
+end
+
+-- For Sound.SoundId: "" is silent, nil isn't a sound
+local function assetOf(value: any): string?
+	local text = tostring(value)
+	if text == "None" then
+		return ""
+	elseif IDS[text] then
+		return `rbxassetid://{IDS[text]}`
+	elseif string.find(text, "^rbxasset") then
+		return text
+	elseif isFile(text) then
+		local ok, asset = pcall(function()
+			return getcustomasset(`{Config.SoundFolder}/{text}`)
+		end)
+		return if ok then asset else nil -- it is gone, or this executor can't
+	end
+	local id = string.match(text, "%d%d%d%d%d+") -- also in a link
+	return if id then `rbxassetid://{id}` else nil
+end
+
+-- One per line: an ID or a link, with a name before it if the user likes. Also returns the first line without an ID.
+local function readOwn(text: string): ({ { string } }, string?)
+	local own: { { string } } = {}
+	local bad: string? = nil
+	for line in string.gmatch(text, "[^\r\n]+") do
+		local name, rest = string.match(line, "^%s*(.-)%s*=%s*(.+)$")
+		if name == nil or name == "" or string.find(name, "://", 1, true) then -- a link can have a = too
+			name, rest = nil, line
+		end
+		local id = string.match(rest :: string, "%d%d%d%d%d+")
+		if id then
+			table.insert(own, { id, name or id })
+		elseif string.find(line, "%S") then
+			bad = bad or line
+		end
+	end
+	return own, bad
+end
+
+-- The options of an effect's dropdown, and the first line of the user's list that has no ID
+function Sounds.Choices(ownText: string): ({ any }, string?)
+	local choices: { any } = { "None" }
+	for _, sound in BUILT_IN do
+		table.insert(choices, sound[1])
+	end
+	local own, bad = readOwn(ownText)
+	table.move(own, 1, #own, #choices + 1, choices)
+	if Sounds.Folder then
+		local ok, paths = pcall(listfiles, Sounds.Folder)
+		for _, path in if ok then paths else {} do
+			local name = string.match(path, "[^/\\]+$")
+			if name and isFile(name) then
+				table.insert(choices, name)
+			end
+		end
+	end
+	return choices, bad
+end
+
+type Sounds = {
+	Play: (effect: string) -> (),
+	Preview: (effect: string, failed: () -> ()) -> (), -- failed: runs if the sound hasn't loaded after a while
+}
+
+-- own: the script's sounds, by effect
+function Sounds.New(parent: Instance, settings: Settings, own: { [string]: string | number }): Sounds
+	local builtIn: { [string]: string | number } = {}
+	for _, effect in Sounds.Effects do
+		builtIn[effect.key] = effect.sound
+	end
+	local defaults = table.clone(builtIn)
+	for key, value in own do
+		assert(defaults[key], `DrawerUI: Sounds has no "{key}"`)
+		assert(isFile(tostring(value)) or assetOf(value), `DrawerUI: Sounds.{key} is a sound's name, ID or file, not "{value}"`)
+		defaults[key] = value
+	end
+	local function idOf(effect: string): string
+		return assetOf(settings[`Sound{effect}`]) or assetOf(defaults[effect]) or assetOf(builtIn[effect]) or ""
+	end
+
+	local players: { [string]: Sound } = {}
+	local pending: string? = nil
+	local playedAt = -math.huge
+	-- One press can mean several things: a button that closes the panel, or shows a message. Only the last one is heard.
+	local function flush()
+		local effect = pending :: string
+		pending = nil
+		local id = if settings.Sounds then idOf(effect) else ""
+		if id == "" then
+			return
+		end
+		local player = players[effect]
+		if not player then
+			player = Instance.new("Sound")
+			player.Name = `Sound{effect}`
+			player.Parent = parent
+			players[effect] = player
+		end
+		if player.SoundId ~= id then
+			player.SoundId = id
+		end
+		player.Volume = math.clamp(settings.SoundVolume, 0, 100) / 100
+		player:Play()
+		playedAt = os.clock()
+	end
+	local function play(effect: string)
+		-- These come in a stream, and must not replace the others
+		if (effect == "Slide" or effect == "Hover") and (pending or os.clock() - playedAt < Theme.SoundGap) then
+			return
+		end
+		if not pending then
+			task.defer(flush)
+		end
+		pending = effect
+	end
+
+	return {
+		Play = play,
+		Preview = function(effect, failed)
+			play(effect)
+			task.delay(Theme.SoundWait, function()
+				local player = players[effect]
+				if player and player.Parent and player.SoundId == idOf(effect) and not player.IsLoaded then
+					failed()
+				end
+			end)
+		end,
+	}
+end
+
+return Sounds
 end)()
 
 local Builder = (function()
@@ -2862,6 +3062,7 @@ type Context = {
 	hoverBox: (box: TextButton) -> (lit: boolean) -> (),
 	onHover: (object: GuiObject, paint: (hot: boolean) -> ()) -> (),
 	destroyed: () -> boolean,
+	playSound: (effect: string) -> (),
 }
 type Messages = {
 	Toast: (message: string, level: string?, seconds: number?) -> (),
@@ -2900,6 +3101,7 @@ function Messages.New(context: Context): Messages
 			ui.Root.Parent = context.gui
 			local asker = coroutine.running()
 			local function finish(value: boolean)
+				context.playSound("Click")
 				answer = nil
 				context.pad.SetModal(nil)
 				ui.Root:Destroy()
@@ -2920,10 +3122,12 @@ function Messages.New(context: Context): Messages
 			context.hoverBox(ui.Cancel)
 			context.hoverBox(ui.Ok)
 			context.pad.SetModal(ui.Root)
+			context.playSound("Message")
 			return coroutine.yield()
 		end,
 
 		Toast = function(message, level, seconds)
+			context.playSound(if level == "Warn" or level == "Error" then "Error" else "Message")
 			local ui = Builder.Toast(message, Theme.Levels[level or "Info"] or Theme.Levels.Info)
 			context.skin(ui.Button)
 			local shown = context.toasts:GetChildren()
@@ -3298,7 +3502,7 @@ return AutoLoad
 end)()
 
 local BuiltinTabs = (function()
--- The Layout and Settings tabs. They use the same controls a script does; the controller applies what they change.
+-- The Layout, Profiles, Sounds and Settings tabs. They use the same controls a script does; the controller applies what they change.
 local HttpService = game:GetService("HttpService")
 
 
@@ -3502,10 +3706,78 @@ function BuiltinTabs.Profiles(tab: any, profiles: Profiles.Profiles, toast: (mes
 			end,
 		})
 	end
-	tab:AddLabel("Changes are saved to the current profile as you make them. The panel's own theme, size and layout are the same in every profile.")
+	tab:AddLabel("Changes are saved to the current profile as you make them. The panel's own theme, size, sounds and layout are the same in every profile.")
 end
 
-function BuiltinTabs.Settings(tab: any, look: Look, defaults: Look, actions: Actions, gamepad: boolean, autoLoad: boolean)
+function BuiltinTabs.Sounds(tab: any, settings: Sounds.Settings, sounds: Sounds.Sounds, toast: (message: string, level: string?, seconds: number?) -> ())
+	local folder = Sounds.Folder
+	if folder and not isfolder(folder) then
+		makefolder(folder)
+	end
+	local function isOff(): boolean
+		return not settings.Sounds
+	end
+	tab:AddLabel("Pick a sound for each thing the panel does. It plays when you pick it. The volume, and the switch for all of them, are in Settings.")
+	local choices = Sounds.Choices(settings.OwnSounds)
+	local pickers: { any } = {}
+	for _, effect in Sounds.Effects do
+		local key = `Sound{effect.key}`
+		local picker = tab:AddDropdown({
+			Name = effect.name,
+			Options = choices,
+			Placeholder = "Default",
+			Flag = `ui{key}`,
+			Disabled = isOff,
+			Callback = function(value: string)
+				if settings[key] ~= value then -- the same: it was restored at the start
+					settings[key] = value
+					sounds.Preview(effect.key, function()
+						toast(`The sound for "{effect.name}" didn't load. It may be private or removed: try another one.`, "Warn")
+					end)
+				end
+			end,
+		})
+		table.insert(pickers, picker)
+	end
+	local function reload()
+		local new, bad = Sounds.Choices(settings.OwnSounds)
+		for _, picker in pickers do
+			picker:SetOptions(new)
+		end
+		if bad then
+			toast(`There is no sound ID in "{bad}"`, "Warn")
+		end
+	end
+	tab:AddTextbox({
+		Name = "Your own sounds",
+		Info = "Roblox sound IDs, or links to them, one per line. Put a name and = before it if you like. They are added to every list above.",
+		Placeholder = "My click = 123456789",
+		Rows = 4,
+		Live = false,
+		Flag = "uiOwnSounds",
+		Callback = function(value: string)
+			if settings.OwnSounds ~= value then
+				settings.OwnSounds = value
+				reload()
+			end
+		end,
+	})
+	if folder then
+		tab:AddLabel(`Sound files (.mp3, .ogg, .wav) work too: put them in {folder} in the executor's workspace folder.`)
+		tab:AddButton({ Name = "Look for new sound files", Callback = reload })
+	end
+end
+
+function BuiltinTabs.Settings(
+	tab: any,
+	look: Look,
+	defaults: Look,
+	actions: Actions,
+	gamepad: boolean,
+	autoLoad: boolean,
+	sounds: Sounds.Settings,
+	defaultSounds: Sounds.Settings
+)
 	local function add(method: string, key: string, options: { [string]: any })
 		tab[method](tab, field(look, defaults, key, actions.Apply, options))
 	end
@@ -3514,6 +3786,14 @@ function BuiltinTabs.Settings(tab: any, look: Look, defaults: Look, actions: Act
 	add("AddSlider", "Scale", { Name = "Size", Min = 50, Max = 200, Increment = 5, Suffix = "%", Live = false, Presets = { 100, 125, 150 }, Info = "Makes the whole panel bigger or smaller, like a display scaling setting" })
 	add("AddSlider", "Radius", { Name = "Corner radius", Min = 0, Max = 12, Suffix = "px", Presets = { 0, 2, 6 }, Info = "0 is square; the window, cards and controls round together" })
 	add("AddToggle", "ReduceMotion", { Name = "Reduce motion", Info = "Turns off every animation in the panel. Always so when your system asks for reduced motion." })
+	local function noApply() end -- read when a sound plays
+	tab:AddToggle(field(sounds, defaultSounds, "Sounds", noApply, { Name = "Sound effects" }))
+	tab:AddSlider(field(sounds, defaultSounds, "SoundVolume", noApply, {
+		Name = "Volume", Min = 0, Max = 100, Increment = 5, Suffix = "%",
+		Disabled = function()
+			return not sounds.Sounds
+		end,
+	}))
 	add("AddKeybind", "ToggleKey", { Name = "Open / close", Panel = field(look, defaults, "PadToggle", actions.Apply, {}) })
 	if gamepad then
 		add("AddDropdown", "PadFocus", { Name = "Gamepad highlight", Options = { { "Outline", "White outline" }, { "Fill", "Filled with the accent color" } } })
@@ -3701,7 +3981,8 @@ type Window = Controls & {
 	AddTab: (self: any, options: TabOptions) -> Tab,
 	AddLayoutTab: (self: any) -> (), -- lets the user pick the panel's shape
 	AddProfilesTab: (self: any) -> (), -- switch between sets of settings, export and import them
-	AddSettingsTab: (self: any) -> (), -- theme, size, key, reset
+	AddSoundsTab: (self: any) -> (), -- pick the sound of each effect
+	AddSettingsTab: (self: any) -> (), -- theme, size, sounds on or off, key, reset
 	AddOverlaysTab: (self: any) -> (), -- show and pin each overlay
 	AddLogsTab: (self: any) -> (), -- what Log wrote, with a filter
 	AddOverlay: (self: any, options: Overlays.Options) -> (), -- a small window over the game
@@ -3777,6 +4058,9 @@ type WindowOptions = {
 	PadToggle: (string | Enum.KeyCode)?, -- gamepad buttons that open and close it, default "DPadDown+ButtonR3"
 	PadFocus: string?, -- "Fill" (default) | "Outline"
 	PadTabs: boolean?,
+	-- false: off. Or other sounds, by effect (see Sounds.Effects): { Click = "Pop", Open = 123456789, Tab = "None" }
+	Sounds: (boolean | { [string]: string | number })?,
+	SoundVolume: number?, -- percent, default 50
 }
 
 -- Where the drawer sits on each edge, and which AnchorPoint puts it just off screen or fully in, at any size.
@@ -3889,7 +4173,10 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 			end
 		end
 	end
-	local defaultLayout, defaultLook = table.clone(layout), table.clone(look)
+	local soundSettings = Sounds.Defaults()
+	soundSettings.Sounds = options.Sounds ~= false
+	soundSettings.SoundVolume = options.SoundVolume or soundSettings.SoundVolume
+	local defaultLayout, defaultLook, defaultSounds = table.clone(layout), table.clone(look), table.clone(soundSettings)
 	assert(EDGES[layout.Edge] and EDGES[layout.Tabs], "DrawerUI: Edge and Tabs are Right, Left, Top or Bottom")
 	assert(layout.Mode == "Drawer" or layout.Mode == "Floating", "DrawerUI: Mode is Drawer or Floating")
 	assert(Config.Palettes[look.Theme], "DrawerUI: Theme is Midnight, Dark or Light")
@@ -3908,7 +4195,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 	-- Flags of the Layout and Settings tabs. The rest are the script's own, and belong to a profile.
 	local function isPanels(flag: string): boolean
 		local key = string.match(flag, "^ui(.+)$")
-		return key ~= nil and ((layout :: any)[key] ~= nil or (look :: any)[key] ~= nil)
+		return key ~= nil and ((layout :: any)[key] ~= nil or (look :: any)[key] ~= nil or soundSettings[key] ~= nil)
 	end
 	local function readSaved(raw: any): Config.Saved
 		local read = Config.CleanSaved(raw)
@@ -3939,6 +4226,13 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 	-- Dragging resizes the drawer even in a script without a Layout tab, so its size is read here
 	for key, limit in Config.Limits :: { [string]: NumberRange } do
 		(layout :: any)[key] = Config.CleanNumber(saved.values[`ui{key}`], limit.Min, limit.Max, 1) or (layout :: any)[key]
+	end
+	-- The first sound can play before the tabs are there
+	for key, value in soundSettings do
+		local kept = saved.values[`ui{key}`]
+		if type(kept) == type(value) then
+			soundSettings[key] = kept
+		end
 	end
 	local destroyed = false
 	local saving: thread? = nil
@@ -3986,6 +4280,8 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 	-- --- window ---
 	local shell = Builder.Shell(title, options.Hints ~= false and (UserInputService.KeyboardEnabled or gamepad), options.Search == true)
 	local gui, dim, handle, drawer, scroll = shell.Gui, shell.Dim, shell.Handle, shell.Drawer, shell.Scroll
+
+	local sounds = Sounds.New(gui, soundSettings, if type(options.Sounds) == "table" then options.Sounds else {})
 
 	-- root: a control's slot, or the whole row it is in. text: what the search looks in.
 	type Slot = { root: Frame, text: string }
@@ -4097,6 +4393,9 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 
 	local function hoverRow(row: GuiObject)
 		onHover(row, function(hot)
+			if hot then
+				sounds.Play("Hover")
+			end
 			tween(row, Theme.Tween.Hover, { BackgroundColor3 = if hot then color.Hover else color.Card })
 		end)
 	end
@@ -4120,6 +4419,9 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		onHover(object, function(value)
 			hot = value
 			paint()
+			if hot then
+				sounds.Play("Hover")
+			end
 		end)
 		return function(value: boolean)
 			if lit ~= value then
@@ -4253,11 +4555,13 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 
 	-- Pressed with the mouse, a finger or a gamepad.
 	local function onPress(button: TextButton, run: () -> (), adjust: ((by: number) -> ())?)
-		button.Activated:Connect(function()
+		local function press()
+			sounds.Play("Click") -- run may play something else instead
 			run()
-		end)
+		end
+		button.Activated:Connect(press)
 		if button:IsDescendantOf(drawer) then
-			pad.Add({ object = button, press = run, adjust = adjust })
+			pad.Add({ object = button, press = press, adjust = adjust })
 		end
 	end
 
@@ -4370,6 +4674,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 			end
 		end,
 		moved = function() -- fades in from white, so the eye finds it
+			sounds.Play("Hover")
 			shell.Ring.BackgroundColor3 = Color3.new(1, 1, 1)
 			tween(shell.Ring, Theme.Tween.Fade, { BackgroundColor3 = color.Accent })
 		end,
@@ -4386,6 +4691,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		destroyed = function()
 			return destroyed
 		end,
+		playSound = sounds.Play,
 	})
 	local logs = Logs.New({
 		about = `{title}{if options.Version then ` v{options.Version}` else ""} · drawer-ui v{Config.Version}`,
@@ -4637,6 +4943,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 				typing:ReleaseFocus()
 			end
 		end
+		sounds.Play(if open then "Open" else "Close") -- after Cancel, which plays one too
 
 		if layout.Mode == "Floating" then
 			drawer.Visible = open
@@ -5118,6 +5425,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 			end
 			for index, bar in bars do
 				local function change(alpha: number)
+					sounds.Play("Slide")
 					hsv[index] = math.clamp(alpha, 0, 1)
 					set(Color3.fromHSV(hsv[1], hsv[2], hsv[3]))
 				end
@@ -5151,6 +5459,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 					})
 				end)
 				onPress(ui.Row, function()
+					sounds.Play(if element:Get() then "Off" else "On")
 					element:Set(not element:Get())
 				end)
 				hoverRow(ui.Row)
@@ -5192,25 +5501,25 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 						waiting = nil
 					end
 				end
-				dragBar(ui.Bar, function(alpha)
-					local value = clean(o.Min + alpha * (o.Max - o.Min)) :: number
+				local function moveTo(raw: number)
+					local value = clean(raw) :: number
+					if value ~= (waiting or element:Get()) then
+						sounds.Play("Slide")
+					end
 					if o.Live == false then
 						waiting = value
 						paint(value)
 					else
 						element:Set(value)
 					end
+				end
+				dragBar(ui.Bar, function(alpha)
+					moveTo(o.Min + alpha * (o.Max - o.Min))
 				end, apply)
 				pad.Add({
 					object = if #presets > 0 then ui.Bar.Hit else ui.Row, -- the row would hold the presets' own places
 					adjust = function(by)
-						local value = clean((waiting or element:Get()) + by * increment) :: number
-						if o.Live == false then
-							waiting = value
-							paint(value)
-						else
-							element:Set(value)
-						end
+						moveTo((waiting or element:Get()) + by * increment)
 					end,
 					release = apply,
 				})
@@ -5277,6 +5586,9 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 				local function moveEnd(index: number, value: number)
 					local range = table.clone(current())
 					range[index] = if index == 1 then math.min(value, range[2]) else math.max(value, range[1])
+					if range[index] ~= current()[index] then
+						sounds.Play("Slide")
+					end
 					if o.Live == false then
 						waiting = range
 						paint(range)
@@ -5308,6 +5620,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 				pad.Add({
 					object = ui.Row,
 					press = function()
+						sounds.Play("Click")
 						apply()
 						active = 3 - active
 						repaint()
@@ -5394,6 +5707,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 							delete.Visible = over
 						end)
 						delete.Activated:Connect(function()
+							sounds.Play("Click")
 							remove(index)
 						end)
 					end
@@ -5568,6 +5882,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 				onPress(ui.Button, function()
 					setMenu(not ui.Menu.Visible)
 				end, function(by) -- left and right on a gamepad: the option before or after
+					sounds.Play("Slide")
 					element:Set(choices[(current - 1 + by) % #choices + 1].value)
 				end)
 				-- Buttons are reused, and the ones left over are hidden
@@ -5826,6 +6141,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		end
 		local section = newSection(name, ui, expanded)
 		local function expand(open: boolean)
+			sounds.Play("Click")
 			saved.sections[name] = open
 			queueSave()
 			section.fold()
@@ -5913,6 +6229,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		end
 		local function selectByUser()
 			select()
+			sounds.Play("Tab")
 			saved.page = name
 			queueSave()
 		end
@@ -6057,6 +6374,9 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 	window.AddProfilesTab = function()
 		BuiltinTabs.Profiles(addTab(nil, { Name = "Profiles", Icon = "👤" }), profiles, messages.Toast)
 	end
+	window.AddSoundsTab = function()
+		BuiltinTabs.Sounds(addTab(nil, { Name = "Sounds", Icon = "🔊" }), soundSettings, sounds, messages.Toast)
+	end
 	window.Refresh = refresh
 	window.Columns = columns
 	local function importSettings(data: any): number
@@ -6109,7 +6429,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 				queueSave()
 				applyLook()
 			end,
-		}, gamepad, options.AutoLoad ~= nil)
+		}, gamepad, options.AutoLoad ~= nil, soundSettings, defaultSounds)
 	end
 	window.Open = function()
 		show(true)

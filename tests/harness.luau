@@ -27,6 +27,8 @@ end
 
 local EVENTS = { "Activated", "MouseEnter", "MouseLeave", "SelectionGained", "SelectionLost", "InputBegan", "Focused", "FocusLost", "Destroying" }
 local methods = {}
+local played = {} -- sounds: name, id, volume
+function methods.Play(self) table.insert(played, { self.real.Name, self.real.SoundId, self.real.Volume }) end
 function methods.IsA(self, class) return self.real:IsA(class) end
 function methods.GetPropertyChangedSignal(self, name)
 	self.changed[name] = self.changed[name] or signal()
@@ -90,6 +92,7 @@ local function newInstance(class)
 			if key == "Parent" then return state.parent end
 			if key == "real" or key == "children" or key == "fake" then return state[key] end
 			if state.fake[key] then return state.fake[key] end -- set by a test
+			if key == "IsLoaded" then return false end -- a sound
 			if key == "AbsoluteCanvasSize" or key == "AbsoluteWindowSize" then return roblox.Vector2.new(200, 300) end
 			if key == "AbsolutePosition" then return roblox.Vector2.new(if class == "ScreenGui" then 0 else 100, 0) end
 			if key == "AbsoluteSize" then return if class == "ScreenGui" then roblox.Vector2.new(1000, 700) else roblox.Vector2.new(200, 20) end
@@ -211,5 +214,5 @@ end
 
 return {
 	env = env, services = services, root = root, bound = bound, input = input, gui = gui, frame = run_.RenderStepped, files = files, printed = printed,
-	chat = chat, genv = genv, run = run, key = key, click = click, is = is, test = test,
+	played = played, chat = chat, genv = genv, run = run, key = key, click = click, is = is, test = test,
 }
