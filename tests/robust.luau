@@ -75,6 +75,30 @@ h.test(function()
 	is(A:IsOpen(), false, "IsOpen")
 	A:Destroy()
 
+	-- the cursor, in a first-person game
+	local Lock = Enum.MouseBehavior
+	local function cursor() return `{input.MouseIconEnabled} {input.MouseIcon} {input.MouseBehavior.Name}` end
+	local function hide() input.MouseIconEnabled, input.MouseIcon, input.MouseBehavior = false, "crosshair", Lock.LockCenter end
+	A, B = run([[return DrawerUI:CreateWindow({ Title = "A" }), DrawerUI:CreateWindow({ Title = "B" })]])
+	hide()
+	is(cursor(), "false crosshair LockCenter", "the game's while closed")
+	A:Open()
+	is(cursor(), "true  Default", "shown and free while open")
+	hide()
+	is(cursor(), "true  Default", "also when the game sets it every frame")
+	input.MouseBehavior = Lock.LockCurrentPosition
+	is(input.MouseBehavior, Lock.LockCurrentPosition, "the right button still turns the camera")
+	input.MouseBehavior = Lock.Default
+	B:Open()
+	A:Close()
+	is(cursor(), "true  Default", "still, for the other window")
+	B:Destroy()
+	is(cursor(), "false crosshair LockCenter", "given back after the last one")
+	A:Open()
+	A:Destroy()
+	is(cursor(), "false crosshair LockCenter", "and when destroyed while open")
+	input.MouseIconEnabled, input.MouseIcon, input.MouseBehavior = true, "", Lock.Default
+
 	-- shortcuts while sprinting
 	genv.ran = {}
 	W, K = run([[local W = DrawerUI:CreateWindow({ Title = "c", ToggleKey = "F6" }) local T = W:AddTab({ Name = "t" })

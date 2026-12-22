@@ -9,6 +9,7 @@ local UserInputService = game:GetService("UserInputService")
 local Builder = require("./Builder")
 local BuiltinTabs = require("./BuiltinTabs")
 local Config = require("./Config")
+local Cursor = require("./Cursor")
 local Gamepad = require("./Gamepad")
 local Logs = require("./Logs")
 local Messages = require("./Messages")
@@ -1178,11 +1179,13 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		end
 	end
 
+	local holdCursor = Cursor.New()
 	function show(open: boolean)
 		if destroyed or open == isOpen then
 			return
 		end
 		isOpen = open
+		holdCursor(open)
 		saved.open = open
 		queueSave()
 		handle.Visible = not open and options.Handle ~= false
@@ -1479,6 +1482,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		ContextActionService:UnbindAction(recordAction)
 		pad.Stop()
 		holdNavigation(false)
+		holdCursor(false)
 		overlays.Destroy()
 		if windows[title] == window then
 			windows[title] = nil :: any

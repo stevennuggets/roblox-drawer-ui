@@ -3,7 +3,7 @@
 A slide-in settings drawer for Roblox scripts, ported from [userscript-drawer-ui](https://github.com/stevennuggets/userscript-drawer-ui). One file, loaded with `loadstring`.
 
 ```lua
-local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.8.0/dist/DrawerUI.lua"))()
+local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.9.0/dist/DrawerUI.lua"))()
 
 local Window = DrawerUI:CreateWindow({ Title = "My menu", Store = DrawerUI.FileStore("my-menu") })
 local Main = Window:AddTab({ Name = "Main", Icon = "🏠" })
@@ -92,6 +92,8 @@ Call the built-in tabs last, so they come after your own:
 
 Opens with the key or the button at the top right. Closes with the key, ✕, a click outside, or Escape. Q / E switch tabs.
 Scripts can't take Escape over, so it opens the Roblox menu as well as closing the drawer.
+
+While the panel is open, the mouse cursor is shown and free, also in first-person games that hide or lock it. Closing the panel gives the mouse back to the game.
 
 Running a script again replaces its window (matched by `Title`). The window stays through respawns.
 
@@ -234,7 +236,7 @@ My script:
 Every built-in tab, with one control as an example. Fill in the tabs in the middle.
 
 ```lua
-local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.8.0/dist/DrawerUI.lua"))()
+local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.9.0/dist/DrawerUI.lua"))()
 
 local Window = DrawerUI:CreateWindow({
 	Title = "My script", -- unique per script: running it again replaces the window with this title
@@ -343,6 +345,7 @@ Settings saved by the other library aren't read. The user sets them once more, o
 
 A script keeps the version in its loadstring line until you change that line. From 1.6 or older, that line has `main` in it and always loads the newest version: replace it with the template's. When you update, check these:
 
+- **1.9:** none. The panel shows and frees the mouse cursor itself: remove code of your own that does so.
 - **1.8:** none. The gamepad opens the panel with D-pad down + R3 instead of View, which Roblox uses for its own navigation. New: `PadToggle`.
 - **1.7:** clean up in the `OnDestroy` option of `CreateWindow` instead of `Window.Gui.Destroying`. Switching profiles, importing and reset now change every control first and run the callbacks after, so a callback sees only new values.
 - **1.6:** export and import moved from the Settings tab to the Profiles tab: add `Window:AddProfilesTab()` if the script doesn't have it.
@@ -355,6 +358,7 @@ A script keeps the version in its loadstring line until you change that line. Fr
 - `src/Config.luau`: theme tokens, palettes, stores, value checks
 - `src/Builder.luau`: builds the instances
 - `src/BuiltinTabs.luau`: the Layout, Profiles and Settings tabs
+- `src/Cursor.luau`: shows and frees the mouse while a panel is open
 - `src/Gamepad.luau`: moving over the controls with a gamepad
 - `src/Overlays.luau`: the small windows over the game
 - `src/Messages.luau`: toasts and questions
