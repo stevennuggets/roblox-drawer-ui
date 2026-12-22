@@ -110,6 +110,7 @@ export type KeybindOptions = {
 	Name: string,
 	Default: (string | Enum.KeyCode)?,
 	Pressed: (() -> ())?,
+	Pad: boolean?, -- for the Settings tab: takes gamepad buttons. Pressed only works with keys.
 	Flag: string?,
 	Callback: ((value: string) -> ())?,
 	Disabled: Gate?,
@@ -215,6 +216,7 @@ export type WindowOptions = {
 	Scale: number?, -- percent, 50 to 200
 	Radius: number?, -- 0 to 12, default 2
 	ReduceMotion: boolean?,
+	PadToggle: (string | Enum.KeyCode)?, -- gamepad buttons that open and close it, default "DPadDown+ButtonR3"
 	PadFocus: string?, -- "Fill" (default) | "Outline"
 	PadTabs: boolean?,
 }
@@ -341,6 +343,8 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 	}
 	local toggleKey = Config.CleanKey(options.ToggleKey or Enum.KeyCode.RightControl)
 	assert(toggleKey, "DrawerUI: ToggleKey is a KeyCode, or text like \"Ctrl+Shift+M\"")
+	local padToggle = Config.CleanPadKey(options.PadToggle or "DPadDown+ButtonR3")
+	assert(padToggle, "DrawerUI: PadToggle is text like \"DPadDown+ButtonR3\", or one button the panel doesn't use")
 	local gamepad = options.Gamepad ~= false
 	local look: BuiltinTabs.Look = {
 		Theme = "Midnight",
@@ -349,12 +353,13 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		Radius = Theme.Radius,
 		ReduceMotion = false,
 		ToggleKey = toggleKey,
+		PadToggle = padToggle,
 		PadFocus = "Fill",
 		PadTabs = false,
 	}
 	for _, part in { layout, look } :: { any } do
 		for key in part do
-			if key ~= "ToggleKey" and (options :: any)[key] ~= nil then
+			if key ~= "ToggleKey" and key ~= "PadToggle" and (options :: any)[key] ~= nil then
 				part[key] = (options :: any)[key]
 			end
 		end
@@ -479,8 +484,9 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 	local refreshers: { () -> () } = {} -- labels and Disabled functions, run after every change
 	local painters: { () -> () } = {} -- colors that depend on state, run when the theme changes
 	local drag: Drag? = nil
-	local recording: { key: Enum.KeyCode?, combo: string?, finish: (combo: string?) -> () }? = nil
+	local recording: { pad: boolean, key: Enum.KeyCode?, combo: string?, finish: (combo: string?) -> () }? = nil
 	local toggleAction, panelAction, padAction = `DrawerUI/{title}/Toggle`, `DrawerUI/{title}/Panel`, `DrawerUI/{title}/Pad`
+	local recordAction = `DrawerUI/{title}/Record`
 	local covered: { [Instance]: GuiObject } = {} -- a control's slot -> the cover that greys it out
 	local query = ""
 	local pad: Gamepad.Gamepad
@@ -783,7 +789,9 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		end
 		hint(if onPad then "B" else "Esc", "Close", true)
 		if onPad then
-			hint("View", "Open / close", false)
+			if look.PadToggle ~= "None" then
+				hint(Config.PadName(look.PadToggle), "Open / close", false)
+			end
 		elseif look.ToggleKey ~= "None" then
 			hint(look.ToggleKey, "Open / close", false)
 		end
@@ -1059,8 +1067,22 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		local stopped = recording
 		if stopped then
 			recording = nil
+			ContextActionService:UnbindAction(recordAction)
 			stopped.finish(combo)
 		end
+	end
+	-- Takes every button, so that neither the panel nor the game acts on them. Done when the first one is let go.
+	local function recordPad()
+		local names: { string } = {}
+		ContextActionService:BindActionAtPriority(recordAction, function(_: string, state: Enum.UserInputState, input: InputObject)
+			local name = input.KeyCode.Name
+			if state == Enum.UserInputState.Begin and not table.find(names, name) then
+				table.insert(names, name)
+			elseif state == Enum.UserInputState.End and table.find(names, name) then -- not the A that started this
+				stopRecording(table.concat(names, "+"))
+			end
+			return Enum.ContextActionResult.Sink
+		end, false, Enum.ContextActionPriority.High.Value + 2, table.unpack(Config.PadButtons))
 	end
 
 	local show: (open: boolean) -> ()
@@ -1224,6 +1246,42 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 	end
 
 	-- --- settings ---
+	-- With several windows only the newest one gets the press
+	local boundPad = "None"
+	local function bindPad()
+		if not gamepad or boundPad == look.PadToggle then
+			return
+		end
+		boundPad = look.PadToggle
+		ContextActionService:UnbindAction(padAction)
+		local buttons = Config.PadButtonsOf(boundPad)
+		if #buttons == 0 then
+			return
+		end
+		-- Above the panel's own keys, which would keep the D-pad for themselves
+		ContextActionService:BindActionAtPriority(padAction, function(_: string, state: Enum.UserInputState, input: InputObject)
+			if state ~= Enum.UserInputState.Begin then
+				return Enum.ContextActionResult.Pass
+			end
+			for _, button in buttons do
+				if button ~= input.KeyCode and not UserInputService:IsGamepadButtonDown(input.UserInputType, button) then
+					return Enum.ContextActionResult.Pass
+				end
+			end
+			if isOpen then
+				show(false)
+			else
+				show(true)
+				pad.Start()
+				for _, tab in tabs do
+					if tab.name == currentTab then
+						pad.Focus(tab.card)
+					end
+				end
+			end
+			return Enum.ContextActionResult.Sink
+		end, false, Enum.ContextActionPriority.High.Value + 1, table.unpack(buttons))
+	end
 	local function applyLook()
 		color = table.clone(Config.Palettes[look.Theme])
 		color.Accent = look.Accent
@@ -1246,6 +1304,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 				return Enum.ContextActionResult.Sink
 			end, false, Enum.ContextActionPriority.High.Value, key)
 		end
+		bindPad()
 		applyLayout()
 	end
 
@@ -1268,25 +1327,6 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 	end
 
 	-- --- input ---
-	if gamepad then
-		-- View opens and closes. With several windows only the newest one gets the press.
-		ContextActionService:BindActionAtPriority(padAction, function(_: string, state: Enum.UserInputState)
-			if state == Enum.UserInputState.Begin then
-				if isOpen then
-					show(false)
-				else
-					show(true)
-					pad.Start()
-					for _, tab in tabs do
-						if tab.name == currentTab then
-							pad.Focus(tab.card)
-						end
-					end
-				end
-			end
-			return Enum.ContextActionResult.Sink
-		end, false, Enum.ContextActionPriority.High.Value, Enum.KeyCode.ButtonSelect)
-	end
 	dim.Activated:Connect(function(input: InputObject?)
 		-- Clicks go through overlays to here. They can't be buttons, or a pinned one would block the game.
 		if not (input and overlays.Covers(input.Position)) and os.clock() - draggedAt > 0.25 then
@@ -1363,7 +1403,11 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 				end
 				return
 			end
-			if recording then
+			if recording and recording.pad then
+				if input.KeyCode == Enum.KeyCode.Backspace or input.KeyCode == Enum.KeyCode.Delete then
+					stopRecording("None")
+				end
+			elseif recording then
 				recording.key, recording.combo = input.KeyCode, comboOf(input.KeyCode)
 			elseif not processed then
 				for _, keybind in pressed do
@@ -1432,6 +1476,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		ContextActionService:UnbindAction(toggleAction)
 		ContextActionService:UnbindAction(panelAction)
 		ContextActionService:UnbindAction(padAction)
+		ContextActionService:UnbindAction(recordAction)
 		pad.Stop()
 		holdNavigation(false)
 		overlays.Destroy()
@@ -1919,19 +1964,23 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 				local ui = Builder.Keybind(o.Name)
 				mount(ui.Row, o)
 				local lightKey = hoverBox(ui.Button)
-				local element = bind(o.Name, (o.Default or "None") :: string, o.Flag, o.Callback, Config.CleanKey, function(combo: string)
-					ui.Button.Text = combo
+				local element = bind(o.Name, (o.Default or "None") :: string, o.Flag, o.Callback, if o.Pad then Config.CleanPadKey else Config.CleanKey, function(combo: string)
+					ui.Button.Text = if o.Pad then Config.PadName(combo) else combo
 				end)
 				onPress(ui.Button, function()
 					stopRecording(nil)
-					ui.Button.Text = "Press a key…" -- Backspace clears it
+					ui.Button.Text = if o.Pad then "Press buttons…" else "Press a key…" -- Backspace clears it
 					lightKey(true)
 					recording = {
+						pad = o.Pad == true,
 						finish = function(combo: string?)
 							lightKey(false)
 							element:Set(combo or element:Get())
 						end,
 					}
+					if o.Pad then
+						recordPad()
+					end
 				end)
 				local onPressed = o.Pressed
 				if onPressed then

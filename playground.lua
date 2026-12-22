@@ -1,6 +1,6 @@
 -- Try every control. Click the button top right or press Insert to open. Changes nothing in the game; every change is written to the Logs tab.
 -- Run: loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/main/playground.lua"))()
-local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.7.0/dist/DrawerUI.lua"))()
+local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.8.0/dist/DrawerUI.lua"))()
 local HttpService = game:GetService("HttpService")
 local Players = game:GetService("Players")
 
@@ -19,7 +19,7 @@ Window = DrawerUI:CreateWindow({
 })
 
 local Controls = Window:AddTab({ Name = "Controls", Icon = "🎛️", Open = true })
-Controls:AddLabel("Slide-in drawer: drag its inner edge to resize it, double-click the edge to reset. Floating window (pick it in Layout 🧩): drag the header, resize from the bottom-right corner, – minimizes, ◐ fades it when not hovered, ⛶ is fullscreen. Q / E switch tabs. Close with Insert, ✕, a click outside or Escape. Gamepad: View opens and closes, the D-pad or left stick moves, A selects, B closes, LB / RB switch tabs.")
+Controls:AddLabel("Slide-in drawer: drag its inner edge to resize it, double-click the edge to reset. Floating window (pick it in Layout 🧩): drag the header, resize from the bottom-right corner, – minimizes, ◐ fades it when not hovered, ⛶ is fullscreen. Q / E switch tabs. Close with Insert, ✕, a click outside or Escape. Gamepad: D-pad down + right stick press opens and closes (change it in Settings), the D-pad or left stick moves, A selects, B closes, LB / RB switch tabs.")
 local Side = Controls:AddRow() -- controls side by side
 local Switch = Side:AddToggle({ Name = "A switch", Default = true, Flag = "on" })
 Side:AddButton({ Name = "Next to it", Callback = function() Window:Toast("Buttons fit in rows too") end })

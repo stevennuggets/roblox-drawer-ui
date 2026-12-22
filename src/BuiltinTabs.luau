@@ -30,6 +30,7 @@ export type Look = {
 	Radius: number,
 	ReduceMotion: boolean,
 	ToggleKey: string, -- a key combination, see Config.CleanKey
+	PadToggle: string, -- gamepad buttons, see Config.CleanPadKey
 	PadFocus: string, -- "Fill" | "Outline"
 	PadTabs: boolean,
 }
@@ -217,6 +218,7 @@ function BuiltinTabs.Settings(tab: any, look: Look, defaults: Look, actions: Act
 	add("AddToggle", "ReduceMotion", { Name = "Reduce motion", Info = "Turns off every animation in the panel. Always so when your system asks for reduced motion." })
 	add("AddKeybind", "ToggleKey", { Name = "Open / close" })
 	if gamepad then
+		add("AddKeybind", "PadToggle", { Name = "Gamepad open / close", Pad = true, Info = "Click, then press the buttons together on the gamepad. One button is enough if the panel doesn't use it, such as R3. Backspace clears it." })
 		add("AddDropdown", "PadFocus", { Name = "Gamepad highlight", Options = { { "Outline", "White outline" }, { "Fill", "Filled with the accent color" } } })
 		add("AddToggle", "PadTabs", { Name = "Gamepad can move onto the tabs", Info = "Off: the D-pad and stick skip the tab bar. LB / RB always switch tabs." })
 	end

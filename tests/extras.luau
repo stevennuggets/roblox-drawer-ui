@@ -183,9 +183,15 @@ h.test(function()
 	for index, button in tabs.children do if button.ClassName == "TextButton" then spot(button, 666, 60 + index * 40, 40, 38) end end
 	local function on(object) return ring.Position.X.Offset == object.AbsolutePosition.X - 660 and ring.Position.Y.Offset == object.AbsolutePosition.Y and ring.Visible end
 
-	pad("Pad", Enum.KeyCode.ButtonSelect)
+	is(table.find(bound[ALIAS .. "Pad"].keys, Enum.KeyCode.ButtonSelect), nil, "View is left to Roblox's navigation")
+	is(pad("Pad", Enum.KeyCode.DPadDown), Enum.ContextActionResult.Pass, "D-pad down alone is the game's")
+	is(drawer.Visible, false, "and doesn't open")
+	input.held = { [Enum.KeyCode.DPadDown] = true }
+	is(pad("Pad", Enum.KeyCode.ButtonR3), Enum.ContextActionResult.Sink, "with R3 it is the panel's")
+	input.held = {}
 	h.frame:Fire(0.016)
-	is(drawer.Visible, true, "View opens")
+	is(drawer.Visible, true, "D-pad down + R3 opens")
+	is(string.find(screen:find("Hints").Text, "D-pad down + R3", 1, true) ~= nil, true, "hint names the combination")
 	is(gui.GuiNavigationEnabled, false, "Roblox's navigation off while open")
 	is(on(switch), true, "starts on the page's first control")
 	is(string.find(screen:find("Hints").Text, "LB / RB", 1, true) ~= nil, true, "hints name the gamepad's buttons")
@@ -245,8 +251,41 @@ h.test(function()
 	click(screen:find("Handle"))
 	is(pad("Panel", Enum.KeyCode.ButtonA), Enum.ContextActionResult.Pass, "opened with the mouse: A is the game's")
 	click(screen:find("Close"))
-	pad("Pad", Enum.KeyCode.ButtonSelect)
-	is(pad("Panel", Enum.KeyCode.ButtonA), Enum.ContextActionResult.Sink, "opened with View: A is the panel's")
+	input.held = { [Enum.KeyCode.ButtonR3] = true }
+	pad("Pad", Enum.KeyCode.DPadDown) -- the other order
+	input.held = {}
+	is(pad("Panel", Enum.KeyCode.ButtonA), Enum.ContextActionResult.Sink, "opened with the gamepad: A is the panel's")
+
+	-- choosing other buttons
+	local choose = pages:find("Settings"):find("Gamepad open / close"):find("Key")
+	local up = Enum.UserInputState.End
+	local function record(...)
+		click(choose)
+		pad("Record", Enum.KeyCode.ButtonA, up) -- the A that started it is let go
+		for _, code in { ... } do pad("Record", code) end
+		pad("Record", (...), up)
+	end
+	is(choose.Text, "D-pad down + R3", "shown in Settings")
+	record(Enum.KeyCode.DPadDown)
+	is(choose.Text, "D-pad down + R3", "a lone button the panel uses is refused")
+	record(Enum.KeyCode.ButtonL3, Enum.KeyCode.ButtonR3)
+	is(choose.Text, "L3 + R3", "new buttons")
+	is(bound[ALIAS .. "Record"], nil, "done recording")
+	is(#bound[ALIAS .. "Pad"].keys, 2, "bound")
+	is(table.find(bound[ALIAS .. "Pad"].keys, Enum.KeyCode.ButtonL3) ~= nil, true, "to the new ones")
+	record(Enum.KeyCode.ButtonY)
+	is(choose.Text, "Y", "one free button is enough")
+	is(drawer.Visible, true, "still open")
+	pad("Pad", Enum.KeyCode.ButtonY)
+	is(drawer.Visible, false, "and it closes")
+	pad("Pad", Enum.KeyCode.ButtonY)
+	click(choose)
+	input.InputBegan:Fire({ UserInputType = Enum.UserInputType.Keyboard, KeyCode = Enum.KeyCode.Backspace }, false)
+	is(choose.Text, "None", "Backspace clears")
+	is(bound[ALIAS .. "Pad"], nil, "nothing bound")
+	click(choose)
+	input.InputBegan:Fire({ UserInputType = Enum.UserInputType.MouseButton1 }, true)
+	is(bound[ALIAS .. "Record"], nil, "a click elsewhere cancels")
 	Window = genv.DrawerUIWindows["drawer-ui playground"]
 	Window:Destroy()
 	is(next(bound), nil, "keys unbound")

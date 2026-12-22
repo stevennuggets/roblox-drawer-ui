@@ -118,7 +118,8 @@ local Enum = roblox.Enum
 local bound = {}
 local root = newInstance("Folder")
 local input = { InputBegan = signal(), InputChanged = signal(), InputEnded = signal(), TextBoxFocusReleased = signal(), KeyboardEnabled = true, GetFocusedTextBox = function() return nil end,
-	held = {}, IsKeyDown = function(self, code) return self.held[code] == true end }
+	held = {}, IsKeyDown = function(self, code) return self.held[code] == true end,
+	IsGamepadButtonDown = function(self, _, code) return self.held[code] == true end }
 local gui = { MenuOpened = signal(), ReducedMotionEnabled = false, GuiNavigationEnabled = true }
 local run_ = { RenderStepped = signal() }
 local services = {

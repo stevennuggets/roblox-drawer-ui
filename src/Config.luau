@@ -2,7 +2,7 @@
 -- Theme tokens, saved-state types and value checks. Nothing in here touches the UI.
 local HttpService = game:GetService("HttpService")
 
-local Config = { Version = "1.7.0" }
+local Config = { Version = "1.8.0" }
 
 local function palette(hex: { [string]: string }): { [string]: Color3 }
 	local colors = {}
@@ -442,6 +442,79 @@ function Config.CleanKey(value: any): string?
 		end
 	end
 	return if next(held) then nil else combo .. key.Name
+end
+
+-- The buttons that can open the panel. Not View (ButtonSelect), which starts Roblox's own navigation, nor Menu.
+-- alone: may do it without a second button. The panel itself uses the others.
+local PAD_BUTTONS: { { key: Enum.KeyCode, alone: boolean } } = {
+	{ key = Enum.KeyCode.ButtonA, alone = false },
+	{ key = Enum.KeyCode.ButtonB, alone = false },
+	{ key = Enum.KeyCode.ButtonL1, alone = false },
+	{ key = Enum.KeyCode.ButtonR1, alone = false },
+	{ key = Enum.KeyCode.DPadUp, alone = false },
+	{ key = Enum.KeyCode.DPadDown, alone = false },
+	{ key = Enum.KeyCode.DPadLeft, alone = false },
+	{ key = Enum.KeyCode.DPadRight, alone = false },
+	{ key = Enum.KeyCode.ButtonX, alone = true },
+	{ key = Enum.KeyCode.ButtonY, alone = true },
+	{ key = Enum.KeyCode.ButtonL2, alone = true },
+	{ key = Enum.KeyCode.ButtonR2, alone = true },
+	{ key = Enum.KeyCode.ButtonL3, alone = true },
+	{ key = Enum.KeyCode.ButtonR3, alone = true },
+}
+Config.PadButtons = {} :: { Enum.KeyCode }
+for _, button in PAD_BUTTONS do
+	table.insert(Config.PadButtons, button.key)
+end
+
+-- The buttons of a combination like "DPadDown+ButtonR3"
+function Config.PadButtonsOf(combo: string): { Enum.KeyCode }
+	local buttons: { Enum.KeyCode } = {}
+	for name in string.gmatch(combo, "[^+]+") do
+		for _, button in Config.PadButtons do
+			if button.Name == name then
+				table.insert(buttons, button)
+			end
+		end
+	end
+	return buttons
+end
+
+function Config.CleanPadKey(value: any): string?
+	local combo = if typeof(value) == "EnumItem" then value.Name else value
+	if type(combo) ~= "string" then
+		return nil
+	elseif combo == "None" then
+		return combo
+	end
+	local names: { string } = {}
+	for _, button in Config.PadButtonsOf(combo) do
+		if table.find(names, button.Name) then
+			return nil
+		end
+		table.insert(names, button.Name)
+	end
+	if table.concat(names, "+") ~= combo then
+		return nil -- something in it isn't one of the buttons
+	end
+	if #names == 1 then
+		for _, button in PAD_BUTTONS do
+			if button.key.Name == combo and not button.alone then
+				return nil
+			end
+		end
+	end
+	return if #names > 0 then combo else nil
+end
+
+-- "D-pad down + R3"
+function Config.PadName(combo: string): string
+	local names: { string } = {}
+	for name in string.gmatch(combo, "[^+]+") do
+		local way = string.match(name, "^DPad(%a+)$")
+		table.insert(names, if way then `D-pad {string.lower(way)}` else (string.gsub(name, "^Button", "")))
+	end
+	return table.concat(names, " + ")
 end
 
 -- A value in the form it is saved in

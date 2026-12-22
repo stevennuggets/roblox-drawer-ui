@@ -3,7 +3,7 @@
 A slide-in settings drawer for Roblox scripts, ported from [userscript-drawer-ui](https://github.com/stevennuggets/userscript-drawer-ui). One file, loaded with `loadstring`.
 
 ```lua
-local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.7.0/dist/DrawerUI.lua"))()
+local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.8.0/dist/DrawerUI.lua"))()
 
 local Window = DrawerUI:CreateWindow({ Title = "My menu", Store = DrawerUI.FileStore("my-menu") })
 local Main = Window:AddTab({ Name = "Main", Icon = "🏠" })
@@ -61,6 +61,7 @@ These are first-run values, which the user can change in the built-in tabs:
 | `Accent` | a `Color3` |
 | `Scale`, `Radius`, `Opacity` | 100 (%), 2, 35 (%, of a faded window) |
 | `ReduceMotion` | `false` |
+| `PadToggle` | `"DPadDown+ButtonR3"`; any gamepad buttons joined with `+`, or one the panel doesn't use, such as `"ButtonR3"` |
 | `PadFocus`, `PadTabs` | `"Fill"` or `"Outline"`; `false` |
 
 Methods:
@@ -87,7 +88,7 @@ Call the built-in tabs last, so they come after your own:
 - **Overlays:** switches to show and pin each overlay.
 - **Layout:** drawer or floating window, edge, tab bar side, tab sizes and names, one page per tab or one long list, pane sizes, width and height, faded opacity.
 - **Profiles:** switch between sets of settings; make, rename, delete, export and import them.
-- **Settings:** theme, accent color, size, corner radius, reduce motion, the open / close key, gamepad highlight and reset.
+- **Settings:** theme, accent color, size, corner radius, reduce motion, the open / close key and gamepad buttons, gamepad highlight and reset.
 
 Opens with the key or the button at the top right. Closes with the key, ✕, a click outside, or Escape. Q / E switch tabs.
 Scripts can't take Escape over, so it opens the Roblox menu as well as closing the drawer.
@@ -102,9 +103,9 @@ Over a floating window, Q / E, B and Escape only count while the mouse is on it,
 
 ### Gamepad
 
-View opens and closes the panel, the D-pad or left stick moves, A selects, B closes, and LB / RB switch tabs. B also cancels a question. Left and right change a slider or dropdown. Roblox's own gamepad navigation is off while the panel is open.
+D-pad down + a press of the right stick (R3) opens and closes the panel; Settings can change it to other buttons. With several scripts running, they open the one started last, so give each its own. The D-pad or left stick moves, A selects, B closes, and LB / RB switch tabs. B also cancels a question. Left and right change a slider or dropdown. Roblox's own gamepad navigation is off while the panel is open.
 
-A floating window that was opened with the mouse leaves the gamepad to the game. Open it with View to control it.
+A floating window that was opened with the mouse leaves the gamepad to the game. Open it with the gamepad to control it.
 
 ### Messages and overlays
 
@@ -233,7 +234,7 @@ My script:
 Every built-in tab, with one control as an example. Fill in the tabs in the middle.
 
 ```lua
-local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.7.0/dist/DrawerUI.lua"))()
+local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.8.0/dist/DrawerUI.lua"))()
 
 local Window = DrawerUI:CreateWindow({
 	Title = "My script", -- unique per script: running it again replaces the window with this title
@@ -342,6 +343,7 @@ Settings saved by the other library aren't read. The user sets them once more, o
 
 A script keeps the version in its loadstring line until you change that line. From 1.6 or older, that line has `main` in it and always loads the newest version: replace it with the template's. When you update, check these:
 
+- **1.8:** none. The gamepad opens the panel with D-pad down + R3 instead of View, which Roblox uses for its own navigation. New: `PadToggle`.
 - **1.7:** clean up in the `OnDestroy` option of `CreateWindow` instead of `Window.Gui.Destroying`. Switching profiles, importing and reset now change every control first and run the callbacks after, so a callback sees only new values.
 - **1.6:** export and import moved from the Settings tab to the Profiles tab: add `Window:AddProfilesTab()` if the script doesn't have it.
 - **1.5:** none. New: `AddProfilesTab`, `SetOptions`.
