@@ -27,24 +27,43 @@ loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-
 
 ## Window
 
-`CreateWindow` options: `Title`, `ToggleKey` (default RightControl), `Store`, `Open` (open on the first run), `Parent`.
-Methods: `AddTab({ Name, Icon })`, `Open()`, `Close()`, `Toggle()`, `IsOpen()`, `Destroy()`.
+`CreateWindow` options: `Title`, `Store`, `Open` (open on the first run), `Parent`, and these, which the user can change in the built-in tabs:
+
+| Option | Values, default first |
+|---|---|
+| `ToggleKey` | any `Enum.KeyCode`, RightControl |
+| `Mode` | `"Drawer"`, `"Floating"` |
+| `Edge` | `"Right"`, `"Left"`, `"Top"`, `"Bottom"`: where the drawer slides in from |
+| `Tabs` | `"Left"`, `"Right"`, `"Top"`, `"Bottom"`: where the tab bar is |
+| `Theme` | `"Midnight"`, `"Dark"`, `"Light"` |
+| `Accent` | a `Color3` |
+
+Methods: `AddTab({ Name, Icon })`, `AddLayoutTab()`, `AddSettingsTab()`, `Open()`, `Close()`, `Toggle()`, `IsOpen()`, `Destroy()`.
+
+Call the two built-in tabs last, so they come after your own:
+
+- **Layout:** drawer or floating window, edge, tab bar side, tab names, one page per tab or one long list, width and height.
+- **Settings:** theme, accent color, size, corner radius, reduce motion, the open / close key, copy, import and reset.
 
 Opens with the key or the button at the top right. Closes with the key, ✕, a click outside, gamepad B, or Escape. Q / E and LB / RB switch tabs.
 Scripts can't take Escape over, so it opens the Roblox menu as well as closing the drawer.
 
 Running a script again replaces its window (matched by `Title`). The window stays through respawns.
 
+Drag a floating window by its header. The open button can be dragged too. Over a floating window, Q / E, B and Escape only count while the mouse is on it, so the game keeps its keys.
+
 ## Controls
 
 | Method | Options, besides `Name` |
 |---|---|
 | `AddToggle` | `Default` |
-| `AddSlider` | `Min`, `Max`, `Default`, `Increment`, `Suffix` |
+| `AddSlider` | `Min`, `Max`, `Default`, `Increment`, `Suffix`, `Live` (`false`: applies when let go) |
 | `AddDropdown` | `Options`, `Default` |
 | `AddMultiDropdown` | `Options`, `Default` (a list) |
 | `AddTextbox` | `Default`, `Placeholder`, `MaxLength` |
-| `AddButton` | `Callback` (may yield: shows … then ✓ or ✕) |
+| `AddColorPicker` | `Default` (a `Color3`) |
+| `AddKeybind` | `Default` (an `Enum.KeyCode`, `None` for no key), `Pressed` (runs when the key is pressed) |
+| `AddButton` | `Callback` (may yield: shows … then ✓ or ✕), `Confirm` (text to show until a second press) |
 | `AddLabel(text)` | text, or a function returning it |
 
 All but the label also take `Disabled`, a function that greys the control out while it returns true. The ones with a value take:
@@ -64,8 +83,9 @@ The window goes in `gethui()`, or `CoreGui` if the executor has no `gethui`. Nei
 
 ## Source
 
-- `src/Config.luau`: theme tokens, stores, value checks
+- `src/Config.luau`: theme tokens, palettes, stores, value checks
 - `src/Builder.luau`: builds the instances
+- `src/BuiltinTabs.luau`: the Layout and Settings tabs
 - `src/Controller.luau`: the API, tweens, input, saving, cleanup
 
-`node build.mjs` bundles them into `dist/DrawerUI.lua`. Test with `lune run tests/smoke`. Type-check with `luau-lsp analyze --definitions=globalTypes.d.luau --definitions=executor.d.luau src` ([globalTypes.d.luau](https://github.com/JohnnyMorganz/luau-lsp/blob/main/scripts/globalTypes.d.luau)).
+`node build.mjs` bundles them into `dist/DrawerUI.lua`. Test with `lune run tests/smoke` and `lune run tests/playground`. Type-check with `luau-lsp analyze --definitions=globalTypes.d.luau --definitions=executor.d.luau src` ([globalTypes.d.luau](https://github.com/JohnnyMorganz/luau-lsp/blob/main/scripts/globalTypes.d.luau)).

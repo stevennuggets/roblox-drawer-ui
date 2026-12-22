@@ -1,5 +1,6 @@
 -- Types for the executor globals this library uses. Pass to luau-lsp with --definitions.
 declare function gethui(): Instance
+declare function setclipboard(text: string): ()
 declare function getgenv(): { [string]: any }
 declare function readfile(path: string): string
 declare function writefile(path: string, content: string): ()

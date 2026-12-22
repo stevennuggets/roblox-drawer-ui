@@ -1,7 +1,7 @@
 // Bundles src/ into dist/DrawerUI.lua, one file for loadstring. Run: node build.mjs
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 
-const bundle = ['Config', 'Builder', 'Controller'].map((name) => { // in dependency order
+const bundle = ['Config', 'Builder', 'BuiltinTabs', 'Controller'].map((name) => { // in dependency order
   const code = readFileSync(`src/${name}.luau`, 'utf8').replace(/\r/g, '')
     .replace(/^--!strict\n/, '')
     .replace(/^local \w+ = require\(.*\)\n/gm, '')

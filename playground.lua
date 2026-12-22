@@ -33,6 +33,12 @@ Controls:AddLabel(function()
 	return "Values: " .. HttpService:JSONEncode({ on = Switch:Get(), amount = Amount:Get(), choice = Choice:Get(), picks = Picks:Get() })
 end)
 
+local Shortcut = Controls:AddKeybind({
+	Name = "Shortcut", Default = Enum.KeyCode.T, -- click it, then press a key; Backspace clears it
+	Flag = "shortcut", Pressed = function() print("[playground] shortcut pressed") end,
+})
+Controls:AddLabel(function() return "Press " .. Shortcut:Get().Name .. " and look in the console (F9)." end)
+
 local Text = Window:AddTab({ Name = "Text", Icon = "📝" })
 local Nickname = Text:AddTextbox({
 	Name = "Text box (40 characters at most)", Placeholder = "Type your name", MaxLength = 40, Default = "",
@@ -40,12 +46,18 @@ local Nickname = Text:AddTextbox({
 })
 Text:AddLabel(function() return "Hello " .. (if Nickname:Get() == "" then "stranger" else Nickname:Get()) .. "!" end)
 
+local Colors = Window:AddTab({ Name = "Colors", Icon = "🎨" })
+local One = Colors:AddColorPicker({ Name = "One color", Default = Color3.fromHex("#ff6b6b"), Flag = "color" })
+Colors:AddLabel(function() return "Click the swatch to pick, or type a hex code like #f80. Now: #" .. One:Get():ToHex() end)
+Colors:AddLabel("The panel's own accent color is in Settings 🛠️.")
+
 local Buttons = Window:AddTab({ Name = "Buttons", Icon = "🔔" })
 local count = 0
 Buttons:AddButton({ Name = "Count up", Callback = function() count += 1 end })
 Buttons:AddLabel(function() return "Counted to " .. count end)
 Buttons:AddButton({ Name = "Slow action (2 s)", Callback = function() task.wait(2) end })
 Buttons:AddButton({ Name = "Failing action", Callback = function() task.wait(0.8) error("This action failed on purpose") end })
+Buttons:AddButton({ Name = "Action that asks first", Confirm = "Press again to do it", Callback = function() print("[playground] did the thing") end })
 Buttons:AddButton({ Name = "Greyed out by the switch in Controls", Callback = function() end, Disabled = switchedOff })
 Buttons:AddButton({ Name = "Set every control from code", Callback = function()
 	Switch:Set(true)
@@ -55,3 +67,6 @@ Buttons:AddButton({ Name = "Set every control from code", Callback = function()
 	Nickname:Set("Set from code")
 end })
 Buttons:AddButton({ Name = "Remove the playground", Callback = function() Window:Destroy() end })
+
+Window:AddLayoutTab() -- drawer or floating window, edge, tab bar, size
+Window:AddSettingsTab() -- theme, accent, size, key, copy / import / reset

@@ -1,0 +1,167 @@
+-- Stand-in Roblox services for the tests.
+-- Property names and types are checked by Lune's copy of the Roblox API. Layout and looks still need a real client.
+local fs = require("@lune/fs")
+local luau = require("@lune/luau")
+local serde = require("@lune/serde")
+local process = require("@lune/process")
+local roblox = require("@lune/roblox")
+local task = require("@lune/task")
+
+local function signal()
+	local handlers = {}
+	return {
+		Connect = function(_, fn)
+			handlers[fn] = true
+			return { Disconnect = function() handlers[fn] = nil end }
+		end,
+		Fire = function(_, ...)
+			for fn in table.clone(handlers) do task.spawn(fn, ...) end
+		end,
+		Count = function()
+			local n = 0
+			for _ in handlers do n += 1 end
+			return n
+		end,
+	}
+end
+
+local EVENTS = { "Activated", "MouseEnter", "MouseLeave", "SelectionGained", "SelectionLost", "InputBegan", "FocusLost", "Destroying" }
+local methods = {}
+function methods.IsA(self, class) return self.real:IsA(class) end
+function methods.GetPropertyChangedSignal(self, name)
+	self.changed[name] = self.changed[name] or signal()
+	return self.changed[name]
+end
+function methods.FindFirstChildOfClass(self, class)
+	for _, child in self.children do if child.real.ClassName == class then return child end end
+	return nil
+end
+function methods.SetAttribute(self, name, value) self.attributes[name] = value end
+function methods.GetAttributes(self) return self.attributes end
+function methods.GetDescendants(self)
+	local all = {}
+	for _, child in self.children do
+		table.insert(all, child)
+		table.move(child:GetDescendants(), 1, 1e4, #all + 1, all)
+	end
+	return all
+end
+function methods.Destroy(self)
+	if self.dead then return end
+	self.dead = true
+	self.events.Destroying:Fire()
+	self.proxy.Parent = nil
+	for _, child in table.clone(self.children) do child:Destroy() end
+end
+function methods.find(self, name) -- test helper: first descendant with that name
+	for _, child in self.children do
+		if child.Name == name then return child end
+		local deeper = child:find(name)
+		if deeper then return deeper end
+	end
+	return nil
+end
+
+local states = setmetatable({}, { __mode = "k" })
+local function newInstance(class)
+	local state = { real = roblox.Instance.new(class), children = {}, changed = {}, events = {}, attributes = {}, fake = {} }
+	for _, name in EVENTS do state.events[name] = signal() end
+	state.proxy = setmetatable({}, {
+		__index = function(_, key)
+			if methods[key] then return function(_, ...) return methods[key](state, ...) end end
+			if key == "Parent" then return state.parent end
+			if key == "real" or key == "children" or key == "fake" then return state[key] end
+			if state.fake[key] then return state.fake[key] end -- set by a test
+			if key == "AbsolutePosition" then return roblox.Vector2.new(if class == "ScreenGui" then 0 else 100, 0) end
+			if key == "AbsoluteSize" then return if class == "ScreenGui" then roblox.Vector2.new(1000, 700) else roblox.Vector2.new(200, 20) end
+			return state.events[key] or state.real[key]
+		end,
+		__newindex = function(_, key, value)
+			if key == "Parent" then
+				if state.parent then
+					local siblings = states[state.parent].children
+					table.remove(siblings, table.find(siblings, state.proxy))
+				end
+				state.parent = value
+				if value then table.insert(states[value].children, state.proxy) end
+				return
+			end
+			state.real[key] = value
+			if state.changed[key] then task.defer(function() state.changed[key]:Fire() end) end
+		end,
+	})
+	states[state.proxy] = state
+	return state.proxy
+end
+
+local Enum = roblox.Enum
+local bound = {}
+local root = newInstance("Folder")
+local input = { InputBegan = signal(), InputChanged = signal(), InputEnded = signal(), KeyboardEnabled = true, GetFocusedTextBox = function() return nil end }
+local gui = { MenuOpened = signal(), ReducedMotionEnabled = false }
+local services = {
+	CoreGui = root,
+	GuiService = gui,
+	UserInputService = input,
+	Lighting = {},
+	Players = { GetPlayers = function() return { 1, 2 } end },
+	HttpService = {
+		JSONEncode = function(_, value) return serde.encode("json", value) end,
+		JSONDecode = function(_, text) return serde.decode("json", text) end,
+	},
+	ContextActionService = {
+		BindActionAtPriority = function(_, name, fn, _, _, ...) bound[name] = { fn = fn, keys = { ... } } end,
+		UnbindAction = function(_, name) bound[name] = nil end,
+	},
+	TweenService = {
+		Create = function(_, target, _, goal)
+			local completed = signal()
+			return { Completed = completed, Cancel = function() end, Play = function()
+				for key, value in goal do target[key] = value end
+				task.defer(function() completed:Fire(Enum.PlaybackState.Completed) end)
+			end }
+		end,
+	},
+}
+local files, printed, genv = {}, {}, {}
+local library = fs.readFile("dist/DrawerUI.lua")
+local env
+env = {
+	game = {
+		GetService = function(_, name) return assert(services[name], name) end,
+		HttpGet = function() return library end,
+	},
+	workspace = { CurrentCamera = { FieldOfView = 70 } },
+	loadstring = function(source) return luau.load(source, { environment = env }) end,
+	Instance = { new = newInstance },
+	Enum = Enum, UDim = roblox.UDim, UDim2 = roblox.UDim2, Vector2 = roblox.Vector2, Color3 = roblox.Color3,
+	typeof = roblox.typeof or typeof,
+	-- Lune has no TweenInfo
+	TweenInfo = { new = function(...) return { ... } end },
+	task = task,
+	getgenv = function() return genv end,
+	gethui = function() return root end,
+	isfile = function(path) return files[path] ~= nil end,
+	isfolder = function() return true end,
+	makefolder = function() end,
+	readfile = function(path) return files[path] end,
+	writefile = function(path, text) files[path] = text end,
+	setclipboard = function(text) env.clipboard = text end,
+	print = function(...) table.insert(printed, table.concat({ ... }, " ")) end,
+	warn = function(message) error("unexpected warning: " .. message) end,
+}
+local function run(file) luau.load(fs.readFile(file), { environment = env })() task.wait(0.05) end
+local function key(action, code) bound[action].fn(action, Enum.UserInputState.Begin, { KeyCode = code }) task.wait(0.05) end
+local function click(object) object.Activated:Fire() task.wait(0.05) end
+local function is(actual, expected, what)
+	if actual ~= expected then
+		print(`FAIL {what}: expected {expected}, got {actual}`)
+		process.exit(1)
+	end
+end
+local function done() print("ok") process.exit(0) end -- Lune 0.11 otherwise stays running here, with nothing left to do
+
+return {
+	env = env, services = services, root = root, bound = bound, input = input, gui = gui, files = files, printed = printed,
+	genv = genv, run = run, key = key, click = click, is = is, done = done,
+}

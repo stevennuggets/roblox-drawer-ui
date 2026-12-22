@@ -3,15 +3,20 @@
 local Config = require("./Config")
 
 local Theme = Config.Theme
-local Color, Size, Space, Radius = Theme.Color, Theme.Size, Theme.Space, Theme.Radius
+local Size, Space = Theme.Size, Theme.Space
 
 local Builder = {}
 
--- Sets props, then parents the children in the order given
+-- Sets props, then parents the children in the order given.
+-- Colors are given by name and kept as attributes: the controller fills them in from the current theme.
 local function build<T>(instance: T, props: { [string]: any }, children: { Instance }?): T
 	local target = instance :: any
 	for name, value in props do
-		target[name] = value
+		if type(value) == "string" and string.find(name, "Color") then
+			target:SetAttribute(name, value)
+		else
+			target[name] = value
+		end
 	end
 	for order, child in children or {} do
 		if child:IsA("GuiObject") then
@@ -22,12 +27,15 @@ local function build<T>(instance: T, props: { [string]: any }, children: { Insta
 	return instance
 end
 
-local function corner(radius: number): UICorner
-	return build(Instance.new("UICorner"), { CornerRadius = UDim.new(0, radius) })
+-- rounding: times the theme's radius
+local function corner(rounding: number?): UICorner
+	local instance = Instance.new("UICorner")
+	instance:SetAttribute("Rounding", rounding or 1)
+	return instance
 end
 
 local function border(): UIStroke
-	return build(Instance.new("UIStroke"), { Color = Color.Border, ApplyStrokeMode = Enum.ApplyStrokeMode.Border })
+	return build(Instance.new("UIStroke"), { Color = "Border", ApplyStrokeMode = Enum.ApplyStrokeMode.Border })
 end
 
 local function padding(vertical: number, horizontal: number): UIPadding
@@ -57,7 +65,7 @@ local function textProps(): { [string]: any }
 		BorderSizePixel = 0,
 		Font = Theme.Font,
 		TextSize = Theme.TextSize.Body,
-		TextColor3 = Color.Text,
+		TextColor3 = "Text",
 		TextXAlignment = Enum.TextXAlignment.Left,
 	}
 end
@@ -75,7 +83,7 @@ end
 local function boxed(props: { [string]: any }): { [string]: any }
 	local merged: { [string]: any } = {
 		BackgroundTransparency = 0,
-		BackgroundColor3 = Color.Input,
+		BackgroundColor3 = "Input",
 		Size = UDim2.new(1, 0, 0, Size.Control),
 	}
 	for name, value in props do
@@ -87,7 +95,7 @@ end
 local function line(size: UDim2, position: UDim2?): Frame
 	return frame({
 		BackgroundTransparency = 0,
-		BackgroundColor3 = Color.Border,
+		BackgroundColor3 = "Border",
 		Size = size,
 		Position = position or UDim2.new(),
 	})
@@ -98,21 +106,27 @@ export type Shell = {
 	Dim: TextButton,
 	Handle: TextButton,
 	Drawer: Frame,
+	Scale: UIScale,
+	Header: Frame,
 	Close: TextButton,
+	Hints: TextLabel,
 	Tabs: ScrollingFrame,
+	TabList: UIListLayout,
+	Divider: Frame,
 	Pages: Frame,
+	Scroll: ScrollingFrame,
 	Cover: Frame,
 }
 
-function Builder.Shell(title: string, hints: string?): Shell
+-- Sizes and positions that depend on the layout (which edge, where the tabs go) are the controller's: see applyLayout
+function Builder.Shell(title: string, showHints: boolean): Shell
 	local dim = button({
 		Name = "Dim",
 		-- Oversized: the ScreenGui stops below the Roblox top bar, the dimming shouldn't
 		AnchorPoint = Vector2.new(0.5, 0.5),
 		Position = UDim2.fromScale(0.5, 0.5),
 		Size = UDim2.fromScale(3, 3),
-		BackgroundColor3 = Color.Dim,
-		Modal = true, -- frees the mouse in first person and shift lock while the drawer is open
+		BackgroundColor3 = "Dim",
 		Selectable = false,
 		Visible = false,
 		ZIndex = 1,
@@ -128,7 +142,7 @@ function Builder.Shell(title: string, hints: string?): Shell
 		TextSize = Theme.TextSize.Small,
 		Text = string.upper(title),
 		ZIndex = 2,
-	}), { corner(Radius.Control), border(), padding(0, Space.Row) })
+	}), { corner(), border(), padding(0, Space.Row) })
 
 	local close = button({
 		Name = "Close",
@@ -136,17 +150,18 @@ function Builder.Shell(title: string, hints: string?): Shell
 		Position = UDim2.new(1, -Space.Page, 0.5, 0),
 		Size = UDim2.fromOffset(Size.CloseButton, Size.CloseButton),
 		BackgroundTransparency = 0,
-		BackgroundColor3 = Color.Card,
-		TextColor3 = Color.Muted,
+		BackgroundColor3 = "Card",
+		TextColor3 = "Muted",
 		TextXAlignment = Enum.TextXAlignment.Center,
 		Text = "✕",
-	}, { corner(Radius.Control) })
+		Modal = true, -- frees the mouse in first person and shift lock while the drawer is open
+	}, { corner() })
 
 	local header = frame({
 		Name = "Header",
 		Size = UDim2.new(1, 0, 0, Size.Header),
 		BackgroundTransparency = 0,
-		BackgroundColor3 = Color.Card,
+		BackgroundColor3 = "Card",
 	}, {
 		label({
 			Name = "Title",
@@ -161,70 +176,71 @@ function Builder.Shell(title: string, hints: string?): Shell
 		line(UDim2.new(1, 0, 0, 1), UDim2.new(0, 0, 1, -1)),
 	})
 
-	local tabs = build(Instance.new("ScrollingFrame"), {
-		Name = "Tabs",
-		Size = UDim2.new(0, Size.TabBar, 1, 0),
-		BackgroundTransparency = 1,
-		BorderSizePixel = 0,
-		ScrollBarThickness = 0,
-		CanvasSize = UDim2.new(),
-		AutomaticCanvasSize = Enum.AutomaticSize.Y,
-		ScrollingDirection = Enum.ScrollingDirection.Y,
-		Selectable = false,
-	}, {
-		list(Space.Tiny, { HorizontalAlignment = Enum.HorizontalAlignment.Center }),
-		padding(Space.Small, 0),
-	})
+	local function scroller(name: string, children: { Instance }): ScrollingFrame
+		return build(Instance.new("ScrollingFrame"), {
+			Name = name,
+			Size = UDim2.fromScale(1, 1),
+			BackgroundTransparency = 1,
+			BorderSizePixel = 0,
+			CanvasSize = UDim2.new(),
+			AutomaticCanvasSize = Enum.AutomaticSize.Y,
+			ScrollingDirection = Enum.ScrollingDirection.Y,
+			ScrollBarThickness = 0,
+			Selectable = false,
+		}, children)
+	end
+
+	local tabList = list(Space.Tiny)
+	local barPadding = (Size.TabBar - Size.Tab.X) / 2
+	local tabs = scroller("Tabs", { tabList, padding(barPadding, barPadding) })
+	local scroll = scroller("Scroll", { padding(Space.Page, Space.Page), list(Space.Small) })
+	scroll.ScrollBarThickness = Size.Scrollbar
+	scroll:SetAttribute("ScrollBarImageColor3", "Track")
 
 	-- Fading this out over the page is the page's fade-in. A CanvasGroup would do it too, but it blurs text on low graphics settings.
 	local cover = frame({
 		Name = "Cover",
 		Size = UDim2.fromScale(1, 1),
-		BackgroundColor3 = Color.Background,
+		BackgroundColor3 = "Background",
 		ZIndex = 2,
 	})
-	local pages = frame({
-		Name = "Pages",
-		Position = UDim2.fromOffset(Size.TabBar, 0),
-		Size = UDim2.new(1, -Size.TabBar, 1, 0),
-	}, { cover })
+	local pages = frame({ Name = "Pages" }, { scroll, cover })
+	local divider = line(UDim2.new())
 
-	local hintHeight = if hints then Size.Hints else 0
+	local hintHeight = if showHints then Size.Hints else 0
+	local hints = label({
+		Name = "Hints",
+		AnchorPoint = Vector2.new(0, 1),
+		Position = UDim2.fromScale(0, 1),
+		Size = UDim2.new(1, 0, 0, hintHeight),
+		BackgroundTransparency = 0,
+		BackgroundColor3 = "Card",
+		TextColor3 = "Muted",
+		TextSize = Theme.TextSize.Small,
+		TextXAlignment = Enum.TextXAlignment.Right,
+		TextTruncate = Enum.TextTruncate.AtEnd,
+		Visible = showHints,
+	}, { padding(0, Space.Row) })
+
+	local scale = Instance.new("UIScale")
 	local drawer = frame({
 		Name = "Drawer",
-		-- AnchorPoint.X slides it: 0 is just off the right edge, 1 is fully in, at any width
-		AnchorPoint = Vector2.new(0, 0),
-		Position = UDim2.fromScale(1, 0),
-		Size = UDim2.fromScale(1, 1),
 		BackgroundTransparency = 0,
-		BackgroundColor3 = Color.Background,
+		BackgroundColor3 = "Background",
 		Active = true, -- clicks on the drawer must not reach Dim
 		Visible = false,
 		ZIndex = 3,
 	}, {
-		build(Instance.new("UISizeConstraint"), { MaxSize = Vector2.new(Size.DrawerWidth, math.huge) }),
+		scale,
 		border(),
 		header,
 		frame({
 			Name = "Main",
 			Position = UDim2.fromOffset(0, Size.Header),
 			Size = UDim2.new(1, 0, 1, -(Size.Header + hintHeight)),
-		}, { tabs, line(UDim2.new(0, 1, 1, 0), UDim2.fromOffset(Size.TabBar - 1, 0)), pages }),
+		}, { tabs, divider, pages }),
+		hints,
 	})
-	if hints then
-		label({
-			Name = "Hints",
-			AnchorPoint = Vector2.new(0, 1),
-			Position = UDim2.fromScale(0, 1),
-			Size = UDim2.new(1, 0, 0, hintHeight),
-			BackgroundTransparency = 0,
-			BackgroundColor3 = Color.Card,
-			TextColor3 = Color.Muted,
-			TextSize = Theme.TextSize.Small,
-			TextXAlignment = Enum.TextXAlignment.Right,
-			Text = hints,
-		}, { padding(0, Space.Row) }).Parent = drawer
-	end
 
 	local gui = build(Instance.new("ScreenGui"), {
 		Name = `DrawerUI_{title}`,
@@ -239,40 +255,40 @@ function Builder.Shell(title: string, hints: string?): Shell
 		Dim = dim,
 		Handle = handle,
 		Drawer = drawer,
+		Scale = scale,
+		Header = header,
 		Close = close,
+		Hints = hints,
 		Tabs = tabs,
+		TabList = tabList,
+		Divider = divider,
 		Pages = pages,
+		Scroll = scroll,
 		Cover = cover,
 	}
 end
 
-export type Tab = { Button: TextButton, Mark: Frame, Page: ScrollingFrame, Card: Frame }
+export type Tab = { Button: TextButton, Mark: Frame, Card: Frame }
 
 function Builder.Tab(name: string, icon: string?): Tab
-	local mark = frame({
-		Name = "Mark",
-		Size = UDim2.new(0, Size.TabMark, 1, 0),
-		BackgroundColor3 = Color.Accent,
-	})
+	local mark = frame({ Name = "Mark", BackgroundColor3 = "Accent" })
 	local tabButton = button({
 		Name = name,
-		Size = UDim2.fromOffset(Size.Tab.X, Size.Tab.Y),
 		BackgroundTransparency = 0,
-		BackgroundColor3 = Color.Background,
-		TextColor3 = Color.Muted,
-		TextSize = Theme.TextSize.Icon,
+		BackgroundColor3 = "Background",
+		TextColor3 = "Muted",
 		TextXAlignment = Enum.TextXAlignment.Center,
-		Text = icon or string.sub(name, 1, utf8.offset(name, 2) :: number - 1),
-	}, { corner(Radius.Control), mark })
+		TextTruncate = Enum.TextTruncate.AtEnd,
+	}, { corner(), mark })
 
 	local card = frame({
-		Name = "Card",
+		Name = name,
 		Size = UDim2.fromScale(1, 0),
 		AutomaticSize = Enum.AutomaticSize.Y,
 		BackgroundTransparency = 0,
-		BackgroundColor3 = Color.Card,
+		BackgroundColor3 = "Card",
 	}, {
-		corner(Radius.Card),
+		corner(1.5),
 		border(),
 		list(0),
 		label({
@@ -280,26 +296,11 @@ function Builder.Tab(name: string, icon: string?): Tab
 			Size = UDim2.new(1, 0, 0, Size.Control),
 			Font = Theme.FontBold,
 			TextSize = Theme.TextSize.Small,
-			TextColor3 = Color.Muted,
+			TextColor3 = "Muted",
 			Text = if icon then `{icon}  {string.upper(name)}` else string.upper(name),
 		}, { padding(0, Space.Row) }),
 	})
-
-	local page = build(Instance.new("ScrollingFrame"), {
-		Name = name,
-		Size = UDim2.fromScale(1, 1),
-		BackgroundTransparency = 1,
-		BorderSizePixel = 0,
-		ScrollBarThickness = Size.Scrollbar,
-		ScrollBarImageColor3 = Color.Track,
-		CanvasSize = UDim2.new(),
-		AutomaticCanvasSize = Enum.AutomaticSize.Y,
-		ScrollingDirection = Enum.ScrollingDirection.Y,
-		Selectable = false,
-		Visible = false,
-	}, { padding(Space.Page, Space.Page), card })
-
-	return { Button = tabButton, Mark = mark, Page = page, Card = card }
+	return { Button = tabButton, Mark = mark, Card = card }
 end
 
 -- One control's slot in a card: a divider, the row itself, and a cover that greys it out while it's disabled
@@ -309,7 +310,7 @@ function Builder.Slot(row: GuiObject): Slot
 	local cover = button({ -- a button, so clicks stop here
 		Name = "Disabled",
 		Size = UDim2.fromScale(1, 1),
-		BackgroundColor3 = Color.Card,
+		BackgroundColor3 = "Card",
 		BackgroundTransparency = Theme.DisabledTransparency,
 		Selectable = false,
 		Visible = false,
@@ -329,7 +330,7 @@ local function rowProps(name: string): { [string]: any }
 		Size = UDim2.fromScale(1, 0),
 		AutomaticSize = Enum.AutomaticSize.Y,
 		BackgroundTransparency = 0,
-		BackgroundColor3 = Color.Card,
+		BackgroundColor3 = "Card",
 	}
 end
 
@@ -364,7 +365,7 @@ function Builder.Text(): TextLabel
 		Size = UDim2.fromScale(1, 0),
 		AutomaticSize = Enum.AutomaticSize.Y,
 		TextWrapped = true,
-		TextColor3 = Color.Muted,
+		TextColor3 = "Muted",
 		TextSize = Theme.TextSize.Small,
 	}, { padding(Space.Page, Space.Row) })
 end
@@ -377,12 +378,12 @@ function Builder.Toggle(name: string): Toggle
 		AnchorPoint = Vector2.new(0, 0.5),
 		Size = UDim2.fromOffset(Size.Knob, Size.Knob),
 		BackgroundTransparency = 0,
-	}, { corner(Radius.Control) })
+	}, { corner() })
 	local track = frame({
 		Name = "Track",
 		Size = UDim2.fromOffset(Size.Switch.X, Size.Switch.Y),
 		BackgroundTransparency = 0,
-	}, { corner(Radius.Control), border(), knob })
+	}, { corner(), border(), knob })
 	local row = button(rowProps(name), {
 		padding(Space.Page, Space.Row),
 		sideBySide(),
@@ -392,24 +393,27 @@ function Builder.Toggle(name: string): Toggle
 	return { Row = row, Track = track, Knob = knob }
 end
 
-export type Slider = { Row: Frame, Value: TextBox, Hit: TextButton, Fill: Frame, Thumb: Frame }
-
-function Builder.Slider(name: string): Slider
-	local value = build(build(Instance.new("TextBox"), textProps()), boxed({
+local function valueBox(): TextBox
+	return build(build(Instance.new("TextBox"), textProps()), boxed({
 		Name = "Value",
 		Size = UDim2.fromOffset(Size.ValueBox.X, Size.ValueBox.Y),
 		TextXAlignment = Enum.TextXAlignment.Center,
 		ClearTextOnFocus = false,
-	}), { corner(Radius.Control), border() })
-	local fill = frame({ Name = "Fill", BackgroundTransparency = 0, BackgroundColor3 = Color.Accent })
+	}), { corner(), border() })
+end
+
+export type Bar = { Hit: TextButton, Fill: Frame, Thumb: Frame }
+
+local function bar(): Bar
+	local fill = frame({ Name = "Fill", BackgroundTransparency = 0, BackgroundColor3 = "Accent" })
 	local thumb = frame({
 		Name = "Thumb",
 		AnchorPoint = Vector2.new(0.5, 0.5),
 		Size = UDim2.fromOffset(Size.SliderThumb.X, Size.SliderThumb.Y),
 		BackgroundTransparency = 0,
-		BackgroundColor3 = Color.Text,
+		BackgroundColor3 = "Text",
 		ZIndex = 2,
-	}, { corner(Radius.Control) })
+	}, { corner() })
 	local hit = button({
 		Name = "Hit",
 		Size = UDim2.new(1, 0, 0, Size.SliderHit),
@@ -421,22 +425,76 @@ function Builder.Slider(name: string): Slider
 			Position = UDim2.fromScale(0, 0.5),
 			Size = UDim2.new(1, 0, 0, Size.SliderTrack),
 			BackgroundTransparency = 0,
-			BackgroundColor3 = Color.Track,
+			BackgroundColor3 = "Track",
 		}, { fill }),
 		thumb,
 	})
-	local top = frame({
-		Name = "Top",
+	return { Hit = hit, Fill = fill, Thumb = thumb }
+end
+
+local function lineOf(children: { Instance }): Frame
+	table.insert(children, 1, sideBySide())
+	return frame({ Name = "Top", Size = UDim2.fromScale(1, 0), AutomaticSize = Enum.AutomaticSize.Y }, children)
+end
+
+export type Slider = { Row: Frame, Value: TextBox, Bar: Bar }
+
+function Builder.Slider(name: string): Slider
+	local value, slider = valueBox(), bar()
+	local top = lineOf({ caption(name, Size.ValueBox.X + Space.Small), value })
+	return { Row = column(name, { top, slider.Hit }), Value = value, Bar = slider }
+end
+
+export type Color = { Row: Frame, Value: TextBox, Swatch: TextButton, Picker: Frame, Bars: { Bar } }
+
+function Builder.Color(name: string): Color
+	local value = valueBox()
+	local swatch = button({
+		Name = "Swatch",
+		Size = UDim2.fromOffset(Size.CloseButton, Size.CloseButton),
+		BackgroundTransparency = 0,
+	}, { corner(), border() })
+	local bars: { Bar } = {}
+	local children: { Instance } = { list(Space.Tiny) }
+	for _, part in { "Hue", "Saturation", "Brightness" } do
+		local slider = bar()
+		slider.Hit.Name = part
+		table.insert(bars, slider)
+		table.insert(children, label({
+			Name = "Label",
+			Size = UDim2.new(1, 0, 0, Theme.TextSize.Small),
+			TextSize = Theme.TextSize.Small,
+			TextColor3 = "Muted",
+			Text = part,
+		}))
+		table.insert(children, slider.Hit)
+	end
+	local picker = frame({
+		Name = "Picker",
 		Size = UDim2.fromScale(1, 0),
 		AutomaticSize = Enum.AutomaticSize.Y,
-	}, { sideBySide(), caption(name, Size.ValueBox.X + Space.Small), value })
-	return { Row = column(name, { top, hit }), Value = value, Hit = hit, Fill = fill, Thumb = thumb }
+		Visible = false,
+	}, children)
+	local top = lineOf({ caption(name, Size.ValueBox.X + Size.CloseButton + Space.Small * 2), value, swatch })
+	return { Row = column(name, { top, picker }), Value = value, Swatch = swatch, Picker = picker, Bars = bars }
+end
+
+export type Keybind = { Row: Frame, Button: TextButton }
+
+function Builder.Keybind(name: string): Keybind
+	local key = button(boxed({
+		Name = "Key",
+		Size = UDim2.fromOffset(Size.NamedTab, Size.CloseButton),
+		TextXAlignment = Enum.TextXAlignment.Center,
+		TextTruncate = Enum.TextTruncate.AtEnd,
+	}), { corner(), border() })
+	return { Row = column(name, { lineOf({ caption(name, Size.NamedTab + Space.Small), key }) }), Button = key }
 end
 
 local function optionButton(option: string): TextButton
 	return button(
 		boxed({ Name = option, Text = option, TextTruncate = Enum.TextTruncate.AtEnd }),
-		{ corner(Radius.Control), border(), padding(0, Space.Page) }
+		{ corner(), border(), padding(0, Space.Page) }
 	)
 end
 
@@ -491,8 +549,8 @@ function Builder.Textbox(name: string, placeholder: string?): Textbox
 		ClearTextOnFocus = false,
 		ClipsDescendants = true,
 		PlaceholderText = placeholder or "",
-		PlaceholderColor3 = Color.Muted,
-	}), { corner(Radius.Control), border(), padding(0, Space.Page) })
+		PlaceholderColor3 = "Muted",
+	}), { corner(), border(), padding(0, Space.Page) })
 	return { Row = column(name, { caption(name), box }), Box = box }
 end
 
@@ -507,7 +565,7 @@ function Builder.Button(name: string): Button
 	})
 	local action = button(
 		boxed({ Name = "Action", Font = Theme.FontBold, Text = name }),
-		{ corner(Radius.Control), border(), padding(0, Space.Page), mark }
+		{ corner(), border(), padding(0, Space.Page), mark }
 	)
 	return { Row = column(name, { action }), Button = action, Mark = mark }
 end

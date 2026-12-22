@@ -2,22 +2,34 @@
 -- Theme tokens, saved-state types and value checks. Nothing in here touches the UI.
 local HttpService = game:GetService("HttpService")
 
-local Config = {}
+local Config = { Version = "1.1.0" }
+
+local function palette(hex: { [string]: string }): { [string]: Color3 }
+	local colors = {}
+	for name, value in hex do
+		colors[name] = Color3.fromHex(value)
+	end
+	return colors
+end
+
+-- The accent color is separate, see WindowOptions
+Config.Palettes = {
+	Midnight = palette({
+		Background = "#000000", Card = "#0b0e12", Input = "#0b0e12", Border = "#1e252e", Hover = "#161c24", Track = "#1e252e",
+		Text = "#dcdedf", Muted = "#8a93a3", OnAccent = "#ffffff", Dim = "#000000",
+	}),
+	Dark = palette({
+		Background = "#0e141b", Card = "#1a2029", Input = "#1a2029", Border = "#2a3441", Hover = "#232c38", Track = "#2a3441",
+		Text = "#dcdedf", Muted = "#8b929a", OnAccent = "#ffffff", Dim = "#000000",
+	}),
+	Light = palette({
+		Background = "#f3f5f7", Card = "#ffffff", Input = "#ffffff", Border = "#cfd5dc", Hover = "#e4e9ef", Track = "#c6ccd6",
+		Text = "#15181e", Muted = "#5d6675", OnAccent = "#ffffff", Dim = "#000000",
+	}),
+} :: { [string]: { [string]: Color3 } }
 
 Config.Theme = {
-	Color = {
-		Background = Color3.fromHex("#000000"),
-		Card = Color3.fromHex("#0b0e12"),
-		Input = Color3.fromHex("#0b0e12"),
-		Border = Color3.fromHex("#1e252e"),
-		Hover = Color3.fromHex("#161c24"),
-		Track = Color3.fromHex("#1e252e"),
-		Text = Color3.fromHex("#dcdedf"),
-		Muted = Color3.fromHex("#8a93a3"),
-		Accent = Color3.fromHex("#1a9fff"),
-		OnAccent = Color3.fromHex("#ffffff"),
-		Dim = Color3.fromHex("#000000"),
-	},
+	Accent = Color3.fromHex("#1a9fff"),
 	DimTransparency = 0.45,
 	DisabledTransparency = 0.4, -- of the card-colored cover over a disabled control
 
@@ -26,10 +38,12 @@ Config.Theme = {
 	TextSize = { Body = 16, Title = 18, Small = 13, Icon = 18 },
 
 	Size = {
-		DrawerWidth = 340,
+		Width = 340,
+		Height = 480, -- of a floating window or a top / bottom drawer
 		Header = 48,
 		Hints = 28,
 		TabBar = 52,
+		NamedTab = 116, -- a tab's width while names are shown
 		Tab = Vector2.new(40, 38),
 		TabMark = 2,
 		CloseButton = 28,
@@ -43,9 +57,11 @@ Config.Theme = {
 		Scrollbar = 4,
 		Handle = 32,
 		HandleMargin = 12,
+		FloatTop = 56, -- where a floating window first appears
+		DragStart = 5, -- a press that moves less than this is a click
 	},
 	Space = { Tiny = 4, Small = 8, Page = 10, Row = 14 },
-	Radius = { Control = 2, Card = 3 },
+	Radius = 2, -- controls; cards are 1.5 times as round
 
 	Tween = {
 		Slide = TweenInfo.new(0.22, Enum.EasingStyle.Quart, Enum.EasingDirection.Out),
@@ -54,9 +70,12 @@ Config.Theme = {
 	},
 	SaveDelay = 0.5, -- changes within this many seconds are saved together
 	ResultTime = 1.2, -- how long a button shows ✓ or ✕
+	ConfirmTime = 3, -- how long a button with Confirm waits for the second press
 }
 
-export type Saved = { values: { [string]: any }, page: string?, open: boolean? }
+export type Point = { x: number, y: number }
+-- window, handle: where the user dragged them
+export type Saved = { values: { [string]: any }, page: string?, open: boolean?, window: Point?, handle: Point? }
 
 -- Both may yield. If Load errors, the window runs on defaults and never calls Save, so it can't overwrite good data.
 export type Store = {
@@ -95,6 +114,13 @@ function Config.AttributeStore(instance: Instance, attribute: string): Store
 	}
 end
 
+local function cleanPoint(raw: any): Point?
+	if type(raw) == "table" and type(raw.x) == "number" and type(raw.y) == "number" then
+		return { x = raw.x, y = raw.y }
+	end
+	return nil
+end
+
 -- Whatever a store returned, in the right shape
 function Config.CleanSaved(raw: any): Saved
 	local saved: any = if type(raw) == "table" then raw else {}
@@ -102,6 +128,8 @@ function Config.CleanSaved(raw: any): Saved
 		values = if type(saved.values) == "table" then table.clone(saved.values) else {},
 		page = if type(saved.page) == "string" then saved.page else nil,
 		open = if type(saved.open) == "boolean" then saved.open else nil,
+		window = cleanPoint(saved.window),
+		handle = cleanPoint(saved.handle),
 	}
 end
 
@@ -144,6 +172,38 @@ function Config.CleanText(value: any, maxLength: number?): string?
 	end
 	local cut = if maxLength then utf8.offset(value, maxLength + 1) else nil
 	return if cut then string.sub(value, 1, cut - 1) else value
+end
+
+-- A Color3, or the hex text it is saved as
+function Config.CleanColor(value: any): Color3?
+	if typeof(value) == "Color3" then
+		return value
+	end
+	local hex = if type(value) == "string" then string.match(value, "^%s*#?(%x+)%s*$") else nil
+	return if hex and (#hex == 3 or #hex == 6) then Color3.fromHex(hex) else nil
+end
+
+-- A KeyCode, or the name it is saved as. None means no key.
+function Config.CleanKey(value: any): Enum.KeyCode?
+	if typeof(value) == "EnumItem" and value.EnumType == Enum.KeyCode then
+		return value :: any
+	end
+	if type(value) == "string" then
+		for _, key in Enum.KeyCode:GetEnumItems() do
+			if key.Name == value then
+				return key
+			end
+		end
+	end
+	return nil
+end
+
+-- A value in the form it is saved in
+function Config.Encode(value: any): any
+	if typeof(value) == "Color3" then
+		return `#{(value :: Color3):ToHex()}`
+	end
+	return if typeof(value) == "EnumItem" then value.Name else value
 end
 
 return Config
