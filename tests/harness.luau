@@ -117,7 +117,7 @@ end
 local Enum = roblox.Enum
 local bound = {}
 local root = newInstance("Folder")
-local input = { InputBegan = signal(), InputChanged = signal(), InputEnded = signal(), TextBoxFocusReleased = signal(), KeyboardEnabled = true, GetFocusedTextBox = function() return nil end,
+local input = { InputBegan = signal(), InputChanged = signal(), InputEnded = signal(), TextBoxFocusReleased = signal(), WindowFocusReleased = signal(), KeyboardEnabled = true, GetFocusedTextBox = function() return nil end,
 	held = {}, IsKeyDown = function(self, code) return self.held[code] == true end,
 	IsGamepadButtonDown = function(self, _, code) return self.held[code] == true end }
 do -- properties that tell when they change

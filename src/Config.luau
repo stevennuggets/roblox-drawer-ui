@@ -2,7 +2,7 @@
 -- Theme tokens, saved-state types and value checks. Nothing in here touches the UI.
 local HttpService = game:GetService("HttpService")
 
-local Config = { Version = "1.9.0" }
+local Config = { Version = "1.10.0" }
 
 local function palette(hex: { [string]: string }): { [string]: Color3 }
 	local colors = {}
@@ -442,6 +442,20 @@ function Config.CleanKey(value: any): string?
 		end
 	end
 	return if next(held) then nil else combo .. key.Name
+end
+
+-- A key combination, or a mouse button such as "MouseButton2" or "Ctrl+MouseButton3"
+function Config.CleanShortcut(value: any): string?
+	local text = if typeof(value) == "EnumItem" then value.Name else value
+	if type(text) ~= "string" then
+		return nil
+	end
+	local before, button = string.match(text, "^(.-)(MouseButton[123])$")
+	if not before or not button then
+		return Config.CleanKey(value)
+	end
+	local keys = Config.CleanKey(before .. "None") -- checks and orders the modifiers
+	return if keys then string.gsub(keys, "None$", "") .. button else nil
 end
 
 -- The buttons that can open the panel. Not View (ButtonSelect), which starts Roblox's own navigation, nor Menu.

@@ -122,6 +122,49 @@ h.test(function()
 	is(K:Get(), "T", "typing afterwards isn't recorded")
 	W:Destroy()
 
+	-- mouse buttons, and holding
+	genv.ran, genv.off = {}, false
+	W, K = run([[local W = DrawerUI:CreateWindow({ Title = "m" }) local T = W:AddTab({ Name = "t" }) W:AddSettingsTab()
+		return W, T:AddKeybind({ Name = "aim", Default = Enum.UserInputType.MouseButton2, Disabled = function() return G.off end,
+			Pressed = function() table.insert(G.ran, "down") end, Released = function() table.insert(G.ran, "up") end })]])
+	local right = { UserInputType = Enum.UserInputType.MouseButton2, KeyCode = Enum.KeyCode.None }
+	is(K:Get(), "MouseButton2", "an old script's enum works")
+	input.InputBegan:Fire(right, true)
+	is(K:IsHeld(), true, "held, also when the game uses the button too")
+	input.InputEnded:Fire(key(Enum.KeyCode.T))
+	is(K:IsHeld(), true, "another key let go")
+	genv.off = true
+	is(K:IsHeld(), false, "not while disabled")
+	genv.off = false
+	input.InputEnded:Fire(right)
+	is(K:IsHeld(), false, "let go")
+	input.InputBegan:Fire(right, false)
+	input.WindowFocusReleased:Fire()
+	is(K:IsHeld(), false, "switched to another program")
+	W:Open()
+	input.InputBegan:Fire(right, true)
+	is(K:IsHeld(), false, "a click on the open panel doesn't count")
+	is(table.concat(genv.ran, " "), "down up down up", "Pressed and Released")
+	screen = root:find("DrawerUI_m")
+	local middle = { UserInputType = Enum.UserInputType.MouseButton3, KeyCode = Enum.KeyCode.None }
+	input.held = { [Enum.KeyCode.LeftControl] = true }
+	click(screen:find("aim"):find("Key"))
+	input.InputBegan:Fire(middle, true)
+	input.InputEnded:Fire(middle)
+	input.held = {}
+	is(K:Get(), "Ctrl+MouseButton3", "recorded")
+	local open = screen:find("Open / close"):find("Key")
+	click(open)
+	input.InputBegan:Fire(middle, true)
+	input.InputEnded:Fire(middle)
+	is(open.Text, "RightControl", "the panel's own key stays a key")
+	K:Set("LeftAlt")
+	input.InputBegan:Fire(key(Enum.KeyCode.LeftAlt), false)
+	is(K:IsHeld(), true, "keys can be held too")
+	W:Destroy()
+	is(K:IsHeld(), false, "let go when destroyed")
+	is(genv.ran[#genv.ran], "up", "with Released")
+
 	-- callbacks see all of a profile, and only for what changed
 	genv.seen, genv.lists = {}, 0
 	W = run([[local W = DrawerUI:CreateWindow({ Title = "d" }) local T = W:AddTab({ Name = "t" }) local a, b

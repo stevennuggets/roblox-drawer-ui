@@ -3,7 +3,7 @@ local Config = (function()
 -- Theme tokens, saved-state types and value checks. Nothing in here touches the UI.
 local HttpService = game:GetService("HttpService")
 
-local Config = { Version = "1.9.0" }
+local Config = { Version = "1.10.0" }
 
 local function palette(hex: { [string]: string }): { [string]: Color3 }
 	local colors = {}
@@ -443,6 +443,20 @@ function Config.CleanKey(value: any): string?
 		end
 	end
 	return if next(held) then nil else combo .. key.Name
+end
+
+-- A key combination, or a mouse button such as "MouseButton2" or "Ctrl+MouseButton3"
+function Config.CleanShortcut(value: any): string?
+	local text = if typeof(value) == "EnumItem" then value.Name else value
+	if type(text) ~= "string" then
+		return nil
+	end
+	local before, button = string.match(text, "^(.-)(MouseButton[123])$")
+	if not before or not button then
+		return Config.CleanKey(value)
+	end
+	local keys = Config.CleanKey(before .. "None") -- checks and orders the modifiers
+	return if keys then string.gsub(keys, "None$", "") .. button else nil
 end
 
 -- The buttons that can open the panel. Not View (ButtonSelect), which starts Roblox's own navigation, nor Menu.
@@ -2814,9 +2828,9 @@ function BuiltinTabs.Settings(tab: any, look: Look, defaults: Look, actions: Act
 	add("AddSlider", "Scale", { Name = "Size", Min = 50, Max = 200, Increment = 5, Suffix = "%", Live = false, Presets = { 100, 125, 150 }, Info = "Makes the whole panel bigger or smaller, like a display scaling setting" })
 	add("AddSlider", "Radius", { Name = "Corner radius", Min = 0, Max = 12, Suffix = "px", Presets = { 0, 2, 6 }, Info = "0 is square; the window, cards and controls round together" })
 	add("AddToggle", "ReduceMotion", { Name = "Reduce motion", Info = "Turns off every animation in the panel. Always so when your system asks for reduced motion." })
-	add("AddKeybind", "ToggleKey", { Name = "Open / close" })
+	add("AddKeybind", "ToggleKey", { Name = "Open / close", Takes = "Keys" })
 	if gamepad then
-		add("AddKeybind", "PadToggle", { Name = "Gamepad open / close", Pad = true, Info = "Click, then press the buttons together on the gamepad. One button is enough if the panel doesn't use it, such as R3. Backspace clears it." })
+		add("AddKeybind", "PadToggle", { Name = "Gamepad open / close", Takes = "Pad", Info = "Click, then press the buttons together on the gamepad. One button is enough if the panel doesn't use it, such as R3. Backspace clears it." })
 		add("AddDropdown", "PadFocus", { Name = "Gamepad highlight", Options = { { "Outline", "White outline" }, { "Fill", "Filled with the accent color" } } })
 		add("AddToggle", "PadTabs", { Name = "Gamepad can move onto the tabs", Info = "Off: the D-pad and stick skip the tab bar. LB / RB always switch tabs." })
 	end
@@ -2850,6 +2864,9 @@ type Dropdown = {
 	SetOptions: (self: any, options: { any }, value: any?) -> (),
 }
 type Element<T> = { Get: (self: any) -> T, Set: (self: any, value: T) -> () }
+
+-- IsHeld: whether its keys are down right now
+type Keybind = Element<string> & { IsHeld: (self: any) -> boolean }
 
 -- true, or a function that is asked again after every change
 type Gate = boolean | () -> boolean
@@ -2934,9 +2951,10 @@ type PaletteOptions = {
 -- Callback: the key was changed. Pressed: the key was pressed.
 type KeybindOptions = {
 	Name: string,
-	Default: (string | Enum.KeyCode)?,
+	Default: (string | Enum.KeyCode | Enum.UserInputType)?,
 	Pressed: (() -> ())?,
-	Pad: boolean?, -- for the Settings tab: takes gamepad buttons. Pressed only works with keys.
+	Released: (() -> ())?,
+	Takes: string?, -- for the Settings tab: "Keys" (no mouse buttons) or "Pad" (gamepad buttons). These only store the value.
 	Flag: string?,
 	Callback: ((value: string) -> ())?,
 	Disabled: Gate?,
@@ -2955,7 +2973,7 @@ type Controls = {
 	AddTextbox: (self: any, options: TextboxOptions) -> Element<string>,
 	AddColorPicker: (self: any, options: ColorOptions) -> Element<Color3>,
 	AddPalette: (self: any, options: PaletteOptions) -> Element<{ Color3 }>,
-	AddKeybind: (self: any, options: KeybindOptions) -> Element<string>,
+	AddKeybind: (self: any, options: KeybindOptions) -> Keybind,
 	AddButton: (self: any, options: ButtonOptions) -> (),
 	AddLabel: (self: any, text: string | () -> string, options: Common?) -> (),
 	AddBox: (self: any, options: BoxOptions) -> (), -- a dark box for longer text, that scrolls
@@ -3111,10 +3129,14 @@ local PAD_KEYS = {
 }
 
 -- The combination a key makes with the modifiers held right now. A modifier alone is just itself.
-local function comboOf(key: Enum.KeyCode): string
+type Key = Enum.KeyCode | Enum.UserInputType -- a key, or a mouse button
+local function keyOf(input: InputObject): Key
+	return if input.UserInputType == Enum.UserInputType.Keyboard then input.KeyCode else input.UserInputType
+end
+local function comboOf(key: Key): string
 	local combo = ""
 	for _, modifier in Config.Modifiers do
-		if table.find(modifier.keys, key) then
+		if table.find(modifier.keys, key :: any) then
 			return key.Name
 		end
 		for _, held in modifier.keys do
@@ -3310,7 +3332,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 	local refreshers: { () -> () } = {} -- labels and Disabled functions, run after every change
 	local painters: { () -> () } = {} -- colors that depend on state, run when the theme changes
 	local drag: Drag? = nil
-	local recording: { pad: boolean, key: Enum.KeyCode?, combo: string?, finish: (combo: string?) -> () }? = nil
+	local recording: { takes: string?, key: Key?, combo: string?, finish: (combo: string?) -> () }? = nil
 	local toggleAction, panelAction, padAction = `DrawerUI/{title}/Toggle`, `DrawerUI/{title}/Panel`, `DrawerUI/{title}/Pad`
 	local recordAction = `DrawerUI/{title}/Record`
 	local covered: { [Instance]: GuiObject } = {} -- a control's slot -> the cover that greys it out
@@ -3912,10 +3934,16 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 	end
 
 	local show: (open: boolean) -> ()
-	local pressed: { { get: () -> string, run: () -> () } } = {} -- keybinds
+	-- Keybinds. release: without a key, whatever is held
+	local pressed: { { get: () -> string, press: (key: Key) -> (), release: (key: Key?) -> () } } = {}
+	local function releaseAll()
+		for _, keybind in pressed do
+			keybind.release()
+		end
+	end
 	-- Whether a key press is this shortcut. A plain key also counts with Shift, Ctrl or Alt held, as games use those
 	-- to sprint or crouch, unless another shortcut is exactly that combination.
-	local function isPressed(shortcut: string, key: Enum.KeyCode): boolean
+	local function isPressed(shortcut: string, key: Key): boolean
 		local combo = comboOf(key)
 		if shortcut == combo then
 			return true
@@ -4225,22 +4253,26 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 			if not string.find(input.UserInputType.Name, "^Gamepad") then
 				pad.Stop() -- the mouse, a finger or the keyboard took over
 			end
-			if input.UserInputType ~= Enum.UserInputType.Keyboard then
-				if isPress(input) or string.find(input.UserInputType.Name, "^MouseButton") then
-					stopRecording(nil) -- clicked elsewhere: what is typed next is not the new shortcut
+			local mouse = string.find(input.UserInputType.Name, "^MouseButton") ~= nil
+			if input.UserInputType ~= Enum.UserInputType.Keyboard and not mouse then
+				if isPress(input) then
+					stopRecording(nil)
 				end
 				return
 			end
-			if recording and recording.pad then
+			local key = keyOf(input)
+			if recording and mouse and (isPress(input) or recording.takes) then
+				stopRecording(nil) -- clicked elsewhere: what is typed next is not the new shortcut
+			elseif recording and recording.takes == "Pad" then
 				if input.KeyCode == Enum.KeyCode.Backspace or input.KeyCode == Enum.KeyCode.Delete then
 					stopRecording("None")
 				end
 			elseif recording then
-				recording.key, recording.combo = input.KeyCode, comboOf(input.KeyCode)
-			elseif not processed then
+				recording.key, recording.combo = key, comboOf(key)
+			elseif not processed or (mouse and not isOpen) then -- a game that uses the button itself marks it as processed
 				for _, keybind in pressed do
-					if isPressed(keybind.get(), input.KeyCode) then
-						keybind.run()
+					if isPressed(keybind.get(), key) then
+						keybind.press(key)
 					end
 				end
 			end
@@ -4265,12 +4297,17 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 				setScrolling(true)
 			end
 			-- Recorded on release: on the press, the new key would already open or close the drawer
-			if recording and recording.key and recording.key == input.KeyCode then
+			local key = keyOf(input)
+			for _, keybind in pressed do
+				keybind.release(key)
+			end
+			if recording and recording.key and recording.key == key then
 				local clear = input.KeyCode == Enum.KeyCode.Backspace or input.KeyCode == Enum.KeyCode.Delete
 				stopRecording(if clear then "None" else recording.combo)
 			end
 		end),
 		UserInputService.TextBoxFocusReleased:Connect(paintFade),
+		UserInputService.WindowFocusReleased:Connect(releaseAll), -- let go in another program, a key sends nothing here
 		-- Roblox keeps Escape for its own menu and scripts can't take it over, so close when that menu opens
 		GuiService.MenuOpened:Connect(function()
 			if messages.Cancel() then
@@ -4291,6 +4328,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		end
 		destroyed = true
 		messages.Cancel()
+		releaseAll()
 		if options.OnDestroy then
 			task.spawn(options.OnDestroy)
 		end
@@ -4793,42 +4831,59 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 				local ui = Builder.Keybind(o.Name)
 				mount(ui.Row, o)
 				local lightKey = hoverBox(ui.Button)
-				local element = bind(o.Name, (o.Default or "None") :: string, o.Flag, o.Callback, if o.Pad then Config.CleanPadKey else Config.CleanKey, function(combo: string)
-					ui.Button.Text = if o.Pad then Config.PadName(combo) else combo
+				local element = bind(o.Name, (o.Default or "None") :: string, o.Flag, o.Callback, if o.Takes == "Pad" then Config.CleanPadKey elseif o.Takes then Config.CleanKey else Config.CleanShortcut, function(combo: string)
+					ui.Button.Text = if o.Takes == "Pad" then Config.PadName(combo) else combo
 				end)
 				onPress(ui.Button, function()
 					stopRecording(nil)
-					ui.Button.Text = if o.Pad then "Press buttons…" else "Press a key…" -- Backspace clears it
+					ui.Button.Text = if o.Takes == "Pad" then "Press buttons…" else "Press a key…" -- Backspace clears it
 					lightKey(true)
 					recording = {
-						pad = o.Pad == true,
+						takes = o.Takes,
 						finish = function(combo: string?)
 							lightKey(false)
 							element:Set(combo or element:Get())
 						end,
 					}
-					if o.Pad then
+					if o.Takes == "Pad" then
 						recordPad()
 					end
 				end)
-				local onPressed = o.Pressed
-				if onPressed then
+				local held: Key? = nil
+				if not o.Takes then
 					table.insert(pressed, {
 						get = function()
 							return element:Get()
 						end,
-						run = function()
+						press = function(key: Key)
 							if not isOff(o.Disabled) then
-								task.spawn(onPressed)
+								held = key
+								if o.Pressed then
+									task.spawn(o.Pressed)
+								end
+							end
+						end,
+						release = function(key: Key?)
+							if held and (key == nil or key == held) then
+								held = nil
+								if o.Released then
+									task.spawn(o.Released)
+								end
 							end
 						end,
 					})
 				end
 				if not o.Info then
-					tip(ui.Row, "Click, then press a key combination. Backspace clears it.")
+					tip(ui.Row, if o.Takes then "Click, then press a key combination. Backspace clears it." else "Click, then press a key combination, or the right or middle mouse button. Backspace clears it.")
 				end
 				hoverRow(ui.Row)
-				return element
+				return {
+					Get = element.Get,
+					Set = element.Set,
+					IsHeld = function(_: any): boolean
+						return held ~= nil and not isOff(o.Disabled)
+					end,
+				}
 			end,
 
 			AddDropdown = function(_: any, o: DropdownOptions)

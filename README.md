@@ -3,7 +3,7 @@
 A slide-in settings drawer for Roblox scripts, ported from [userscript-drawer-ui](https://github.com/stevennuggets/userscript-drawer-ui). One file, loaded with `loadstring`.
 
 ```lua
-local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.9.0/dist/DrawerUI.lua"))()
+local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.10.0/dist/DrawerUI.lua"))()
 
 local Window = DrawerUI:CreateWindow({ Title = "My menu", Store = DrawerUI.FileStore("my-menu") })
 local Main = Window:AddTab({ Name = "Main", Icon = "🏠" })
@@ -131,7 +131,7 @@ An overlay is a small window over the game. Its text function runs once a second
 | `AddTextbox` | `Default`, `Placeholder`, `MaxLength`, `Rows` (several lines), `Live` (`false`: applies on Enter or when left) |
 | `AddColorPicker` | `Default` (a `Color3`) |
 | `AddPalette` | `Default` (a list of `Color3`), `Max` (12) |
-| `AddKeybind` | `Default` (an `Enum.KeyCode`, or text like `"Alt+Shift+T"` or `"None"`), `Pressed` (runs when the keys are pressed). Its value is the text. A key without Shift, Ctrl or Alt also works while one of those is held. |
+| `AddKeybind` | `Default` (an `Enum.KeyCode`, `Enum.UserInputType.MouseButton2`, or text like `"Alt+Shift+T"`, `"MouseButton2"` or `"None"`), `Pressed` and `Released` (run when it goes down and up). Its value is the text. `:IsHeld()` tells whether it is down now. A key without Shift, Ctrl or Alt also works while one of those is held. |
 | `AddButton` | `Callback` (may yield: shows a spinner, then ✓ or ✕), `Confirm` (a question to answer first) |
 | `AddBox` | `Text`: a dark box for longer text, or a function returning it |
 | `AddLabel(text, options)` | text, or a function returning it |
@@ -219,6 +219,7 @@ Move my Roblox script below from its current UI to the roblox-drawer-ui library.
 First read https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/main/README.md, mainly the "For AI assistants" section and its "Moving from another library" table.
 - First list every control the old menu has (name, type, default, range or options, what it does). Then make sure each one is in the new menu.
 - Start from the README's starter template and keep its loadstring line exactly. Remove the old UI library, its loadstring line and any UI the script draws itself.
+- Keep every key the script uses for its features, also mouse buttons and keys you hold, as an AddKeybind with the old key as its Default. Only the key that opened the old menu goes.
 - Keep all the built-in tabs from the template (Layout, Overlays, Logs, Profiles, Settings). They replace the old menu's theme, menu key, config and profile pages, so don't port those.
 - Move on-screen counters, watermarks and status text into overlays, notifications into Window:Toast, and useful print() lines into Window:Log.
 - Keep the old names, defaults, ranges, increments and options. If the old library had flags, keep the same names.
@@ -236,7 +237,7 @@ My script:
 Every built-in tab, with one control as an example. Fill in the tabs in the middle.
 
 ```lua
-local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.9.0/dist/DrawerUI.lua"))()
+local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.10.0/dist/DrawerUI.lua"))()
 
 local Window = DrawerUI:CreateWindow({
 	Title = "My script", -- unique per script: running it again replaces the window with this title
@@ -288,6 +289,7 @@ Main:AddMultiDropdown({ Name = "Pick any", Options = { "x", "y", "z" }, Default 
 Main:AddColorPicker({ Name = "Highlight", Default = Color3.fromHex("#ff6b6b"), Flag = "highlight" })   -- a Color3
 Main:AddPalette({ Name = "Palette", Max = 8, Default = { Color3.new(1, 1, 1) }, Flag = "palette" })    -- a list of Color3
 Main:AddKeybind({ Name = "Run key", Default = "Alt+Shift+R", Flag = "runKey", Pressed = function() Window:Toast("Pressed") end }) -- text
+local Hold = Main:AddKeybind({ Name = "Hold to run", Default = "MouseButton2", Flag = "holdKey" })     -- Hold:IsHeld() in a loop is true while it is down
 Main:AddTextbox({ Name = "Name", Placeholder = "Anyone", MaxLength = 40, Flag = "name" })              -- text; Rows = 4 for several lines
 Main:AddButton({ Name = "Run now", Callback = function() task.wait(1) Window:Toast("Done", "Success") end }) -- a spinner while it runs
 Main:AddButton({ Name = "Clear", Confirm = "Really clear everything?", Callback = function() end })
@@ -328,7 +330,9 @@ Mode:SetOptions({ "c", "d" }) -- change a dropdown's options later
 | Dropdown; one with several choices | `AddDropdown`; `AddMultiDropdown` |
 | Refreshing a dropdown's options | `Dropdown:SetOptions(options)` |
 | Input | `AddTextbox` |
-| Keybind | `AddKeybind`: its value is text like `"Ctrl+T"`, and `Pressed` runs once per press. There is no hold mode. |
+| Keybind | `AddKeybind`: its value is text like `"Ctrl+T"`, `"MouseButton2"` or `"MouseButton3"`, and `Pressed` runs once per press. |
+| Keybind in hold mode | the same, with `:IsHeld()` in the loop, or `Pressed` and `Released` |
+| Keybind in toggle mode, or a key that switches a feature | `AddKeybind` with `Pressed = function() Switch:Set(not Switch:Get()) end`. Only the key that opened the old menu is replaced by `ToggleKey`; if both used the same key, give `ToggleKey` another one. |
 | Color picker | `AddColorPicker`. There is no transparency: add a slider for it. |
 | Button, paragraph | `AddButton`, `AddLabel` or `AddBox` |
 | Two columns | `AddRow` |
@@ -345,6 +349,7 @@ Settings saved by the other library aren't read. The user sets them once more, o
 
 A script keeps the version in its loadstring line until you change that line. From 1.6 or older, that line has `main` in it and always loads the newest version: replace it with the template's. When you update, check these:
 
+- **1.10:** none. New: keybinds take mouse buttons, `Released` and `:IsHeld()`.
 - **1.9:** none. The panel shows and frees the mouse cursor itself: remove code of your own that does so.
 - **1.8:** none. The gamepad opens the panel with D-pad down + R3 instead of View, which Roblox uses for its own navigation. New: `PadToggle`.
 - **1.7:** clean up in the `OnDestroy` option of `CreateWindow` instead of `Window.Gui.Destroying`. Switching profiles, importing and reset now change every control first and run the callbacks after, so a callback sees only new values.
