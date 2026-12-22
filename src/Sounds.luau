@@ -152,11 +152,19 @@ local function readOwn(text: string): ({ { string } }, string?)
 	return own, bad
 end
 
--- The options of an effect's dropdown, and the first line of the user's list that has no ID
-function Sounds.Choices(ownText: string): ({ any }, string?)
+-- What an effect can be: the pack's files, or else the sounds from Roblox, and the user's own.
+-- Also returns the first line of the user's list that has no ID.
+function Sounds.Choices(ownText: string, pack: string): ({ any }, string?)
 	local choices: { any } = { "None" }
-	for _, sound in BUILT_IN do
-		table.insert(choices, sound[1])
+	for _, name in if Sounds.Folder and pack ~= "" then namesIn(`{Sounds.Folder}/{pack}`) else {} do
+		if isFile(name) then
+			table.insert(choices, { `{pack}/{name}`, name })
+		end
+	end
+	if #choices == 1 then
+		for _, sound in BUILT_IN do
+			table.insert(choices, sound[1])
+		end
 	end
 	local own, bad = readOwn(ownText)
 	table.move(own, 1, #own, #choices + 1, choices)
@@ -166,6 +174,11 @@ function Sounds.Choices(ownText: string): ({ any }, string?)
 		end
 	end
 	return choices, bad
+end
+
+-- Whether a picked sound is one of Roblox's or from a pack, and still there: it stays when another pack is picked
+function Sounds.Stays(value: string): boolean
+	return IDS[value] ~= nil or (string.find(value, "/", 1, true) ~= nil and assetOf(value) ~= nil)
 end
 
 export type Sounds = {

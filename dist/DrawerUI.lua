@@ -3,7 +3,7 @@ local Config = (function()
 -- Theme tokens, saved-state types and value checks. Nothing in here touches the UI.
 local HttpService = game:GetService("HttpService")
 
-local Config = { Version = "1.22.0" }
+local Config = { Version = "1.23.0" }
 
 local function palette(hex: { [string]: string }): { [string]: Color3 }
 	local colors = {}
@@ -735,11 +735,19 @@ local function readOwn(text: string): ({ { string } }, string?)
 	return own, bad
 end
 
--- The options of an effect's dropdown, and the first line of the user's list that has no ID
-function Sounds.Choices(ownText: string): ({ any }, string?)
+-- What an effect can be: the pack's files, or else the sounds from Roblox, and the user's own.
+-- Also returns the first line of the user's list that has no ID.
+function Sounds.Choices(ownText: string, pack: string): ({ any }, string?)
 	local choices: { any } = { "None" }
-	for _, sound in BUILT_IN do
-		table.insert(choices, sound[1])
+	for _, name in if Sounds.Folder and pack ~= "" then namesIn(`{Sounds.Folder}/{pack}`) else {} do
+		if isFile(name) then
+			table.insert(choices, { `{pack}/{name}`, name })
+		end
+	end
+	if #choices == 1 then
+		for _, sound in BUILT_IN do
+			table.insert(choices, sound[1])
+		end
 	end
 	local own, bad = readOwn(ownText)
 	table.move(own, 1, #own, #choices + 1, choices)
@@ -749,6 +757,11 @@ function Sounds.Choices(ownText: string): ({ any }, string?)
 		end
 	end
 	return choices, bad
+end
+
+-- Whether a picked sound is one of Roblox's or from a pack, and still there: it stays when another pack is picked
+function Sounds.Stays(value: string): boolean
+	return IDS[value] ~= nil or (string.find(value, "/", 1, true) ~= nil and assetOf(value) ~= nil)
 end
 
 type Sounds = {
@@ -3878,16 +3891,23 @@ function BuiltinTabs.Sounds(tab: any, settings: Sounds.Settings, defaults: Sound
 	end
 	tab:AddLabel("Pick a sound for each thing the panel does. It plays when you pick it. The volume, and the switch for all of them, are in Settings.")
 	local pickers: { [string]: any } = {} -- by effect
-	local choices = Sounds.Choices(settings.OwnSounds)
+	local choices = Sounds.Choices(settings.OwnSounds, settings.SoundPack)
 	local function optionsFor(effect: string): { any }
 		local options = table.clone(choices)
 		table.insert(options, 1, { "", `Default - {sounds.DefaultName(effect)}` })
+		local picked = settings[`Sound{effect}`]
+		if Config.CleanChoice(picked, Config.Choices(options)) == nil and Sounds.Stays(picked) then
+			table.insert(options, picked)
+		end
 		return options
 	end
-	local function redraw()
+	local function redraw(): string?
+		local new, bad = Sounds.Choices(settings.OwnSounds, settings.SoundPack)
+		choices = new
 		for effect, picker in pickers do
 			picker:SetOptions(optionsFor(effect))
 		end
+		return bad
 	end
 	local function packOptions(): { any }
 		local options: { any } = Sounds.Packs()
@@ -3904,7 +3924,7 @@ function BuiltinTabs.Sounds(tab: any, settings: Sounds.Settings, defaults: Sound
 	if folder then
 		packs = tab:AddDropdown({
 			Name = "Sound pack",
-			Info = "Changes every sound below that is on Default. The ones you picked yourself stay.",
+			Info = "Changes every sound below that is on Default, and the lists show its files. The ones you picked yourself stay.",
 			Options = packOptions(),
 			Flag = "uiSoundPack",
 			Disabled = isOff,
@@ -3953,13 +3973,11 @@ function BuiltinTabs.Sounds(tab: any, settings: Sounds.Settings, defaults: Sound
 		end,
 	})
 	local function reload()
-		local new, bad = Sounds.Choices(settings.OwnSounds)
-		choices = new
 		if packs then
 			packs:SetOptions(packOptions())
 			loadPack() -- it may have changed
 		end
-		redraw()
+		local bad = redraw()
 		if bad then
 			toast(`There is no sound ID in "{bad}"`, "Warn")
 		end

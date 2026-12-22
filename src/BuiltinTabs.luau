@@ -220,16 +220,23 @@ function BuiltinTabs.Sounds(tab: any, settings: Sounds.Settings, defaults: Sound
 	end
 	tab:AddLabel("Pick a sound for each thing the panel does. It plays when you pick it. The volume, and the switch for all of them, are in Settings.")
 	local pickers: { [string]: any } = {} -- by effect
-	local choices = Sounds.Choices(settings.OwnSounds)
+	local choices = Sounds.Choices(settings.OwnSounds, settings.SoundPack)
 	local function optionsFor(effect: string): { any }
 		local options = table.clone(choices)
 		table.insert(options, 1, { "", `Default - {sounds.DefaultName(effect)}` })
+		local picked = settings[`Sound{effect}`]
+		if Config.CleanChoice(picked, Config.Choices(options)) == nil and Sounds.Stays(picked) then
+			table.insert(options, picked)
+		end
 		return options
 	end
-	local function redraw()
+	local function redraw(): string?
+		local new, bad = Sounds.Choices(settings.OwnSounds, settings.SoundPack)
+		choices = new
 		for effect, picker in pickers do
 			picker:SetOptions(optionsFor(effect))
 		end
+		return bad
 	end
 	local function packOptions(): { any }
 		local options: { any } = Sounds.Packs()
@@ -246,7 +253,7 @@ function BuiltinTabs.Sounds(tab: any, settings: Sounds.Settings, defaults: Sound
 	if folder then
 		packs = tab:AddDropdown({
 			Name = "Sound pack",
-			Info = "Changes every sound below that is on Default. The ones you picked yourself stay.",
+			Info = "Changes every sound below that is on Default, and the lists show its files. The ones you picked yourself stay.",
 			Options = packOptions(),
 			Flag = "uiSoundPack",
 			Disabled = isOff,
@@ -295,13 +302,11 @@ function BuiltinTabs.Sounds(tab: any, settings: Sounds.Settings, defaults: Sound
 		end,
 	})
 	local function reload()
-		local new, bad = Sounds.Choices(settings.OwnSounds)
-		choices = new
 		if packs then
 			packs:SetOptions(packOptions())
 			loadPack() -- it may have changed
 		end
-		redraw()
+		local bad = redraw()
 		if bad then
 			toast(`There is no sound ID in "{bad}"`, "Warn")
 		end

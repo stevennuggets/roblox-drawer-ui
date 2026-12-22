@@ -74,7 +74,29 @@ h.test(function()
 	is(heard(), "Click:click.MP3", "a pack counts at once, whatever the case of its names")
 	is(row("Button"):find("Default - Retro/click.MP3") ~= nil, true, "and the list says so")
 	is(row("Tab"):find("Default - 96158989044754") ~= nil, true, "what it doesn't have stays the default")
+	-- what a list shows, without its first two: Default and None
+	local function listed(name)
+		local texts = {}
+		for index, child in row(name):find("Menu").children do
+			if index > 3 and child.Visible then table.insert(texts, child.Text) end
+		end
+		return table.concat(texts, ", ")
+	end
+	local LOOSE = "boop.mp3, Zap.OGG, boop2.wav"
+	is(listed("Tab"), `click.MP3, Slide.ogg, other.mp3, {LOOSE}`, "the lists show its files instead of the built-in sounds")
+	click(row("Tab"):find("other.mp3"))
+	is(heard(), "Tab:other.mp3", "which can be picked")
+	W:Set("uiSoundPack", "")
 	W:Set("uiSoundClick", "Pop")
+	task.wait(0.05)
+	is(string.find(listed("Panel closes"), "^Click, Soft click.*boop2.wav$") ~= nil, true, "without a pack, the built-in ones")
+	is(`{W:Get("uiSoundTab")} {string.match(listed("Tab"), "[^ ]+$")}`, "Retro/other.mp3 Retro/other.mp3", "a pack's file that was picked stays")
+	W:Set("uiSoundPack", "Retro")
+	task.wait(0.05)
+	is(listed("Button"), `click.MP3, Slide.ogg, other.mp3, {LOOSE}, Pop`, "and so does a built-in one")
+	W:Set("uiSoundTab", "")
+	heard()
+	press("btn")
 	is(heard(), "Click:15675055424", "a picked sound comes first")
 	press("Set them all to Default")
 	is(heard(), "Click:click.MP3", "until all are set back")
