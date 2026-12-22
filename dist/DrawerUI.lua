@@ -3,7 +3,7 @@ local Config = (function()
 -- Theme tokens, saved-state types and value checks. Nothing in here touches the UI.
 local HttpService = game:GetService("HttpService")
 
-local Config = { Version = "1.19.0" }
+local Config = { Version = "1.20.0" }
 
 local function palette(hex: { [string]: string }): { [string]: Color3 }
 	local colors = {}
@@ -601,6 +601,22 @@ Sounds.Effects = {
 	{ key = "Error", name = "Warning or error", sound = "Low notification" },
 }
 
+local names: { string } = {}
+for _, effect in Sounds.Effects do
+	table.insert(names, effect.key)
+end
+Sounds.Names = table.concat(names, ", ")
+
+-- An effect's key, from a name in any case
+local function effectOf(name: string): string?
+	for _, key in names do
+		if string.lower(key) == string.lower(name) then
+			return key
+		end
+	end
+	return nil
+end
+
 -- All uploaded by Roblox itself, so they play in every game
 local BUILT_IN: { { any } } = {
 	{ "Click", 15675032796 },
@@ -666,20 +682,21 @@ end
 
 -- The names of what is in a folder
 local function namesIn(folder: string): { string }
-	local names: { string } = {}
+	local found: { string } = {}
 	local ok, paths = pcall(function()
 		return listfiles(folder)
 	end)
 	for _, path in if ok then paths else {} do
 		local name = string.match(path, "[^/\\]+$") -- some executors return whole paths
 		if name then
-			table.insert(names, name)
+			table.insert(found, name)
 		end
 	end
-	return names
+	return found
 end
 
--- A pack is a folder in the sounds folder, with files named after the effects: Click.mp3
+-- A pack is a folder in the sounds folder. Its pack.json has a sound for each effect: { "Click": "pop.mp3", "Open": 123456789 }
+-- Without one, or for what isn't in it, files named after the effects count: Click.mp3
 function Sounds.Packs(): { string }
 	local packs: { string } = {}
 	for _, name in if Sounds.Folder then namesIn(Sounds.Folder) else {} do
@@ -728,7 +745,7 @@ end
 type Sounds = {
 	Play: (effect: string) -> (),
 	DefaultName: (effect: string) -> string, -- what plays while nothing is picked for it
-	LoadPack: () -> boolean, -- the one in the settings; false if it has no sounds
+	LoadPack: () -> string?, -- the one in the settings. Returns what is wrong with it.
 	Preview: (effect: string, failed: () -> ()) -> (), -- failed: runs if the sound hasn't loaded after a while
 }
 
@@ -744,18 +761,37 @@ function Sounds.New(parent: Instance, settings: Settings, own: { [string]: strin
 		assert(isFile(tostring(value)) or assetOf(value), `DrawerUI: Sounds.{key} is a sound's name, ID or file, not "{value}"`)
 		defaults[key] = value
 	end
-	local pack: { [string]: string } = {} -- its files, by effect
-	local function loadPack(): boolean
+	local pack: { [string]: string | number } = {} -- its sounds, by effect
+	local function loadPack(): string?
 		table.clear(pack)
 		local folder = settings.SoundPack
-		for _, name in if Sounds.Folder and folder ~= "" then namesIn(`{Sounds.Folder}/{folder}`) else {} do
-			for _, effect in Sounds.Effects do
-				if isFile(name) and string.lower(string.match(name, "^(.*)%.") :: string) == string.lower(effect.key) then
-					pack[effect.key] = `{folder}/{name}`
-				end
+		if not Sounds.Folder or folder == "" then
+			return nil
+		end
+		for _, name in namesIn(`{Sounds.Folder}/{folder}`) do
+			local effect = if isFile(name) then effectOf(string.match(name, "^(.*)%.") :: string) else nil
+			if effect then
+				pack[effect] = `{folder}/{name}`
 			end
 		end
-		return next(pack) ~= nil
+		local _, list = pcall(Config.ReadJson, `{Sounds.Folder}/{folder}/pack.json`) -- nil without one, text if it failed
+		local problem: string? = nil
+		if list ~= nil and type(list) ~= "table" then
+			problem = "its pack.json can't be read. Check the quotes, commas and brackets."
+			list = nil
+		end
+		for key, value in (list or {}) :: { [any]: any } do
+			local effect = effectOf(tostring(key))
+			local sound = if type(value) == "string" and isFile(value) then `{folder}/{value}` else value
+			if not effect then
+				problem = problem or `"{key}" in its pack.json isn't one of {Sounds.Names}`
+			elseif (type(sound) == "string" or type(sound) == "number") and assetOf(sound) then
+				pack[effect] = sound
+			else
+				problem = problem or `the sound for "{key}" in its pack.json isn't there: {value}`
+			end
+		end
+		return problem or if next(pack) then nil else `it has no pack.json, and no sound files called {Sounds.Names}`
 	end
 	loadPack()
 
@@ -3786,13 +3822,14 @@ function BuiltinTabs.Sounds(tab: any, settings: Sounds.Settings, sounds: Sounds.
 		table.insert(options, 1, { "", "No pack" })
 		return options
 	end
+	local function loadPack()
+		local problem = sounds.LoadPack()
+		if problem then
+			toast(`Sound pack "{settings.SoundPack}": {problem}`, "Warn")
+		end
+	end
 	local packs: any = nil
 	if folder then
-		local names: { string } = {}
-		for _, effect in Sounds.Effects do
-			table.insert(names, effect.key)
-		end
-		local files = table.concat(names, ", ")
 		packs = tab:AddDropdown({
 			Name = "Sound pack",
 			Info = "Changes every sound below that is on Default. The ones you picked yourself stay.",
@@ -3802,14 +3839,12 @@ function BuiltinTabs.Sounds(tab: any, settings: Sounds.Settings, sounds: Sounds.
 			Callback = function(value: string)
 				if settings.SoundPack ~= value then
 					settings.SoundPack = value
-					if not sounds.LoadPack() and value ~= "" then
-						toast(`"{value}" has no sound files with the right names: {files}`, "Warn")
-					end
+					loadPack()
 					redraw()
 				end
 			end,
 		})
-		tab:AddLabel(`To add a pack, put a folder in {folder} in the executor's workspace folder. Name the sound files in it after what they are for: {files}. For example {folder}/My pack/Click.mp3. It doesn't need all of them.`)
+		tab:AddLabel(`To add a pack, put a folder in {folder} in the executor's workspace folder, with a pack.json that has a file, a Roblox sound ID or a name from the lists below for each thing: \{ "Click": "pop.mp3", "Open": 123456789, "Tab": "Ping" \}. It can have {Sounds.Names}. What it leaves out stays the default.`)
 	end
 	for _, effect in Sounds.Effects do
 		local key = `Sound{effect.key}`
@@ -3845,7 +3880,7 @@ function BuiltinTabs.Sounds(tab: any, settings: Sounds.Settings, sounds: Sounds.
 		choices = new
 		if packs then
 			packs:SetOptions(packOptions())
-			sounds.LoadPack() -- it may have new files
+			loadPack() -- it may have changed
 		end
 		redraw()
 		if bad then

@@ -42,7 +42,7 @@ h.test(function()
 	env.isfolder = function(path) return path == "DrawerUI" or path == "DrawerUI/sounds" or packs[path] ~= nil end
 	env.listfiles = function(path) return packs[path] or folder end
 	env.getcustomasset = function(path)
-		assert(string.find(path, "boop") or string.find(path, "Retro/") or string.find(path, "Zap"), "no such file")
+		assert(string.find(path, "boop") or string.find(path, "Retro/") or string.find(path, "Junk/a.mp3") or string.find(path, "Zap"), "no such file")
 		return `rbxasset://custom/{string.match(path, "[^/]+$")}`
 	end
 	start(', Sounds = { Click = "boop.mp3", Tab = 96158989044754, Close = "gone.wav", Open = "None" }')
@@ -85,8 +85,35 @@ h.test(function()
 	is(heard(), "Tab:Tab.wav", "a new file in the pack")
 	W:Set("uiSoundPack", "Junk")
 	task.wait(0.05)
-	is(string.find(screen:find("Toast"):find("Message").Text, `"Junk" has no sound files`, 1, true) ~= nil, true, "a pack with other names is reported")
+	is(string.find(screen:find("Toast"):find("Message").Text, `Sound pack "Junk": it has no pack.json`, 1, true) ~= nil, true, "a pack with other names is reported")
+
+	-- pack.json
+	local list = "DrawerUI/sounds/Junk/pack.json"
+	local function problem(json)
+		for _, toast in screen:find("Toasts"):GetChildren() do if toast.Name == "Toast" then toast:Destroy() end end
+		h.files[list] = json
+		press("Look for new packs and files")
+		local toast = screen:find("Toast")
+		return if toast then toast:find("Message").Text else ""
+	end
+	local function default(name) return string.match(row(name):find("Menu").children[2].Text, "^Default %- (.*)$") end
+	is(problem('{ "click": "a.mp3", "Open": 123456789, "Tab": "None", "On": "Pop" }'), "", "a good one")
+	is(`{default("Button")}, {default("Panel opens")}, {default("Tab")}, {default("Switch on")}`, "Junk/a.mp3, 123456789, None, Pop", "files with any name, IDs, and sounds from the list")
+	heard()
+	press("btn")
+	is(heard(), "Click:a.mp3", "plays its file")
+	click(screen:find("Tabs"):find("Sounds"))
+	is(heard(), "", "can silence something")
+	is(string.find(problem('{ "Click": "a.mp3", "Open": "typo.mp3" }'), 'the sound for "Open"', 1, true) ~= nil, true, "a missing file is reported")
+	is(`{default("Button")}, {default("Panel opens")}`, "Junk/a.mp3, None", "and the rest works: this script silences Open itself")
+	is(string.find(problem('{ "Clik": "a.mp3" }'), '"Clik" in its pack.json', 1, true) ~= nil, true, "a wrong name")
+	is(string.find(problem('{ "Click": [12345678] }'), 'the sound for "Click"', 1, true) ~= nil, true, "a wrong kind of value")
+	is(string.find(problem('{ "Click": '), "can't be read", 1, true) ~= nil, true, "a broken file")
+	is(string.find(problem('5'), "can't be read", 1, true) ~= nil, true, "or something else")
+	h.files["DrawerUI/sounds/Retro/pack.json"] = '{ "Slide": "other.mp3" }'
 	W:Set("uiSoundPack", "Retro")
+	task.wait(0.05)
+	is(`{default("Button")}, {default("Slider moves")}`, "Retro/click.MP3, Retro/other.mp3", "pack.json comes before the files' own names")
 	W:Close()
 	task.wait(0.6)
 	start()

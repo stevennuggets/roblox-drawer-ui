@@ -236,13 +236,14 @@ function BuiltinTabs.Sounds(tab: any, settings: Sounds.Settings, sounds: Sounds.
 		table.insert(options, 1, { "", "No pack" })
 		return options
 	end
+	local function loadPack()
+		local problem = sounds.LoadPack()
+		if problem then
+			toast(`Sound pack "{settings.SoundPack}": {problem}`, "Warn")
+		end
+	end
 	local packs: any = nil
 	if folder then
-		local names: { string } = {}
-		for _, effect in Sounds.Effects do
-			table.insert(names, effect.key)
-		end
-		local files = table.concat(names, ", ")
 		packs = tab:AddDropdown({
 			Name = "Sound pack",
 			Info = "Changes every sound below that is on Default. The ones you picked yourself stay.",
@@ -252,14 +253,12 @@ function BuiltinTabs.Sounds(tab: any, settings: Sounds.Settings, sounds: Sounds.
 			Callback = function(value: string)
 				if settings.SoundPack ~= value then
 					settings.SoundPack = value
-					if not sounds.LoadPack() and value ~= "" then
-						toast(`"{value}" has no sound files with the right names: {files}`, "Warn")
-					end
+					loadPack()
 					redraw()
 				end
 			end,
 		})
-		tab:AddLabel(`To add a pack, put a folder in {folder} in the executor's workspace folder. Name the sound files in it after what they are for: {files}. For example {folder}/My pack/Click.mp3. It doesn't need all of them.`)
+		tab:AddLabel(`To add a pack, put a folder in {folder} in the executor's workspace folder, with a pack.json that has a file, a Roblox sound ID or a name from the lists below for each thing: \{ "Click": "pop.mp3", "Open": 123456789, "Tab": "Ping" \}. It can have {Sounds.Names}. What it leaves out stays the default.`)
 	end
 	for _, effect in Sounds.Effects do
 		local key = `Sound{effect.key}`
@@ -295,7 +294,7 @@ function BuiltinTabs.Sounds(tab: any, settings: Sounds.Settings, sounds: Sounds.
 		choices = new
 		if packs then
 			packs:SetOptions(packOptions())
-			sounds.LoadPack() -- it may have new files
+			loadPack() -- it may have changed
 		end
 		redraw()
 		if bad then

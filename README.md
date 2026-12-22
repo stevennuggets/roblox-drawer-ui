@@ -3,7 +3,7 @@
 A slide-in settings drawer for Roblox scripts, ported from [userscript-drawer-ui](https://github.com/stevennuggets/userscript-drawer-ui). One file, loaded with `loadstring`.
 
 ```lua
-local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.19.0/dist/DrawerUI.lua"))()
+local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.20.0/dist/DrawerUI.lua"))()
 
 local Window = DrawerUI:CreateWindow({ Title = "My menu", Store = DrawerUI.FileStore("my-menu") })
 local Main = Window:AddTab({ Name = "Main", Icon = "🏠" })
@@ -127,15 +127,21 @@ An overlay is a small window over the game. Its text function runs once a second
 
 The panel makes a sound when it opens and closes, for buttons, tabs, switches and sliders, and for toasts and questions. The user turns them off or changes the volume in the Settings tab, and picks another sound for each effect in the Sounds tab: one from the list, `None`, or their own. Their own are Roblox sound IDs or links pasted there, or `.mp3`, `.ogg` and `.wav` files in `DrawerUI/sounds` in the executor's workspace folder. A private sound from someone else's account doesn't play; the panel says so.
 
-A sound pack changes all of them at once. It is a folder in `DrawerUI/sounds` with files named after the effects, in any of the three formats:
+A sound pack changes all of them at once. It is a folder in `DrawerUI/sounds` with a `pack.json` that says which sound is for what, such as `DrawerUI/sounds/My pack/pack.json`:
 
-```text
-DrawerUI/sounds/My pack/Click.mp3
-DrawerUI/sounds/My pack/Open.ogg
-DrawerUI/sounds/My pack/Error.wav
+```json
+{
+	"Click": "pop.mp3",
+	"Open": "whoosh long.ogg",
+	"Error": 123456789,
+	"Message": "Ping",
+	"Tab": "None"
+}
 ```
 
-The user picks it at the top of the Sounds tab. An effect without a file in the pack keeps its default, and one the user picked a sound for keeps that. To share a pack, share the folder. Packs and files need an executor with `listfiles` and `getcustomasset`.
+Each is a file in the pack's folder, a Roblox sound ID, a name from the list, or `None`. A pack with only IDs and names needs no sound files. Without a `pack.json`, or for what isn't in it, files named after the effects count: `Click.mp3`, `Open.ogg`.
+
+The user picks it at the top of the Sounds tab. An effect that the pack leaves out keeps its default, and one the user picked a sound for keeps that. To share a pack, share the folder. Packs and files need an executor with `listfiles` and `getcustomasset`.
 
 A script can start with other sounds, or with none:
 
@@ -287,7 +293,7 @@ My script:
 Every built-in tab, with one control as an example. Fill in the tabs in the middle.
 
 ```lua
-local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.19.0/dist/DrawerUI.lua"))()
+local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.20.0/dist/DrawerUI.lua"))()
 
 local Window = DrawerUI:CreateWindow({
 	Title = "My script", -- unique per script: running it again replaces the window with this title
@@ -413,6 +419,7 @@ Settings saved by the other library aren't read. The user sets them once more, o
 
 A script keeps the version in its loadstring line until you change that line. From 1.6 or older, that line has `main` in it and always loads the newest version: replace it with the template's. When you update, check these:
 
+- **1.20:** none. New: a sound pack can have a `pack.json`.
 - **1.19:** none. New: sound packs in the Sounds tab.
 - **1.18:** none. The panel makes sounds now, which the user can turn off in Settings. New: `AddSoundsTab`; add it before `AddSettingsTab`.
 - **1.17:** none. New: `AutoLoad`. If the script calls `queue_on_teleport` to start itself again, use this instead.

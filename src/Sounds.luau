@@ -20,6 +20,22 @@ Sounds.Effects = {
 	{ key = "Error", name = "Warning or error", sound = "Low notification" },
 }
 
+local names: { string } = {}
+for _, effect in Sounds.Effects do
+	table.insert(names, effect.key)
+end
+Sounds.Names = table.concat(names, ", ")
+
+-- An effect's key, from a name in any case
+local function effectOf(name: string): string?
+	for _, key in names do
+		if string.lower(key) == string.lower(name) then
+			return key
+		end
+	end
+	return nil
+end
+
 -- All uploaded by Roblox itself, so they play in every game
 local BUILT_IN: { { any } } = {
 	{ "Click", 15675032796 },
@@ -85,20 +101,21 @@ end
 
 -- The names of what is in a folder
 local function namesIn(folder: string): { string }
-	local names: { string } = {}
+	local found: { string } = {}
 	local ok, paths = pcall(function()
 		return listfiles(folder)
 	end)
 	for _, path in if ok then paths else {} do
 		local name = string.match(path, "[^/\\]+$") -- some executors return whole paths
 		if name then
-			table.insert(names, name)
+			table.insert(found, name)
 		end
 	end
-	return names
+	return found
 end
 
--- A pack is a folder in the sounds folder, with files named after the effects: Click.mp3
+-- A pack is a folder in the sounds folder. Its pack.json has a sound for each effect: { "Click": "pop.mp3", "Open": 123456789 }
+-- Without one, or for what isn't in it, files named after the effects count: Click.mp3
 function Sounds.Packs(): { string }
 	local packs: { string } = {}
 	for _, name in if Sounds.Folder then namesIn(Sounds.Folder) else {} do
@@ -147,7 +164,7 @@ end
 export type Sounds = {
 	Play: (effect: string) -> (),
 	DefaultName: (effect: string) -> string, -- what plays while nothing is picked for it
-	LoadPack: () -> boolean, -- the one in the settings; false if it has no sounds
+	LoadPack: () -> string?, -- the one in the settings. Returns what is wrong with it.
 	Preview: (effect: string, failed: () -> ()) -> (), -- failed: runs if the sound hasn't loaded after a while
 }
 
@@ -163,18 +180,37 @@ function Sounds.New(parent: Instance, settings: Settings, own: { [string]: strin
 		assert(isFile(tostring(value)) or assetOf(value), `DrawerUI: Sounds.{key} is a sound's name, ID or file, not "{value}"`)
 		defaults[key] = value
 	end
-	local pack: { [string]: string } = {} -- its files, by effect
-	local function loadPack(): boolean
+	local pack: { [string]: string | number } = {} -- its sounds, by effect
+	local function loadPack(): string?
 		table.clear(pack)
 		local folder = settings.SoundPack
-		for _, name in if Sounds.Folder and folder ~= "" then namesIn(`{Sounds.Folder}/{folder}`) else {} do
-			for _, effect in Sounds.Effects do
-				if isFile(name) and string.lower(string.match(name, "^(.*)%.") :: string) == string.lower(effect.key) then
-					pack[effect.key] = `{folder}/{name}`
-				end
+		if not Sounds.Folder or folder == "" then
+			return nil
+		end
+		for _, name in namesIn(`{Sounds.Folder}/{folder}`) do
+			local effect = if isFile(name) then effectOf(string.match(name, "^(.*)%.") :: string) else nil
+			if effect then
+				pack[effect] = `{folder}/{name}`
 			end
 		end
-		return next(pack) ~= nil
+		local _, list = pcall(Config.ReadJson, `{Sounds.Folder}/{folder}/pack.json`) -- nil without one, text if it failed
+		local problem: string? = nil
+		if list ~= nil and type(list) ~= "table" then
+			problem = "its pack.json can't be read. Check the quotes, commas and brackets."
+			list = nil
+		end
+		for key, value in (list or {}) :: { [any]: any } do
+			local effect = effectOf(tostring(key))
+			local sound = if type(value) == "string" and isFile(value) then `{folder}/{value}` else value
+			if not effect then
+				problem = problem or `"{key}" in its pack.json isn't one of {Sounds.Names}`
+			elseif (type(sound) == "string" or type(sound) == "number") and assetOf(sound) then
+				pack[effect] = sound
+			else
+				problem = problem or `the sound for "{key}" in its pack.json isn't there: {value}`
+			end
+		end
+		return problem or if next(pack) then nil else `it has no pack.json, and no sound files called {Sounds.Names}`
 	end
 	loadPack()
 
