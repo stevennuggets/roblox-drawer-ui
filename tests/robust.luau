@@ -161,6 +161,24 @@ h.test(function()
 	W:Destroy()
 	B:Destroy()
 
+	-- the sticks are the panel's while it is open
+	W = run([[return DrawerUI:CreateWindow({ Title = "sticks" })]])
+	local function stick(code, x) return { KeyCode = code, UserInputType = Enum.UserInputType.Gamepad1, Position = roblox.Vector3.new(x, 0, 0) } end
+	local left, right = Enum.KeyCode.Thumbstick1, Enum.KeyCode.Thumbstick2
+	local function push(code, x)
+		return bound["DrawerUI/sticks/Panel"].fn("", Enum.UserInputState.Change, stick(code, x)).Name
+	end
+	W:Open()
+	is(`{push(left, 1)} {push(right, 1)} {push(right, 0)}`, "Sink Sink Sink", "neither walks nor turns the camera")
+	is(bound["DrawerUI/sticks/Panel"].fn("", Enum.UserInputState.Begin, stick(Enum.KeyCode.ButtonR3, 0)).Name, "Sink", "nor does pressing one")
+	W:Close()
+	is(bound["DrawerUI/sticks/Panel"], nil, "the game's again when closed")
+	input.stick = { stick(right, 0.8) } -- turning the camera while it opens
+	W:Open()
+	is(`{push(left, 1)} {push(right, 0.5)} {push(right, 0)} {push(right, 1)}`, "Sink Pass Pass Sink", "the game hears it let go, then it is blocked")
+	input.stick = {}
+	W:Destroy()
+
 	-- shortcuts while sprinting
 	genv.ran = {}
 	W, K = run([[local W = DrawerUI:CreateWindow({ Title = "c", ToggleKey = "F6" }) local T = W:AddTab({ Name = "t" })

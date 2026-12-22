@@ -292,7 +292,13 @@ local PAD_KEYS = {
 	Enum.KeyCode.DPadLeft,
 	Enum.KeyCode.DPadRight,
 	Enum.KeyCode.Thumbstick1,
+	-- Only kept from the game: the camera, and pressing the sticks
+	Enum.KeyCode.Thumbstick2,
+	Enum.KeyCode.ButtonL3,
+	Enum.KeyCode.ButtonR3,
 }
+local STICKS = { Enum.KeyCode.Thumbstick1, Enum.KeyCode.Thumbstick2 }
+local STICK_REST = 0.1 -- what Roblox's camera takes for no movement
 
 -- The combination a key makes with the modifiers held right now. A modifier alone is just itself.
 local function isGamepad(input: InputObject): boolean
@@ -1106,9 +1112,30 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		end
 		return false
 	end
+	-- The stick that is pushed the furthest, with several gamepads
+	local function stickOf(key: Enum.KeyCode): InputObject?
+		local furthest: InputObject? = nil
+		for _, id in UserInputService:GetConnectedGamepads() do
+			for _, input in UserInputService:GetGamepadState(id) do
+				if input.KeyCode == key and (not furthest or input.Position.Magnitude > furthest.Position.Magnitude) then
+					furthest = input
+				end
+			end
+		end
+		return furthest
+	end
+	-- A stick that is pushed when the panel opens stays the game's until it is let go. Else the game would never hear
+	-- of that, and keep walking or turning.
+	local rested: { [Enum.KeyCode]: boolean } = {}
 	local function seeButtons()
 		for _, key in Config.PadButtons do
 			seen[key], polled[key] = isDown(key), false -- held already: not a new press
+		end
+	end
+	local function seeSticks()
+		for _, key in STICKS do
+			local stick = stickOf(key)
+			rested[key] = not stick or stick.Position.Magnitude < STICK_REST
 		end
 	end
 	-- Whether poll already passed this one on
@@ -1204,7 +1231,8 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 
 	local function panelKey(state: Enum.UserInputState, input: InputObject): Enum.ContextActionResult
 		local key, begin = input.KeyCode, state == Enum.UserInputState.Begin
-		if recording then
+		local isStick = table.find(STICKS, key) ~= nil
+		if recording and not isStick then
 			if begin and key == Enum.KeyCode.ButtonB then
 				stopRecording(nil)
 			end
@@ -1229,8 +1257,15 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		if layout.Mode == "Floating" and not saved.full and not pad.Active() then
 			return Enum.ContextActionResult.Pass
 		end
+		if isStick and not rested[key] then
+			rested[key] = input.Position.Magnitude < STICK_REST
+			return Enum.ContextActionResult.Pass
+		end
 		if begin then
 			take(input)
+		end
+		if recording or key == Enum.KeyCode.Thumbstick2 or key == Enum.KeyCode.ButtonL3 or key == Enum.KeyCode.ButtonR3 then
+			return Enum.ContextActionResult.Sink
 		end
 		if begin or input.Position.Magnitude >= Theme.PadDeadzone then -- a resting stick still sends small changes
 			pad.Start()
@@ -1323,6 +1358,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 			applyLayout() -- the screen may have changed size
 			holdNavigation(true)
 			seeButtons()
+			seeSticks()
 			setScrolling(true)
 			local keys: { Enum.KeyCode } = if options.TabKeys == false then {} else { Enum.KeyCode.Q, Enum.KeyCode.E }
 			if gamepad then
@@ -1452,7 +1488,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 			panelKey(state, input)
 		end
 		for _, button in if recordKey then Config.PadButtons else PAD_KEYS do
-			local down = button ~= Enum.KeyCode.Thumbstick1 and isDown(button)
+			local down = not table.find(STICKS, button) and isDown(button)
 			if down and shared_.DrawerUITaken == button then
 				seen[button] = true -- a panel has it, maybe another window's
 			elseif down ~= (seen[button] == true) then
@@ -1465,14 +1501,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 			end
 		end
 		if not recording and GuiService.SelectedObject then -- else the stick's own events arrive
-			local stick: InputObject? = nil
-			for _, id in UserInputService:GetConnectedGamepads() do
-				for _, input in UserInputService:GetGamepadState(id) do
-					if input.KeyCode == Enum.KeyCode.Thumbstick1 and (not stick or input.Position.Magnitude > stick.Position.Magnitude) then
-						stick = input
-					end
-				end
-			end
+			local stick = stickOf(Enum.KeyCode.Thumbstick1)
 			if stick then
 				panelKey(Enum.UserInputState.Change, stick)
 			end

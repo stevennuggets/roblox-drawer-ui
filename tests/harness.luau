@@ -120,7 +120,7 @@ local root = newInstance("Folder")
 local input = { InputBegan = signal(), InputChanged = signal(), InputEnded = signal(), TextBoxFocusReleased = signal(), WindowFocusReleased = signal(), GamepadDisconnected = signal(), KeyboardEnabled = true, GetFocusedTextBox = function() return nil end,
 	held = {}, IsKeyDown = function(self, code) return self.held[code] == true end,
 	GetConnectedGamepads = function() return { Enum.UserInputType.Gamepad1 } end,
-	GetGamepadState = function(self) return self.stick or {} end,
+	stick = {}, GetGamepadState = function(self) return self.stick end,
 	IsGamepadButtonDown = function(self, _, code) return self.held[code] == true end }
 do -- properties that tell when they change
 	local values = { MouseIconEnabled = true, MouseIcon = "", MouseBehavior = Enum.MouseBehavior.Default }
