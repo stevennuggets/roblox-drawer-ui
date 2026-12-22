@@ -181,6 +181,7 @@ First read https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/main
 - Don't set Mode, Edge, Tabs, TabSize, Theme, PadFocus or PadTabs in CreateWindow: I want the library's default look.
 - Follow every rule in its Rules list: its own Title, FileStore name and ToggleKey, a Flag on every setting, grey out dependent settings with Disabled, call apply() at startup and on change, clean up when the window is destroyed.
 - Put every option the script has in the panel, each with a sensible default.
+- Make every key the script uses an AddKeybind, and give each a gamepad button too with Pad, so I can play with either.
 - If there is something worth seeing while playing (a counter, a status), show it in an overlay.
 - Give me the whole script in one code block.
 
@@ -201,10 +202,11 @@ First read https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/main
 - Add the built-in tabs it doesn't have yet, last and in the template's order: Layout, Overlays, Logs, Profiles, Settings.
 - If the script has its own controls for the panel's theme, size, position or key, its own config or profile saving, or its own FPS counter or status window, replace them with the built-in tabs and overlays. Tell me which saved values that loses, if any.
 - Give every setting a Flag, or profiles and saving will skip it.
+- Add gamepad support: give every AddKeybind a Pad. If the script reads keys, mouse buttons or gamepad buttons itself, make those AddKeybinds too, with the old key as Default and the old gamepad button as Pad.
 - Use the library's default look: remove Mode, Edge, Tabs, TabSize, Theme, PadFocus and PadTabs from CreateWindow if the script sets them.
 - Fix anything that breaks the README's Rules list.
 - Don't change what the script does in the game.
-- Give me the whole script in one code block, then a short list of what you changed and anything I have to set again.
+- Give me the whole script in one code block, then a short list of what you changed, the gamepad button of each keybind, and anything I have to set again.
 
 My script:
 <paste the whole script here>
@@ -219,14 +221,14 @@ Move my Roblox script below from its current UI to the roblox-drawer-ui library.
 First read https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/main/README.md, mainly the "For AI assistants" section and its "Moving from another library" table.
 - First list every control the old menu has (name, type, default, range or options, what it does). Then make sure each one is in the new menu.
 - Start from the README's starter template and keep its loadstring line exactly. Remove the old UI library, its loadstring line and any UI the script draws itself.
-- Keep every key the script uses for its features, also mouse buttons and keys you hold, as an AddKeybind with the old key as its Default, and an old gamepad button as its Pad. Only the key that opened the old menu goes.
+- Keep every key the script uses for its features, also mouse buttons and keys you hold, as an AddKeybind with the old key as its Default, and the old gamepad button as its Pad. If it had no gamepad button, pick one. Only the key that opened the old menu goes.
 - Keep all the built-in tabs from the template (Layout, Overlays, Logs, Profiles, Settings). They replace the old menu's theme, menu key, config and profile pages, so don't port those.
 - Move on-screen counters, watermarks and status text into overlays, notifications into Window:Toast, and useful print() lines into Window:Log.
 - Keep the old names, defaults, ranges, increments and options. If the old library had flags, keep the same names.
 - Don't set Mode, Edge, Tabs, TabSize, Theme, PadFocus or PadTabs in CreateWindow: I want the library's default look.
 - Follow every rule in the README's Rules list.
 - Don't change what the script does in the game.
-- Give me the whole script in one code block, then the list of controls with where each one went, and anything that has no match.
+- Give me the whole script in one code block, then the list of controls with where each one went, the gamepad button of each keybind, and anything that has no match.
 
 My script:
 <paste the whole script here>
@@ -308,6 +310,9 @@ Mode:SetOptions({ "c", "d" }) -- change a dropdown's options later
 - Add all five built-in tabs to every script, after its own tabs. Leave one out only if the user asks. Don't build your own theme, menu key, menu size, config, profile or log page, and don't draw your own HUD: use `AddOverlay`.
 - Leave `Mode`, `Edge`, `Tabs`, `TabSize`, `Theme`, `PadFocus` and `PadTabs` out of `CreateWindow` unless the user asks for another look.
 - Give every setting a `Flag`, unique in the script. Without one it isn't saved, exported or part of a profile. Flags starting with `ui` belong to the panel.
+- Read the script's keys, mouse buttons and gamepad buttons only through `AddKeybind`, with `Pressed`, `Released` or `:IsHeld()`, so the user can change them. Don't read them from `UserInputService` or `ContextActionService`.
+- Give every `AddKeybind` a `Pad`, unique in the script. Games use most single buttons, and both would happen, so prefer two together, such as `"ButtonL1+ButtonX"`. For something held while aiming or moving, use one button that fits it, such as `"ButtonL2"`. Not `"DPadDown+ButtonR3"`, which opens the panel, nor `ButtonSelect` and `ButtonStart`, which are Roblox's.
+- Leave `PadToggle` out of `CreateWindow` unless the user asks for other buttons.
 - Never rename a `Flag` or the `FileStore` name in an update: the user's saved value would be lost.
 - A `Callback` runs on a change, and once shortly after the start if a saved value replaced the default. It doesn't run for a value that is still the default, so also call `apply()` once at the end of the script.
 - Switching profiles, importing and reset run the `Callback` of every control that changes. So `apply()` must be safe to run many times: set things from the values, don't add to what is there, and don't start a second loop.
