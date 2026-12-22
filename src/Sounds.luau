@@ -189,7 +189,7 @@ function Sounds.Stays(value: string): boolean
 end
 
 export type Sounds = {
-	Play: (effect: string, always: boolean?) -> (), -- always: also one that is held back below
+	Play: (effect: string, always: boolean?) -> (), -- always: for trying it out, just this one and never held back
 	DefaultName: (effect: string) -> string, -- what plays while nothing is picked for it
 	PackVolume: (effect: string) -> number, -- in percent
 	SavePack: () -> (), -- writes what plays now, and how loud, to the pack's pack.json. Errors if it can't.
@@ -391,7 +391,7 @@ function Sounds.New(parent: Instance, settings: Settings, own: { [string]: strin
 		if not always and (effect == "Slide" or effect == "Hover") and (pending or os.clock() - playedAt < Theme.SoundGap) then
 			return
 		end
-		if effect == "Ok" or effect == "Cancel" then
+		if not always and (effect == "Ok" or effect == "Cancel") then
 			start(effect) -- what the answer leads to often has a sound too, and must not replace it
 			return
 		end

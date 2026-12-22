@@ -3,7 +3,7 @@ local Config = (function()
 -- Theme tokens, saved-state types and value checks. Nothing in here touches the UI.
 local HttpService = game:GetService("HttpService")
 
-local Config = { Version = "1.25.0" }
+local Config = { Version = "1.25.1" }
 
 local function palette(hex: { [string]: string }): { [string]: Color3 }
 	local colors = {}
@@ -773,7 +773,7 @@ function Sounds.Stays(value: string): boolean
 end
 
 type Sounds = {
-	Play: (effect: string, always: boolean?) -> (), -- always: also one that is held back below
+	Play: (effect: string, always: boolean?) -> (), -- always: for trying it out, just this one and never held back
 	DefaultName: (effect: string) -> string, -- what plays while nothing is picked for it
 	PackVolume: (effect: string) -> number, -- in percent
 	SavePack: () -> (), -- writes what plays now, and how loud, to the pack's pack.json. Errors if it can't.
@@ -975,7 +975,7 @@ function Sounds.New(parent: Instance, settings: Settings, own: { [string]: strin
 		if not always and (effect == "Slide" or effect == "Hover") and (pending or os.clock() - playedAt < Theme.SoundGap) then
 			return
 		end
-		if effect == "Ok" or effect == "Cancel" then
+		if not always and (effect == "Ok" or effect == "Cancel") then
 			start(effect) -- what the answer leads to often has a sound too, and must not replace it
 			return
 		end
@@ -4053,6 +4053,9 @@ function BuiltinTabs.Sounds(tab: any, settings: Sounds.Settings, defaults: Sound
 				end,
 			},
 			Options = optionsFor(effect.key),
+			Picked = function()
+				sounds.Play(effect.key, true)
+			end,
 			Flag = `ui{key}`,
 			Disabled = isOff,
 			Callback = function(value: string)
@@ -4254,7 +4257,9 @@ type DropdownOptions = {
 	Name: string,
 	Options: { any }, -- values, or { value, text to show } pairs. A value is text or a number.
 	Placeholder: string?, -- adds a first choice with this text, whose value is ""
-	Slider: SliderOptions?, -- for the Sounds tab: a small one on the line with the name
+	-- For the Sounds tab: a small slider on the line with the name, and what a pick does, also of the same option again
+	Slider: SliderOptions?,
+	Picked: (() -> ())?,
 	Default: any?,
 	Flag: string?,
 	Callback: ((value: any) -> ())?,
@@ -6268,6 +6273,9 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 						onPress(button, function()
 							element:Set(choices[index].value)
 							setMenu(false)
+							if o.Picked then
+								o.Picked()
+							end
 						end)
 					end
 					for index, button in buttons do

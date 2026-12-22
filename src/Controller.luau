@@ -83,7 +83,9 @@ export type DropdownOptions = {
 	Name: string,
 	Options: { any }, -- values, or { value, text to show } pairs. A value is text or a number.
 	Placeholder: string?, -- adds a first choice with this text, whose value is ""
-	Slider: SliderOptions?, -- for the Sounds tab: a small one on the line with the name
+	-- For the Sounds tab: a small slider on the line with the name, and what a pick does, also of the same option again
+	Slider: SliderOptions?,
+	Picked: (() -> ())?,
 	Default: any?,
 	Flag: string?,
 	Callback: ((value: any) -> ())?,
@@ -2097,6 +2099,9 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 						onPress(button, function()
 							element:Set(choices[index].value)
 							setMenu(false)
+							if o.Picked then
+								o.Picked()
+							end
 						end)
 					end
 					for index, button in buttons do

@@ -309,6 +309,9 @@ function BuiltinTabs.Sounds(tab: any, settings: Sounds.Settings, defaults: Sound
 				end,
 			},
 			Options = optionsFor(effect.key),
+			Picked = function()
+				sounds.Play(effect.key, true)
+			end,
 			Flag = `ui{key}`,
 			Disabled = isOff,
 			Callback = function(value: string)

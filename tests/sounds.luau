@@ -100,6 +100,15 @@ h.test(function()
 	is(heard(), "Hover:15675055424", "a picked sound plays")
 	click(row("Hovering over a control"):find("Whistle"))
 	is(heard(), "Hover:15675062723", "also one that is held back otherwise, instead of the click")
+	for _, name in { "Hovering over a control", "Question: OK", "Question: Cancel", "Button", "Tab" } do
+		for _ = 1, 2 do
+			click(row(name):find("Paper"))
+			is(string.match(heard(), "^%a+:15675037413$") ~= nil, true, `only the picked sound, also when it is picked again: {name}`)
+		end
+		click(row(name):find("None"))
+		is(heard(), "", `and nothing for None: {name}`)
+	end
+	press("Set them all to Default")
 	W:Set("uiSoundHover", "Pop")
 	heard()
 	task.wait(0.06)
