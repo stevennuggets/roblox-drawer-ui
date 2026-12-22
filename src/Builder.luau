@@ -201,8 +201,8 @@ function Builder.Shell(title: string, showHints: boolean, showSearch: boolean): 
 		ZIndex = 2,
 	}), { corner(), border(), padding(0, Space.Row) })
 
-	local minimize, fade, full = windowButton("Minimize", "–"), windowButton("Fade", "◐"), windowButton("Full", "⛶")
-	local close = windowButton("Close", "✕")
+	local minimize, fade, full = windowButton("Minimize", "–"), windowButton("Fade", "◊"), windowButton("Full", "■")
+	local close = windowButton("Close", "×")
 	close.Modal = true -- frees the mouse in first person and shift lock while the drawer is open
 	local buttons = list(Space.Tiny, {
 		FillDirection = Enum.FillDirection.Horizontal,
@@ -301,7 +301,8 @@ function Builder.Shell(title: string, showHints: boolean, showSearch: boolean): 
 		Name = "Main",
 	}, { tabs, divider, pages })
 
-	-- What resizes it: a drawer's inner edge, a floating window's bottom right corner
+	-- What resizes it: a drawer's inner edge, a floating window's bottom right corner.
+	-- The corner is a triangle: the gradient hides the half above the diagonal.
 	local gripLine = frame({ Name = "Line", BackgroundColor3 = "Accent" })
 	local grip = button({ Name = "Grip", Selectable = false, ZIndex = 5 }, { gripLine })
 	local resizeCorner = button({
@@ -309,12 +310,20 @@ function Builder.Shell(title: string, showHints: boolean, showSearch: boolean): 
 		AnchorPoint = Vector2.new(1, 1),
 		Position = UDim2.fromScale(1, 1),
 		Size = UDim2.fromOffset(Size.Corner, Size.Corner),
-		TextColor3 = "Muted",
-		TextSize = Theme.TextSize.Small,
-		TextXAlignment = Enum.TextXAlignment.Center,
-		Text = "◢",
+		BackgroundTransparency = 0,
+		BackgroundColor3 = "Muted",
 		Selectable = false,
 		ZIndex = 5,
+	}, {
+		build(Instance.new("UIGradient"), {
+			Rotation = 45,
+			Transparency = NumberSequence.new({
+				NumberSequenceKeypoint.new(0, 1),
+				NumberSequenceKeypoint.new(0.5, 1),
+				NumberSequenceKeypoint.new(0.501, 0),
+				NumberSequenceKeypoint.new(1, 0),
+			}),
+		}),
 	})
 
 	-- Lies over the control a gamepad is on
@@ -944,7 +953,7 @@ end
 export type Overlay = { Frame: Frame, Head: Frame, Pin: TextButton, Close: TextButton, Text: TextLabel }
 
 function Builder.Overlay(name: string): Overlay
-	local pin, close = windowButton("Pin", "📌"), windowButton("Hide", "✕")
+	local pin, close = windowButton("Pin", "📌"), windowButton("Hide", "×")
 	local head = lineOf({
 		label({
 			Name = "Title",

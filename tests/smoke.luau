@@ -91,7 +91,7 @@ h.test(function()
 	click(action)
 	task.wait(0.6)
 	is(#printed, before + 1, "a busy button ignores presses")
-	is(action:find("Mark").Text, "✓", "button done")
+	is(action:find("Mark").Text, "✅", "button done")
 	is(action:find("Spinner").Visible, false, "spinner gone")
 
 	-- running it again: the old window goes, settings and state come back
@@ -103,7 +103,7 @@ h.test(function()
 	screen = root:find("DrawerUI_Example")
 	is(screen:find("Drawer").Visible, true, "open state restored")
 	is(screen:find("Pages"):find("Visuals").Visible, true, "tab restored")
-	is(screen:find("Pages"):find("Quality"):find("Current").Text, "High  ▾", "dropdown restored")
+	is(screen:find("Pages"):find("Quality"):find("Current").Text, "High  ▼", "dropdown restored")
 
 	-- a store that fails to load must not be overwritten
 	files["DrawerUI/example.json"] = "{broken"

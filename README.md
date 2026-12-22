@@ -3,7 +3,7 @@
 A slide-in settings drawer for Roblox scripts, ported from [userscript-drawer-ui](https://github.com/stevennuggets/userscript-drawer-ui). One file, loaded with `loadstring`.
 
 ```lua
-local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.26.0/dist/DrawerUI.lua"))()
+local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.26.1/dist/DrawerUI.lua"))()
 
 local Window = DrawerUI:CreateWindow({ Title = "My menu", Store = DrawerUI.FileStore("my-menu") })
 local Main = Window:AddTab({ Name = "Main", Icon = "🏠" })
@@ -93,14 +93,14 @@ Call the built-in tabs last, so they come after your own:
 - **Sounds:** pick a sound pack, or the sound of each effect, from a list or your own.
 - **Settings:** theme, accent color, size, corner radius, reduce motion, sound effects and their volume, the open / close key and gamepad buttons, gamepad highlight, auto load and reset.
 
-Opens with the key or the button at the top right. Closes with the key, ✕, a click outside, or Escape. Q / E switch tabs.
+Opens with the key or the button at the top right. Closes with the key, ×, a click outside, or Escape. Q / E switch tabs.
 Scripts can't take Escape over, so it opens the Roblox menu as well as closing the drawer.
 
 While the panel is open, the mouse cursor is shown and free, also in first-person games that hide or lock it. Closing the panel gives the mouse back to the game.
 
 Running a script again replaces its window (matched by `Title`). The window stays through respawns.
 
-Drag the drawer's inner edge, or a floating window's corner, to resize it; double-click there for the default size. ⛶ is fullscreen. A floating window moves by its header, – minimizes it, and ◐ fades it while the mouse is elsewhere. The open button can be dragged too.
+Drag the drawer's inner edge, or a floating window's corner, to resize it; double-click there for the default size. ■ is fullscreen. A floating window moves by its header, – minimizes it, and ◊ fades it while the mouse is elsewhere. The open button can be dragged too.
 
 A top or bottom drawer, and fullscreen, show every section side by side, each scrolling on its own. Ctrl + wheel scrolls them sideways.
 
@@ -171,7 +171,7 @@ The effects are `Open`, `Close`, `Click`, `Tab`, `On`, `Off`, `Slide`, `Hover` (
 | `AddColorPicker` | `Default` (a `Color3`) |
 | `AddPalette` | `Default` (a list of `Color3`), `Max` (12) |
 | `AddKeybind` | `Default` (an `Enum.KeyCode`, `Enum.UserInputType.MouseButton2`, or text like `"Alt+Shift+T"`, `"MouseButton2"` or `"None"`), `Pad` (gamepad buttons that do the same, such as `"ButtonL2"` or `"ButtonL1+ButtonX"`; `"None"` if left out), `Pressed` and `Released` (run when it goes down and up). Its value is the text. `:IsHeld()` tells whether it is down now, on either. The box shows and sets the gamepad's buttons while the panel is used with a gamepad, else the key. The buttons are saved as `<Flag>.pad`. A key without Shift, Ctrl or Alt also works while one of those is held. |
-| `AddButton` | `Callback` (may yield: shows a spinner, then ✓ or ✕), `Confirm` (a question to answer first) |
+| `AddButton` | `Callback` (may yield: shows a spinner, then ✅ or ❌), `Confirm` (a question to answer first) |
 | `AddBox` | `Text`: a dark box for longer text, or a function returning it |
 | `AddLabel(text, options)` | text, or a function returning it |
 | `AddLog()` | the log viewer, if you want it outside its own tab |
@@ -179,7 +179,7 @@ The effects are `Open`, `Close`, `Click`, `Tab`, `On`, `Off`, `Slide`, `Hover` (
 
 `Options` are values (text or numbers), or `{ value, text }` pairs: `Options = { { "a", "Option A" }, { "b", "Option B" } }`.
 
-Everything but the log takes `Info` (an ⓘ tooltip) and `Disabled` (`true`, or a function that greys the control out while it returns true). The ones with a value take:
+Everything but the log takes `Info` (a tooltip, marked with (i)) and `Disabled` (`true`, or a function that greys the control out while it returns true). The ones with a value take:
 
 - `Callback(value)`: runs on every change, and once at the start if a saved value replaced the default.
 - `Flag`: the name to save the value under. Without it the value isn't saved.
@@ -299,7 +299,7 @@ My script:
 Every built-in tab, with one control as an example. Fill in the tabs in the middle.
 
 ```lua
-local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.26.0/dist/DrawerUI.lua"))()
+local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.26.1/dist/DrawerUI.lua"))()
 
 local Window = DrawerUI:CreateWindow({
 	Title = "My script", -- unique per script: running it again replaces the window with this title
@@ -385,6 +385,7 @@ Mode:SetOptions({ "c", "d" }) -- change a dropdown's options later
 - Read values with `:Get()` when you need them, so a profile switch reaches running loops too. Don't keep copies.
 - Saved and imported values are already checked against each control. Do check anything the script reads from the game.
 - Clean up in the window's `OnDestroy`: loops, connections, highlights, changed properties. The library only removes its own. Don't use `Window.Gui.Destroying`: in many games it fires late, after the script's next run has started.
+- Roblox shows its logo instead of a character that its fonts don't have. Common emoji work in names, icons and texts, but not the newest ones, nor symbols such as ✓, ✕, ▾ and ⓘ.
 - If a `Text` function errors, its label shows ⚠ and the error. If a `Disabled` function errors, its control is greyed out.
 - Keep `Text`, `Disabled` and `Format` functions quick and without waiting. They run after every change, and an overlay's text also once a second.
 - A button's `Callback` may wait or error: the button shows a spinner, and an error goes to a toast and the log.

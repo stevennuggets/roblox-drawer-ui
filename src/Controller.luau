@@ -37,7 +37,7 @@ export type Keybind = Element<string> & { IsHeld: (self: any) -> boolean }
 export type Gate = boolean | () -> boolean
 
 -- Default: without one a switch is off, a slider at Min, a dropdown on its first option, and the rest empty.
--- Info: an ⓘ after the name, with this text as a tooltip.
+-- Info: an (i) after the name, with this text as a tooltip.
 -- Disabled: greys the control out while it is (or returns) true.
 -- Flag: the name a value is saved under; without one it isn't saved.
 -- Callback: runs on every change, and once at the start if a saved value replaced the default.
@@ -1506,7 +1506,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 			if info then
 				local name = row:FindFirstChild("Label", true)
 				if name and name:IsA("TextLabel") then
-					name.Text ..= "  ⓘ"
+					name.Text ..= "  (i)"
 				end
 				tip(slot.Root, info)
 			end
@@ -2075,7 +2075,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 				local lights: { (lit: boolean) -> () } = {}
 				local current = 1
 				local function paintButton()
-					ui.Button.Text = `{choices[current].text}  {if ui.Menu.Visible then "▴" else "▾"}`
+					ui.Button.Text = `{choices[current].text}  {if ui.Menu.Visible then "▲" else "▼"}`
 				end
 				local first = if o.Default == nil then choices[1].value else o.Default
 				local element = bind(o.Name, first, o.Flag, o.Callback, function(raw: any): any
@@ -2219,7 +2219,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 				return element
 			end,
 
-			-- The callback may yield: the button ignores presses until it returns, then shows ✓, or ✕ if it errored
+			-- The callback may yield: the button ignores presses until it returns, then shows ✅, or ❌ if it errored
 			AddButton = function(_: any, o: ButtonOptions)
 				local ui = Builder.Button(o.Name)
 				mount(ui.Row, o)
@@ -2260,7 +2260,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 						messages.Toast(tostring(err), "Error")
 						logs.Write(`{o.Name}: {err}`, "Error")
 					end
-					ui.Mark.Text = if ok then "✓" else "✕"
+					ui.Mark.Text = if ok then "✅" else "❌"
 					refresh()
 					task.wait(Theme.ResultTime)
 					if press == presses then
@@ -2369,7 +2369,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 			saved.sections[name] = open
 			queueSave()
 			section.fold()
-			ui.Arrow.Text = if not collapses() then "" elseif open then "▾" else "▸"
+			ui.Arrow.Text = if not collapses() then "" elseif open then "▽" else "▷"
 		end
 		ui.Heading.Activated:Connect(function()
 			if collapses() then
@@ -2391,7 +2391,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 			local cols = columns()
 			local on = if cols then inView(pane) else currentTab == name
 			local hit = query == "" or section.hit
-			ui.Arrow.Text = if not collapses() then "" elseif expanded() then "▾" else "▸"
+			ui.Arrow.Text = if not collapses() then "" elseif expanded() then "▽" else "▷"
 			tween(built.Button, Theme.Tween.Hover, {
 				BackgroundColor3 = if on or hot then color.Hover else color.Background,
 				TextColor3 = if on or hot then color.Text else color.Muted,
@@ -2636,7 +2636,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		BuiltinTabs.Layout(addTab(nil, { Name = "Layout", Icon = "🧩" }), layout, defaultLayout, applyLayout, columns)
 	end
 	window.AddSettingsTab = function()
-		BuiltinTabs.Settings(addTab(nil, { Name = "Settings", Icon = "🛠️" }), look, defaultLook, {
+		BuiltinTabs.Settings(addTab(nil, { Name = "Settings", Icon = "🛠" }), look, defaultLook, {
 			Apply = function()
 				if drag then
 					applyLookSoon()

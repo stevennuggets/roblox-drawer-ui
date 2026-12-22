@@ -47,7 +47,7 @@ h.test(function()
 	press("New")
 	is(W:GetProfile(), "Fast", "created, and in use")
 	is(name.Text, "", "name box emptied")
-	is(picker:find("Current").Text, "Fast  ▾", "shown in the dropdown")
+	is(picker:find("Current").Text, "Fast  ▼", "shown in the dropdown")
 	is(W:Get("speed"), 20, "a copy")
 	is(greyed("Delete"), false, "can be deleted")
 	W:Set("speed", 90)
@@ -65,7 +65,7 @@ h.test(function()
 	W:SetProfile("Fast")
 	is(W:Get("speed") == 90 and W:Get("on"), true, "and forth, from code")
 	is(W:Get("tint"), roblox.Color3.fromHex("#ff0000"), "with its color")
-	is(picker:find("Current").Text, "Fast  ▾", "the dropdown follows")
+	is(picker:find("Current").Text, "Fast  ▼", "the dropdown follows")
 
 	-- names
 	env.warn = function() end
@@ -88,7 +88,7 @@ h.test(function()
 	W = genv.W
 	is(W:GetProfile() == "Quick" and W:Get("speed"), 90, "restored")
 	for _, child in screen:find("Scroll").children do if child.Name == "Profiles" then tab = child end end
-	is(tab:find("Current").Text, "Quick  ▾", "in the dropdown too")
+	is(tab:find("Current").Text, "Quick  ▼", "in the dropdown too")
 
 	-- reset leaves the others alone; delete asks
 	click(screen:find("Reset everything to defaults"):find("Action"))
@@ -158,7 +158,7 @@ h.test(function()
 	for _, child in who:find("Menu").children do if child.ClassName == "TextButton" and child.Visible then shown += 1 end end
 	is(shown, 1, "no old options left")
 	is(pcall(Who.SetOptions, Who, {}), false, "not without any")
-	is(Who:Get() == "x" and who:find("Current").Text, "x  ▴", "which changes nothing")
+	is(Who:Get() == "x" and who:find("Current").Text, "x  ▲", "which changes nothing")
 	W:Destroy()
 
 	-- two titles without a letter from A to Z

@@ -3,7 +3,7 @@ local Config = (function()
 -- Theme tokens, saved-state types and value checks. Nothing in here touches the UI.
 local HttpService = game:GetService("HttpService")
 
-local Config = { Version = "1.26.0" }
+local Config = { Version = "1.26.1" }
 
 local function palette(hex: { [string]: string }): { [string]: Color3 }
 	local colors = {}
@@ -99,7 +99,7 @@ Config.Theme = {
 		Hover = TweenInfo.new(0.12, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
 	},
 	SaveDelay = 0.5, -- changes within this many seconds are saved together
-	ResultTime = 1.2, -- how long a button shows ✓ or ✕
+	ResultTime = 1.2, -- how long a button shows how it went
 	DoubleClick = 0.35,
 	PadDelay = 0.4, -- a held direction repeats after this
 	PadRepeat = 0.09, -- and then this often
@@ -1233,8 +1233,8 @@ function Builder.Shell(title: string, showHints: boolean, showSearch: boolean): 
 		ZIndex = 2,
 	}), { corner(), border(), padding(0, Space.Row) })
 
-	local minimize, fade, full = windowButton("Minimize", "–"), windowButton("Fade", "◐"), windowButton("Full", "⛶")
-	local close = windowButton("Close", "✕")
+	local minimize, fade, full = windowButton("Minimize", "–"), windowButton("Fade", "◊"), windowButton("Full", "■")
+	local close = windowButton("Close", "×")
 	close.Modal = true -- frees the mouse in first person and shift lock while the drawer is open
 	local buttons = list(Space.Tiny, {
 		FillDirection = Enum.FillDirection.Horizontal,
@@ -1333,7 +1333,8 @@ function Builder.Shell(title: string, showHints: boolean, showSearch: boolean): 
 		Name = "Main",
 	}, { tabs, divider, pages })
 
-	-- What resizes it: a drawer's inner edge, a floating window's bottom right corner
+	-- What resizes it: a drawer's inner edge, a floating window's bottom right corner.
+	-- The corner is a triangle: the gradient hides the half above the diagonal.
 	local gripLine = frame({ Name = "Line", BackgroundColor3 = "Accent" })
 	local grip = button({ Name = "Grip", Selectable = false, ZIndex = 5 }, { gripLine })
 	local resizeCorner = button({
@@ -1341,12 +1342,20 @@ function Builder.Shell(title: string, showHints: boolean, showSearch: boolean): 
 		AnchorPoint = Vector2.new(1, 1),
 		Position = UDim2.fromScale(1, 1),
 		Size = UDim2.fromOffset(Size.Corner, Size.Corner),
-		TextColor3 = "Muted",
-		TextSize = Theme.TextSize.Small,
-		TextXAlignment = Enum.TextXAlignment.Center,
-		Text = "◢",
+		BackgroundTransparency = 0,
+		BackgroundColor3 = "Muted",
 		Selectable = false,
 		ZIndex = 5,
+	}, {
+		build(Instance.new("UIGradient"), {
+			Rotation = 45,
+			Transparency = NumberSequence.new({
+				NumberSequenceKeypoint.new(0, 1),
+				NumberSequenceKeypoint.new(0.5, 1),
+				NumberSequenceKeypoint.new(0.501, 0),
+				NumberSequenceKeypoint.new(1, 0),
+			}),
+		}),
 	})
 
 	-- Lies over the control a gamepad is on
@@ -1976,7 +1985,7 @@ end
 type Overlay = { Frame: Frame, Head: Frame, Pin: TextButton, Close: TextButton, Text: TextLabel }
 
 function Builder.Overlay(name: string): Overlay
-	local pin, close = windowButton("Pin", "📌"), windowButton("Hide", "✕")
+	local pin, close = windowButton("Pin", "📌"), windowButton("Hide", "×")
 	local head = lineOf({
 		label({
 			Name = "Title",
@@ -3881,12 +3890,12 @@ function BuiltinTabs.Layout(tab: any, layout: Layout, defaults: Layout, apply: (
 		return not floating() and sideEdge()
 	end)
 	add("AddSlider", "Opacity", {
-		Name = "Faded opacity (◐)", Min = 10, Max = 100, Increment = 5, Suffix = "%",
+		Name = "Faded opacity (◊)", Min = 10, Max = 100, Increment = 5, Suffix = "%",
 		Disabled = function()
 			return not floating()
 		end,
 	})
-	tab:AddLabel("Drag the drawer's inner edge, or a floating window's corner, to resize it. Double-click there for the default size. A floating window moves by its header: – minimizes it, ◐ fades it while the mouse is elsewhere.")
+	tab:AddLabel("Drag the drawer's inner edge, or a floating window's corner, to resize it. Double-click there for the default size. A floating window moves by its header: – minimizes it, ◊ fades it while the mouse is elsewhere.")
 end
 
 function BuiltinTabs.Profiles(tab: any, profiles: Profiles.Profiles, toast: (message: string, level: string?, seconds: number?) -> ())
@@ -4249,7 +4258,7 @@ type Keybind = Element<string> & { IsHeld: (self: any) -> boolean }
 type Gate = boolean | () -> boolean
 
 -- Default: without one a switch is off, a slider at Min, a dropdown on its first option, and the rest empty.
--- Info: an ⓘ after the name, with this text as a tooltip.
+-- Info: an (i) after the name, with this text as a tooltip.
 -- Disabled: greys the control out while it is (or returns) true.
 -- Flag: the name a value is saved under; without one it isn't saved.
 -- Callback: runs on every change, and once at the start if a saved value replaced the default.
@@ -5718,7 +5727,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 			if info then
 				local name = row:FindFirstChild("Label", true)
 				if name and name:IsA("TextLabel") then
-					name.Text ..= "  ⓘ"
+					name.Text ..= "  (i)"
 				end
 				tip(slot.Root, info)
 			end
@@ -6287,7 +6296,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 				local lights: { (lit: boolean) -> () } = {}
 				local current = 1
 				local function paintButton()
-					ui.Button.Text = `{choices[current].text}  {if ui.Menu.Visible then "▴" else "▾"}`
+					ui.Button.Text = `{choices[current].text}  {if ui.Menu.Visible then "▲" else "▼"}`
 				end
 				local first = if o.Default == nil then choices[1].value else o.Default
 				local element = bind(o.Name, first, o.Flag, o.Callback, function(raw: any): any
@@ -6431,7 +6440,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 				return element
 			end,
 
-			-- The callback may yield: the button ignores presses until it returns, then shows ✓, or ✕ if it errored
+			-- The callback may yield: the button ignores presses until it returns, then shows ✅, or ❌ if it errored
 			AddButton = function(_: any, o: ButtonOptions)
 				local ui = Builder.Button(o.Name)
 				mount(ui.Row, o)
@@ -6472,7 +6481,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 						messages.Toast(tostring(err), "Error")
 						logs.Write(`{o.Name}: {err}`, "Error")
 					end
-					ui.Mark.Text = if ok then "✓" else "✕"
+					ui.Mark.Text = if ok then "✅" else "❌"
 					refresh()
 					task.wait(Theme.ResultTime)
 					if press == presses then
@@ -6581,7 +6590,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 			saved.sections[name] = open
 			queueSave()
 			section.fold()
-			ui.Arrow.Text = if not collapses() then "" elseif open then "▾" else "▸"
+			ui.Arrow.Text = if not collapses() then "" elseif open then "▽" else "▷"
 		end
 		ui.Heading.Activated:Connect(function()
 			if collapses() then
@@ -6603,7 +6612,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 			local cols = columns()
 			local on = if cols then inView(pane) else currentTab == name
 			local hit = query == "" or section.hit
-			ui.Arrow.Text = if not collapses() then "" elseif expanded() then "▾" else "▸"
+			ui.Arrow.Text = if not collapses() then "" elseif expanded() then "▽" else "▷"
 			tween(built.Button, Theme.Tween.Hover, {
 				BackgroundColor3 = if on or hot then color.Hover else color.Background,
 				TextColor3 = if on or hot then color.Text else color.Muted,
@@ -6848,7 +6857,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		BuiltinTabs.Layout(addTab(nil, { Name = "Layout", Icon = "🧩" }), layout, defaultLayout, applyLayout, columns)
 	end
 	window.AddSettingsTab = function()
-		BuiltinTabs.Settings(addTab(nil, { Name = "Settings", Icon = "🛠️" }), look, defaultLook, {
+		BuiltinTabs.Settings(addTab(nil, { Name = "Settings", Icon = "🛠" }), look, defaultLook, {
 			Apply = function()
 				if drag then
 					applyLookSoon()

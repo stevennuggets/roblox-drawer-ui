@@ -1,6 +1,6 @@
 -- Try every control. Click the button top right or press Insert to open. Changes nothing in the game; every change is written to the Logs tab.
 -- Run: loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/main/playground.lua"))()
-local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.26.0/dist/DrawerUI.lua"))()
+local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.26.1/dist/DrawerUI.lua"))()
 local HttpService = game:GetService("HttpService")
 local Players = game:GetService("Players")
 
@@ -19,8 +19,8 @@ Window = DrawerUI:CreateWindow({
 	OnToggle = function(open) Window:Log(if open then "Opened" else "Closed") end,
 })
 
-local Controls = Window:AddTab({ Name = "Controls", Icon = "🎛️", Open = true })
-Controls:AddLabel("Slide-in drawer: drag its inner edge to resize it, double-click the edge to reset. Floating window (pick it in Layout 🧩): drag the header, resize from the bottom-right corner, – minimizes, ◐ fades it when not hovered, ⛶ is fullscreen. Q / E switch tabs. Close with Insert, ✕, a click outside or Escape. Gamepad: D-pad down + right stick press opens and closes (open Settings with the gamepad to change it), the D-pad or left stick moves, A selects, B closes, LB / RB switch tabs.")
+local Controls = Window:AddTab({ Name = "Controls", Icon = "🎛", Open = true })
+Controls:AddLabel("Slide-in drawer: drag its inner edge to resize it, double-click the edge to reset. Floating window (pick it in Layout 🧩): drag the header, resize from the bottom-right corner, – minimizes, ◊ fades it when not hovered, ■ is fullscreen. Q / E switch tabs. Close with Insert, ×, a click outside or Escape. Gamepad: D-pad down + right stick press opens and closes (open Settings with the gamepad to change it), the D-pad or left stick moves, A selects, B closes, LB / RB switch tabs.")
 local Side = Controls:AddRow() -- controls side by side
 local Switch = Side:AddToggle({ Name = "A switch", Default = true, Flag = "on" })
 Side:AddButton({ Name = "Next to it", Callback = function() Window:Toast("Buttons fit in rows too") end })
@@ -68,7 +68,7 @@ Text:AddBox({
 
 -- Small windows over the game: drag them while the panel is open; 📌 keeps one when it closes
 local count = 0
-local Demo = Window:AddTab({ Name = "Overlay demo", Icon = "🪟" })
+local Demo = Window:AddTab({ Name = "Overlay demo", Icon = "🔲" })
 Demo:AddLabel("Changes \"My overlay\" on the screen. Press 📌 on it, then close this panel: it stays. Show, hide and pin all of them in the Overlays tab 📊.")
 local OverlayText = Demo:AddTextbox({ Name = "Text in the overlay", MaxLength = 80, Default = "Hello from my script", Flag = "overlayText" })
 Demo:AddButton({ Name = "Count up", Callback = function() count += 1 end })
@@ -90,7 +90,7 @@ Colors:AddLabel(function()
 	for index, color in Palette:Get() do hex[index] = "#" .. color:ToHex() end
 	return "Palette: " .. (if #hex > 0 then table.concat(hex, " ") else "empty")
 end)
-Colors:AddLabel("The panel's own accent color is in Settings 🛠️.")
+Colors:AddLabel("The panel's own accent color is in Settings 🛠.")
 
 local Feedback = Window:AddTab({ Name = "Feedback", Icon = "🔔" })
 local Toasts = Feedback:AddRow() -- four buttons in a row: they wrap when the panel is narrow

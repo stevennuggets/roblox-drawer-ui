@@ -120,12 +120,12 @@ function BuiltinTabs.Layout(tab: any, layout: Layout, defaults: Layout, apply: (
 		return not floating() and sideEdge()
 	end)
 	add("AddSlider", "Opacity", {
-		Name = "Faded opacity (◐)", Min = 10, Max = 100, Increment = 5, Suffix = "%",
+		Name = "Faded opacity (◊)", Min = 10, Max = 100, Increment = 5, Suffix = "%",
 		Disabled = function()
 			return not floating()
 		end,
 	})
-	tab:AddLabel("Drag the drawer's inner edge, or a floating window's corner, to resize it. Double-click there for the default size. A floating window moves by its header: – minimizes it, ◐ fades it while the mouse is elsewhere.")
+	tab:AddLabel("Drag the drawer's inner edge, or a floating window's corner, to resize it. Double-click there for the default size. A floating window moves by its header: – minimizes it, ◊ fades it while the mouse is elsewhere.")
 end
 
 function BuiltinTabs.Profiles(tab: any, profiles: Profiles.Profiles, toast: (message: string, level: string?, seconds: number?) -> ())

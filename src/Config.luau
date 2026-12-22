@@ -2,7 +2,7 @@
 -- Theme tokens, saved-state types and value checks. Nothing in here touches the UI.
 local HttpService = game:GetService("HttpService")
 
-local Config = { Version = "1.26.0" }
+local Config = { Version = "1.26.1" }
 
 local function palette(hex: { [string]: string }): { [string]: Color3 }
 	local colors = {}
@@ -98,7 +98,7 @@ Config.Theme = {
 		Hover = TweenInfo.new(0.12, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
 	},
 	SaveDelay = 0.5, -- changes within this many seconds are saved together
-	ResultTime = 1.2, -- how long a button shows ✓ or ✕
+	ResultTime = 1.2, -- how long a button shows how it went
 	DoubleClick = 0.35,
 	PadDelay = 0.4, -- a held direction repeats after this
 	PadRepeat = 0.09, -- and then this often

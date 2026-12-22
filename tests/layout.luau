@@ -142,7 +142,7 @@ h.test(function()
 	drawer.MouseEnter:Fire()
 	is(fader.GroupTransparency, 0, "solid under the mouse")
 	drawer.MouseLeave:Fire()
-	type_("Faded opacity (◐)", "50")
+	type_("Faded opacity (◊)", "50")
 	is(fader.GroupTransparency, 0.5, "opacity changed")
 
 	-- saved and restored
