@@ -14,6 +14,7 @@ export type Options = {
 	Show: boolean?, -- default true
 	Pinned: boolean?,
 }
+export type First = { Show: boolean?, Pinned: boolean? }
 export type Context = {
 	gui: ScreenGui,
 	container: Frame, -- where they line up until dragged
@@ -33,7 +34,7 @@ export type Overlay = {
 }
 export type Overlays = {
 	Add: (options: Options) -> Overlay,
-	AddPerformance: () -> Overlay,
+	AddPerformance: (options: First?) -> Overlay,
 	Layout: () -> (), -- the panel opened, closed or moved
 	Update: () -> (), -- texts
 	Reset: () -> (),
@@ -201,9 +202,12 @@ function Overlays.New(context: Context): Overlays
 			layoutAll()
 			return entry.overlay
 		end,
-		AddPerformance = function()
+		AddPerformance = function(options)
+			local first: First = options or {}
 			local entry = add({
 				Name = "Performance",
+				Show = first.Show,
+				Pinned = first.Pinned,
 				Text = function()
 					return text
 				end,

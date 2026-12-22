@@ -15,7 +15,7 @@ local Speed = Main:AddSlider({
 Speed:Set(75)
 ```
 
-See [example.lua](example.lua) for a small script to start from.
+To make a script, start from the [starter template](#starter-template): it has all the built-in tabs. To let an AI write it, update it, or move it from another UI library, use one of the [prompts](#for-ai-assistants). [example.lua](example.lua) is a smaller script.
 
 ## Playground
 
@@ -114,7 +114,7 @@ Window:AddPerformanceOverlay() -- FPS, frame times, memory
 Window:AddOverlay({ Name = "Clock", Text = function() return os.date("%X") end, Pinned = true })
 ```
 
-An overlay is a small window over the game. Its text function runs once a second and after every change. Overlays show while the panel is open, and pinned ones (📌) stay when it closes. `Show = false` starts one hidden.
+An overlay is a small window over the game. Its text function runs once a second and after every change. Overlays show while the panel is open, and pinned ones (📌) stay when it closes. `Show = false` starts one hidden; `AddPerformanceOverlay` takes `Show` and `Pinned` too.
 
 ## Controls
 
@@ -161,6 +161,188 @@ For your script's own data, `DrawerUI.Storage.Get(key, default)`, `.Set(key, val
 
 The window goes in `gethui()`, or `CoreGui` if the executor has no `gethui`. Neither is open to a normal LocalScript. To use it in Studio, put `dist/DrawerUI.lua` in a ModuleScript, `require` it, and pass `Parent = Players.LocalPlayer.PlayerGui` and an `AttributeStore`.
 
+## For AI assistants
+
+### A prompt to give your AI: new script
+
+Copy this into your AI chat and fill in the last two lines. If your AI can't open links, paste this whole README after the prompt.
+
+```text
+Write a Roblox script (for an executor) that uses the roblox-drawer-ui library for its menu.
+First read https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/main/README.md, mainly the "For AI assistants" section.
+- Start from its starter template and keep the loadstring line exactly as the template has it.
+- Keep all the built-in tabs from the template (Layout, Overlays, Logs, Profiles, Settings). They already let me change the panel's shape, theme, size and key, and save several sets of settings, so don't build your own versions of those.
+- Don't set Mode, Edge, Tabs, TabSize, Theme, PadFocus or PadTabs in CreateWindow: I want the library's default look.
+- Follow every rule in its Rules list: its own Title, FileStore name and ToggleKey, a Flag on every setting, grey out dependent settings with Disabled, call apply() at startup and on change, clean up when the window is destroyed.
+- Put every option the script has in the panel, each with a sensible default.
+- If there is something worth seeing while playing (a counter, a status), show it in an overlay.
+- Give me the whole script in one code block.
+
+The game: <name or link>
+It should: <what you want it to do>
+```
+
+### A prompt to give your AI: update an old script
+
+For a script that already uses this library. Copy this into your AI chat and paste your whole script after it. If your AI can't open links, paste this README too.
+
+```text
+Update my Roblox script below to the newest version of the roblox-drawer-ui library.
+First read https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/main/README.md, mainly the "For AI assistants" section.
+- Change the line that loads the library to exactly the one in the README's starter template. If the library is pasted into the script instead, replace that copy with the line.
+- Go through the README's "Changes that need edits" list and fix everything in it that applies.
+- Don't lose my saved settings: keep the FileStore name, and every Flag and Default, as they are.
+- Add the built-in tabs it doesn't have yet, last and in the template's order: Layout, Overlays, Logs, Profiles, Settings.
+- If the script has its own controls for the panel's theme, size, position or key, its own config or profile saving, or its own FPS counter or status window, replace them with the built-in tabs and overlays. Tell me which saved values that loses, if any.
+- Give every setting a Flag, or profiles and saving will skip it.
+- Use the library's default look: remove Mode, Edge, Tabs, TabSize, Theme, PadFocus and PadTabs from CreateWindow if the script sets them.
+- Fix anything that breaks the README's Rules list.
+- Don't change what the script does in the game.
+- Give me the whole script in one code block, then a short list of what you changed and anything I have to set again.
+
+My script:
+<paste the whole script here>
+```
+
+### A prompt to give your AI: move a script from another UI library
+
+For a script that uses a different menu, or one it draws itself. Copy this into your AI chat and paste your whole script after it. If your AI can't open links, paste this README too.
+
+```text
+Move my Roblox script below from its current UI to the roblox-drawer-ui library.
+First read https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/main/README.md, mainly the "For AI assistants" section and its "Moving from another library" table.
+- First list every control the old menu has (name, type, default, range or options, what it does). Then make sure each one is in the new menu.
+- Start from the README's starter template and keep its loadstring line exactly. Remove the old UI library, its loadstring line and any UI the script draws itself.
+- Keep all the built-in tabs from the template (Layout, Overlays, Logs, Profiles, Settings). They replace the old menu's theme, menu key, config and profile pages, so don't port those.
+- Move on-screen counters, watermarks and status text into overlays, notifications into Window:Toast, and useful print() lines into Window:Log.
+- Keep the old names, defaults, ranges, increments and options. If the old library had flags, keep the same names.
+- Don't set Mode, Edge, Tabs, TabSize, Theme, PadFocus or PadTabs in CreateWindow: I want the library's default look.
+- Follow every rule in the README's Rules list.
+- Don't change what the script does in the game.
+- Give me the whole script in one code block, then the list of controls with where each one went, and anything that has no match.
+
+My script:
+<paste the whole script here>
+```
+
+### Starter template
+
+Every built-in tab, with one control as an example. Fill in the tabs in the middle.
+
+```lua
+local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/main/dist/DrawerUI.lua"))()
+
+local Window = DrawerUI:CreateWindow({
+	Title = "My script", -- unique per script: running it again replaces the window with this title
+	Version = "1.0",
+	ToggleKey = "F6", -- pick one no other script uses
+	Search = true,
+	Store = DrawerUI.FileStore("my-script"), -- unique per script
+})
+
+local Enabled, Every
+local function apply()
+	-- Do the script's work from the controls' values. Runs at the start and after every change.
+	Window:Log(if Enabled:Get() then `On, every {Every:Get()} s` else "Off")
+end
+
+local Main = Window:AddTab({ Name = "Main", Icon = "🏠", Open = true })
+Enabled = Main:AddToggle({ Name = "Enabled", Default = false, Flag = "enabled", Callback = apply })
+Every = Main:AddSlider({
+	Name = "Every", Min = 0.5, Max = 10, Increment = 0.5, Suffix = " s", Default = 1, Flag = "every", Callback = apply,
+	Disabled = function() return not Enabled:Get() end, -- greyed out while the switch is off
+})
+
+Window:AddPerformanceOverlay({ Show = false }) -- the user can turn it on in the Overlays tab
+Window:AddOverlay({ Name = "My script", Show = false, Text = function() return if Enabled:Get() then "On" else "Off" end })
+
+-- The built-in tabs, last
+Window:AddLayoutTab() -- drawer or floating window, tab bar, sizes
+Window:AddOverlaysTab() -- show and pin the overlays
+Window:AddLogsTab()
+Window:AddProfilesTab() -- several sets of settings to switch between
+Window:AddSettingsTab() -- theme, size, key, export / import / reset
+
+Window.Gui.Destroying:Connect(function()
+	-- The window is gone, or the script was run again: stop loops, disconnect events, undo changes to the game
+end)
+
+apply() -- once at the start
+```
+
+### Every control in one line
+
+`Main` is a tab. A row, and the window itself, have the same methods.
+
+```lua
+local Switch = Main:AddToggle({ Name = "Switch", Default = true, Flag = "switch" })                    -- true / false
+Main:AddSlider({ Name = "Amount", Min = 0, Max = 100, Increment = 5, Suffix = "%", Default = 40, Flag = "amount" })
+Main:AddSlider({ Name = "Speed", Min = 0.5, Max = 3, Increment = 0.25, Default = 1, Flag = "speed", Format = function(v) return v .. "x" end, Presets = { 1, 1.5, 2 } })
+local Mode = Main:AddDropdown({ Name = "Mode", Options = { { "a", "Option A" }, { "b", "Option B" } }, Default = "a", Flag = "mode" }) -- "a" or "b"
+Main:AddMultiDropdown({ Name = "Pick any", Options = { "x", "y", "z" }, Default = { "x" }, Flag = "picks" }) -- a list
+Main:AddColorPicker({ Name = "Highlight", Default = Color3.fromHex("#ff6b6b"), Flag = "highlight" })   -- a Color3
+Main:AddPalette({ Name = "Palette", Max = 8, Default = { Color3.new(1, 1, 1) }, Flag = "palette" })    -- a list of Color3
+Main:AddKeybind({ Name = "Run key", Default = "Alt+Shift+R", Flag = "runKey", Pressed = function() Window:Toast("Pressed") end }) -- text
+Main:AddTextbox({ Name = "Name", Placeholder = "Anyone", MaxLength = 40, Flag = "name" })              -- text; Rows = 4 for several lines
+Main:AddButton({ Name = "Run now", Callback = function() task.wait(1) Window:Toast("Done", "Success") end }) -- a spinner while it runs
+Main:AddButton({ Name = "Clear", Confirm = "Really clear everything?", Callback = function() end })
+Main:AddBox({ Name = "Result", Text = function() return "Any longer text" end })
+Main:AddLabel(function() return if Switch:Get() then "It is on" else "It is off" end)
+local Row = Main:AddRow() -- side by side
+Row:AddToggle({ Name = "Left", Flag = "left" })
+Row:AddToggle({ Name = "Right", Flag = "right", Info = "A tooltip", Disabled = function() return not Switch:Get() end })
+Mode:SetOptions({ "c", "d" }) -- change a dropdown's options later
+```
+
+### Rules
+
+- Load the library with the template's line. Don't paste the library into the script.
+- Every script gets its own `Title`, `FileStore` name and `ToggleKey`. Two scripts with one title replace each other's window. Don't use `\` as the key (Roblox uses it), nor Escape (scripts can't take it over).
+- Add all five built-in tabs to every script, after its own tabs. Leave one out only if the user asks. Don't build your own theme, menu key, menu size, config, profile or log page, and don't draw your own HUD: use `AddOverlay`.
+- Leave `Mode`, `Edge`, `Tabs`, `TabSize`, `Theme`, `PadFocus` and `PadTabs` out of `CreateWindow` unless the user asks for another look.
+- Give every setting a `Flag`, unique in the script. Without one it isn't saved, exported or part of a profile. Flags starting with `ui` belong to the panel.
+- Never rename a `Flag` or the `FileStore` name in an update: the user's saved value would be lost.
+- A `Callback` runs on a change, and once shortly after the start if a saved value replaced the default. It doesn't run for a value that is still the default, so also call `apply()` once at the end of the script.
+- Switching profiles, importing and reset run the `Callback` of every control that changes. So `apply()` must be safe to run many times: set things from the values, don't add to what is there, and don't start a second loop.
+- Read values with `:Get()` when you need them, so a profile switch reaches running loops too. Don't keep copies.
+- Saved and imported values are already checked against each control. Do check anything the script reads from the game.
+- Clean up in `Window.Gui.Destroying`: loops, connections, highlights, changed properties. The library only removes its own.
+- Keep `Text`, `Disabled` and `Format` functions quick and without waiting. They run after every change, and an overlay's text also once a second.
+- A button's `Callback` may wait or error: the button shows a spinner, and an error goes to a toast and the log.
+- Don't use a textbox for passwords or keys: values are saved as plain text.
+
+### Moving from another library
+
+| There | Here |
+|---|---|
+| Window, tab | `CreateWindow`, `AddTab` |
+| Section, group box | a tab of its own, or an `AddLabel` above its controls |
+| Toggle, checkbox | `AddToggle` |
+| Slider | `AddSlider` |
+| Dropdown; one with several choices | `AddDropdown`; `AddMultiDropdown` |
+| Refreshing a dropdown's options | `Dropdown:SetOptions(options)` |
+| Input | `AddTextbox` |
+| Keybind | `AddKeybind`: its value is text like `"Ctrl+T"`, and `Pressed` runs once per press. There is no hold mode. |
+| Color picker | `AddColorPicker`. There is no transparency: add a slider for it. |
+| Button, paragraph | `AddButton`, `AddLabel` or `AddBox` |
+| Two columns | `AddRow` |
+| Notification | `Window:Toast(message, level, seconds)` |
+| Watermark, FPS counter, keybind list | `AddOverlay`, `AddPerformanceOverlay` |
+| Config or save manager | `Store`, `AddProfilesTab`, and export / import in `AddSettingsTab` |
+| Theme manager, menu key | `AddSettingsTab` |
+| A flags or options table (`Flags.x.Value`) | the control's `:Get()`, or `Window:Get("x")` |
+| Unload, destroy | `Window:Destroy()`, and clean up in `Window.Gui.Destroying` |
+
+Settings saved by the other library aren't read. The user sets them once more, or you can pass them to `Window:ImportSettings({ flag = value })`.
+
+### Changes that need edits
+
+The library loads its newest version, so these can affect a script written earlier:
+
+- **1.5:** none. New: `AddProfilesTab`, `SetOptions`.
+- **1.4:** a button's `Confirm` is the question shown in a dialog, not the button's text for a second press. Change "Press again to reset" to "Really reset?". With `Pages = false`, sections start collapsed: add `Open = true` to a tab to start it expanded.
+- **1.3:** a keybind's value is text such as `"T"` or `"Ctrl+T"`, not an `Enum.KeyCode`: use `:Get()` without `.Name`.
+
 ## Source
 
 - `src/Config.luau`: theme tokens, palettes, stores, value checks
@@ -170,4 +352,4 @@ The window goes in `gethui()`, or `CoreGui` if the executor has no `gethui`. Nei
 - `src/Overlays.luau`: the small windows over the game
 - `src/Controller.luau`: the API, tweens, input, saving, cleanup
 
-`node build.mjs` bundles them into `dist/DrawerUI.lua`. Test with `lune run tests/smoke`, and the same for `playground`, `layout`, `extras`, `controls` and `profiles`. Type-check with `luau-lsp analyze --definitions=globalTypes.d.luau --definitions=executor.d.luau src` ([globalTypes.d.luau](https://github.com/JohnnyMorganz/luau-lsp/blob/main/scripts/globalTypes.d.luau)).
+`node build.mjs` bundles them into `dist/DrawerUI.lua`. Test with `lune run tests/smoke`, and the same for `playground`, `layout`, `extras`, `controls`, `profiles` and `readme` (the code in this file). Type-check with `luau-lsp analyze --definitions=globalTypes.d.luau --definitions=executor.d.luau src` ([globalTypes.d.luau](https://github.com/JohnnyMorganz/luau-lsp/blob/main/scripts/globalTypes.d.luau)).

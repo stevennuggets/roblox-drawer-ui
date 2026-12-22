@@ -145,7 +145,7 @@ export type Window = Controls & {
 	AddOverlaysTab: (self: any) -> (), -- show and pin each overlay
 	AddLogsTab: (self: any) -> (), -- what Log wrote, with a filter
 	AddOverlay: (self: any, options: Overlays.Options) -> (), -- a small window over the game
-	AddPerformanceOverlay: (self: any) -> (), -- FPS, frame times, memory
+	AddPerformanceOverlay: (self: any, options: Overlays.First?) -> (), -- FPS, frame times, memory
 	-- level: "Info" (default) | "Success" | "Warn" | "Error"
 	Toast: (self: any, message: string, level: string?, seconds: number?) -> (), -- 0 seconds: stays until clicked
 	Log: (self: any, message: string, level: string?) -> (),
@@ -2425,8 +2425,8 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 	window.AddOverlay = function(_: any, overlayOptions: Overlays.Options)
 		addOverlay(overlays.Add(overlayOptions))
 	end
-	window.AddPerformanceOverlay = function()
-		addOverlay(overlays.AddPerformance())
+	window.AddPerformanceOverlay = function(_: any, first: Overlays.First?)
+		addOverlay(overlays.AddPerformance(first))
 	end
 	window.Toast = function(_: any, message: string, level: string?, seconds: number?)
 		toast(tostring(message), level, seconds)

@@ -3,7 +3,7 @@ local Config = (function()
 -- Theme tokens, saved-state types and value checks. Nothing in here touches the UI.
 local HttpService = game:GetService("HttpService")
 
-local Config = { Version = "1.5.0" }
+local Config = { Version = "1.5.1" }
 
 local function palette(hex: { [string]: string }): { [string]: Color3 }
 	local colors = {}
@@ -1993,6 +1993,7 @@ type Options = {
 	Show: boolean?, -- default true
 	Pinned: boolean?,
 }
+type First = { Show: boolean?, Pinned: boolean? }
 type Context = {
 	gui: ScreenGui,
 	container: Frame, -- where they line up until dragged
@@ -2012,7 +2013,7 @@ type Overlay = {
 }
 type Overlays = {
 	Add: (options: Options) -> Overlay,
-	AddPerformance: () -> Overlay,
+	AddPerformance: (options: First?) -> Overlay,
 	Layout: () -> (), -- the panel opened, closed or moved
 	Update: () -> (), -- texts
 	Reset: () -> (),
@@ -2180,9 +2181,12 @@ function Overlays.New(context: Context): Overlays
 			layoutAll()
 			return entry.overlay
 		end,
-		AddPerformance = function()
+		AddPerformance = function(options)
+			local first: First = options or {}
 			local entry = add({
 				Name = "Performance",
+				Show = first.Show,
+				Pinned = first.Pinned,
 				Text = function()
 					return text
 				end,
@@ -2371,7 +2375,7 @@ type Window = Controls & {
 	AddOverlaysTab: (self: any) -> (), -- show and pin each overlay
 	AddLogsTab: (self: any) -> (), -- what Log wrote, with a filter
 	AddOverlay: (self: any, options: Overlays.Options) -> (), -- a small window over the game
-	AddPerformanceOverlay: (self: any) -> (), -- FPS, frame times, memory
+	AddPerformanceOverlay: (self: any, options: Overlays.First?) -> (), -- FPS, frame times, memory
 	-- level: "Info" (default) | "Success" | "Warn" | "Error"
 	Toast: (self: any, message: string, level: string?, seconds: number?) -> (), -- 0 seconds: stays until clicked
 	Log: (self: any, message: string, level: string?) -> (),
@@ -4651,8 +4655,8 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 	window.AddOverlay = function(_: any, overlayOptions: Overlays.Options)
 		addOverlay(overlays.Add(overlayOptions))
 	end
-	window.AddPerformanceOverlay = function()
-		addOverlay(overlays.AddPerformance())
+	window.AddPerformanceOverlay = function(_: any, first: Overlays.First?)
+		addOverlay(overlays.AddPerformance(first))
 	end
 	window.Toast = function(_: any, message: string, level: string?, seconds: number?)
 		toast(tostring(message), level, seconds)
