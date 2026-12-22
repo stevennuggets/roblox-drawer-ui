@@ -7,3 +7,5 @@ declare function writefile(path: string, content: string): ()
 declare function isfile(path: string): boolean
 declare function isfolder(path: string): boolean
 declare function makefolder(path: string): ()
+declare function queue_on_teleport(code: string): ()
+declare function queueonteleport(code: string): ()

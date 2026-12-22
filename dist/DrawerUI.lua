@@ -3,7 +3,7 @@ local Config = (function()
 -- Theme tokens, saved-state types and value checks. Nothing in here touches the UI.
 local HttpService = game:GetService("HttpService")
 
-local Config = { Version = "1.16.0" }
+local Config = { Version = "1.17.0" }
 
 local function palette(hex: { [string]: string }): { [string]: Color3 }
 	local colors = {}
@@ -3259,6 +3259,44 @@ end
 return Profiles
 end)()
 
+local AutoLoad = (function()
+-- Runs the script again after a teleport to another place or server. The executor keeps the code until then.
+local Players = game:GetService("Players")
+
+local AutoLoad = {}
+
+-- nil if this executor can't
+AutoLoad.Queue = (queue_on_teleport or queueonteleport) :: ((code: string) -> ())?
+
+-- source: a link to the script, or code that runs it
+local function codeFor(source: string): string
+	local run = if string.find(source, "^https?://%S+$") then `loadstring(game:HttpGet("{source}"))()` else source
+	return `if not game:IsLoaded() then game.Loaded:Wait() end\n{run}`
+end
+
+-- leaving: runs for every teleport, also without a source
+function AutoLoad.Watch(source: string?, isOn: () -> boolean, leaving: () -> ()): RBXScriptConnection?
+	local player = Players.LocalPlayer
+	if not player then
+		return nil
+	end
+	local queued = false
+	return player.OnTeleport:Connect(function(state)
+		if state == Enum.TeleportState.Failed then
+			return
+		end
+		leaving()
+		-- Only now, and once: this fires several times, and what is queued can't be taken back
+		if source and AutoLoad.Queue and not queued and isOn() then
+			queued = true
+			AutoLoad.Queue(codeFor(source))
+		end
+	end)
+end
+
+return AutoLoad
+end)()
+
 local BuiltinTabs = (function()
 -- The Layout and Settings tabs. They use the same controls a script does; the controller applies what they change.
 local HttpService = game:GetService("HttpService")
@@ -3292,6 +3330,7 @@ type Look = {
 	PadToggle: string, -- gamepad buttons, see Config.CleanPadKey
 	PadFocus: string, -- "Fill" | "Outline"
 	PadTabs: boolean,
+	RunAgain: boolean, -- after a teleport, see AutoLoad
 }
 type Actions = {
 	Apply: () -> (),
@@ -3466,7 +3505,7 @@ function BuiltinTabs.Profiles(tab: any, profiles: Profiles.Profiles, toast: (mes
 	tab:AddLabel("Changes are saved to the current profile as you make them. The panel's own theme, size and layout are the same in every profile.")
 end
 
-function BuiltinTabs.Settings(tab: any, look: Look, defaults: Look, actions: Actions, gamepad: boolean)
+function BuiltinTabs.Settings(tab: any, look: Look, defaults: Look, actions: Actions, gamepad: boolean, autoLoad: boolean)
 	local function add(method: string, key: string, options: { [string]: any })
 		tab[method](tab, field(look, defaults, key, actions.Apply, options))
 	end
@@ -3479,6 +3518,15 @@ function BuiltinTabs.Settings(tab: any, look: Look, defaults: Look, actions: Act
 	if gamepad then
 		add("AddDropdown", "PadFocus", { Name = "Gamepad highlight", Options = { { "Outline", "White outline" }, { "Fill", "Filled with the accent color" } } })
 		add("AddToggle", "PadTabs", { Name = "Gamepad can move onto the tabs", Info = "Off: the D-pad and stick skip the tab bar. LB / RB always switch tabs." })
+	end
+	if autoLoad then
+		add("AddToggle", "RunAgain", {
+			Name = "Auto load after a teleport",
+			Disabled = AutoLoad.Queue == nil,
+			Info = if AutoLoad.Queue
+				then "Runs this script again when the game moves you to another place or server. Not when you join a game yourself."
+				else "This executor can't run scripts after a teleport",
+		})
 	end
 
 	tab:AddButton({
@@ -3697,6 +3745,8 @@ type WindowOptions = {
 	Columns: boolean?, -- true or false: always or never show every section side by side
 	Status: string?,
 	Version: string?, -- of your script, shown above the log
+	-- A link to your script, or code that runs it. Adds a switch to the Settings tab that runs it again after a teleport.
+	AutoLoad: string?,
 	OnChange: ((key: string, value: any) -> ())?, -- any control changed. key: its Flag, or its Name without one
 	OnToggle: ((open: boolean) -> ())?,
 	-- The window goes away, or the script was run again: stop loops, disconnect, undo changes to the game.
@@ -3830,6 +3880,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		PadToggle = padToggle,
 		PadFocus = "Fill",
 		PadTabs = false,
+		RunAgain = false,
 	}
 	for _, part in { layout, look } :: { any } do
 		for key in part do
@@ -3923,6 +3974,12 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 	local function queueSave()
 		if not saving and not destroyed then
 			saving = task.delay(Theme.SaveDelay, saveNow)
+		end
+	end
+	local function saveWaiting() -- for when there is no later
+		if saving then
+			task.cancel(saving)
+			saveNow()
 		end
 	end
 
@@ -4766,6 +4823,13 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		end),
 	}
 
+	local teleports = AutoLoad.Watch(options.AutoLoad, function()
+		return look.RunAgain
+	end, saveWaiting)
+	if teleports then
+		table.insert(connections, teleports)
+	end
+
 	local window = {} :: any
 
 	local function destroy()
@@ -4773,10 +4837,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 			return
 		end
 		destroyed = true
-		if saving then -- first: a script that switches its controls off in OnDestroy doesn't mean the user's settings
-			task.cancel(saving)
-			saveNow()
-		end
+		saveWaiting() -- first: a script that switches its controls off in OnDestroy doesn't mean the user's settings
 		messages.Cancel()
 		keys.Destroy()
 		if options.OnDestroy then
@@ -6048,7 +6109,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 				queueSave()
 				applyLook()
 			end,
-		}, gamepad)
+		}, gamepad, options.AutoLoad ~= nil)
 	end
 	window.Open = function()
 		show(true)

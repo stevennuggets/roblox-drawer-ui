@@ -622,4 +622,54 @@ h.test(function()
 	hold()
 	is(W:Get("s"), 206, "not after the gamepad is gone")
 	W:Destroy()
+
+	-- running again after a teleport
+	local teleport = services.Players.LocalPlayer.OnTeleport
+	local State = Enum.TeleportState
+	local queue = {}
+	local function make(title, source)
+		return run(`local W = DrawerUI:CreateWindow(\{ Title = "{title}", Store = DrawerUI.FileStore("{title}"), AutoLoad = {source} }) `
+			.. [[W:AddTab({ Name = "t" }):AddToggle({ Name = "s", Flag = "s" }) W:AddSettingsTab() return W]])
+	end
+	local NAME = "Auto load after a teleport"
+	W = make("tp", '"https://x.y/s.lua"')
+	is(root:find("DrawerUI_tp"):find(NAME):find("Disabled").Visible, true, "greyed out if the executor can't")
+	W:Destroy()
+	env.queue_on_teleport = function(code) table.insert(queue, code) end
+	W = make("tp", '"https://x.y/s.lua"')
+	is(root:find("DrawerUI_tp"):find(NAME):find("Disabled").Visible, false, "else not")
+	teleport:Fire(State.Started)
+	is(#queue, 0, "off at first")
+	W:Set("uiRunAgain", true)
+	W:Set("s", true)
+	teleport:Fire(State.Failed)
+	is(#queue, 0, "a failed teleport doesn't count")
+	teleport:Fire(State.Started)
+	teleport:Fire(State.InProgress)
+	is(#queue, 1, "queued once")
+	is(saved("tp").profiles.Default.s, true, "changes are saved before leaving")
+	local ran = 0
+	local waited = false
+	local after = setmetatable({
+		game = { IsLoaded = function() return false end, Loaded = { Wait = function() waited = true end }, HttpGet = function(_, link) return link end },
+		loadstring = function(link) is(link, "https://x.y/s.lua", "the link") return function() ran += 1 end end,
+	}, { __index = env })
+	luau.load(queue[1], { environment = after })()
+	is(`{ran} {waited}`, "1 true", "the queued code runs the link, once the game has loaded")
+	W = make("tp", '"https://x.y/s.lua"') -- run again: the old window must not queue too
+	task.wait(0.05)
+	teleport:Fire(State.Started)
+	is(#queue, 2, "still on after running again, and only the new window queues")
+	W:Destroy()
+	teleport:Fire(State.Started)
+	is(#queue, 2, "not once it is destroyed")
+	W = make("tp2", "'print(1)'")
+	W:Set("uiRunAgain", true)
+	teleport:Fire(State.Started)
+	is(string.match(queue[3], "\n(.*)"), "print(1)", "code is taken as it is")
+	W:Destroy()
+	W = make("tp3", "nil")
+	is(root:find("DrawerUI_tp3"):find(NAME), nil, "no switch without AutoLoad")
+	W:Destroy()
+	env.queue_on_teleport = nil
 end)

@@ -3,7 +3,7 @@
 A slide-in settings drawer for Roblox scripts, ported from [userscript-drawer-ui](https://github.com/stevennuggets/userscript-drawer-ui). One file, loaded with `loadstring`.
 
 ```lua
-local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.16.0/dist/DrawerUI.lua"))()
+local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.17.0/dist/DrawerUI.lua"))()
 
 local Window = DrawerUI:CreateWindow({ Title = "My menu", Store = DrawerUI.FileStore("my-menu") })
 local Main = Window:AddTab({ Name = "Main", Icon = "🏠" })
@@ -40,6 +40,7 @@ loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-
 | `OnChange(key, value)` | any control changed. `key` is its `Flag`, or its `Name` without one |
 | `OnToggle(open)` | the panel opened or closed |
 | `OnDestroy()` | the window goes away, or the script was run again: clean up here |
+| `AutoLoad` | a link to your script, or code that runs it: see [Auto load](#auto-load) |
 | `Columns` | `true` / `false`: always / never show every section side by side |
 | `Gamepad`, `TabKeys`, `Hints`, `Handle` | `false` turns off the gamepad, Q / E, the bar with the keys, or the button that opens the panel (it still shows when the user clears the open key) |
 | `Parent` | see [Executor or Studio](#executor-or-studio) |
@@ -88,7 +89,7 @@ Call the built-in tabs last, so they come after your own:
 - **Overlays:** switches to show and pin each overlay.
 - **Layout:** drawer or floating window, edge, tab bar side, tab sizes and names, one page per tab or one long list, pane sizes, width and height, faded opacity.
 - **Profiles:** switch between sets of settings; make, rename, delete, export and import them.
-- **Settings:** theme, accent color, size, corner radius, reduce motion, the open / close key and gamepad buttons, gamepad highlight and reset.
+- **Settings:** theme, accent color, size, corner radius, reduce motion, the open / close key and gamepad buttons, gamepad highlight, auto load and reset.
 
 Opens with the key or the button at the top right. Closes with the key, ✕, a click outside, or Escape. Q / E switch tabs.
 Scripts can't take Escape over, so it opens the Roblox menu as well as closing the drawer.
@@ -164,6 +165,17 @@ A store is `{ Load = () -> saved?, Save = (saved) -> () }`, and both may yield. 
 
 For your script's own data, `DrawerUI.Storage.Get(key, default)`, `.Set(key, value)` and `.Remove(key)` keep JSON values in `DrawerUI/storage.data.json`. Every script using this library shares that file, so start your keys with your script's name.
 
+## Auto load
+
+With `AutoLoad`, the Settings tab gets a switch that runs your script again when the game teleports the player to another place or server. It is off until the user turns it on, and greyed out in an executor without `queue_on_teleport`. Give it the link your script is loaded from, or code that runs a file in the executor's workspace folder:
+
+```lua
+AutoLoad = "https://example.com/my-script.lua"
+AutoLoad = 'loadstring(readfile("my-script.lua"))()'
+```
+
+It doesn't start the script when the player joins a game themselves. For that, put the script in the executor's autoexec folder, if it has one. The last used profile and all settings load by themselves either way.
+
 ## Executor or Studio
 
 The window goes in `gethui()`, or `CoreGui` if the executor has no `gethui`. Neither is open to a normal LocalScript. To use it in Studio, put `dist/DrawerUI.lua` in a ModuleScript, `require` it, and pass `Parent = Players.LocalPlayer.PlayerGui` and an `AttributeStore`.
@@ -172,7 +184,7 @@ The window goes in `gethui()`, or `CoreGui` if the executor has no `gethui`. Nei
 
 ### A prompt to give your AI: new script
 
-Copy this into your AI chat and fill in the last two lines. If your AI can't open links, paste this whole README after the prompt.
+Copy this into your AI chat and fill in the last three lines. If your AI can't open links, paste this whole README after the prompt.
 
 ```text
 Write a Roblox script (for an executor) that uses the roblox-drawer-ui library for its menu.
@@ -184,15 +196,17 @@ First read https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/main
 - Put every option the script has in the panel, each with a sensible default.
 - Make every key the script uses an AddKeybind, and give each a gamepad button too with Pad, so I can play with either.
 - If there is something worth seeing while playing (a counter, a status), show it in an overlay.
+- If I give the script's link or file below, set AutoLoad in CreateWindow the way the README's "Auto load" section shows, else leave AutoLoad out.
 - Give me the whole script in one code block.
 
 The game: <name or link>
 It should: <what you want it to do>
+The script's link, or its file in my executor's workspace folder: <link, file name, or none>
 ```
 
 ### A prompt to give your AI: update an old script
 
-For a script that already uses this library. Copy this into your AI chat and paste your whole script after it. If your AI can't open links, paste this README too.
+For a script that already uses this library. Copy this into your AI chat, fill in the link if there is one, and paste your whole script after it. If your AI can't open links, paste this README too.
 
 ```text
 Update my Roblox script below to the newest version of the roblox-drawer-ui library.
@@ -207,16 +221,19 @@ First read https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/main
 - Add gamepad support: give every AddKeybind a Pad. If the script reads keys, mouse buttons or gamepad buttons itself, make those AddKeybinds too, with the old key as Default and the old gamepad button as Pad.
 - Use the library's default look: remove Mode, Edge, Tabs, TabSize, Theme, PadFocus and PadTabs from CreateWindow if the script sets them.
 - Fix anything that breaks the README's Rules list.
+- If I give the script's link or file below, set AutoLoad in CreateWindow the way the README's "Auto load" section shows, else leave AutoLoad out.
+- If the script calls queue_on_teleport itself to start again, remove that when you set AutoLoad.
 - Don't change what the script does in the game.
 - Give me the whole script in one code block, then a short list of what you changed, the gamepad button of each keybind, and anything I have to set again.
 
+The script's link, or its file in my executor's workspace folder: <link, file name, or none>
 My script:
 <paste the whole script here>
 ```
 
 ### A prompt to give your AI: move a script from another UI library
 
-For a script that uses a different menu, or one it draws itself. Copy this into your AI chat and paste your whole script after it. If your AI can't open links, paste this README too.
+For a script that uses a different menu, or one it draws itself. Copy this into your AI chat, fill in the link if there is one, and paste your whole script after it. If your AI can't open links, paste this README too.
 
 ```text
 Move my Roblox script below from its current UI to the roblox-drawer-ui library.
@@ -230,9 +247,12 @@ First read https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/main
 - The one exception: combine a minimum and a maximum slider for the same thing into one AddRangeSlider, with the old two defaults as its Default. Make sure the script reads both ends from it.
 - Don't set Mode, Edge, Tabs, TabSize, Theme, PadFocus or PadTabs in CreateWindow: I want the library's default look.
 - Follow every rule in the README's Rules list.
+- If I give the script's link or file below, set AutoLoad in CreateWindow the way the README's "Auto load" section shows, else leave AutoLoad out.
+- If the script calls queue_on_teleport itself to start again, remove that when you set AutoLoad.
 - Don't change what the script does in the game.
 - Give me the whole script in one code block, then the list of controls with where each one went, the gamepad button of each keybind, and anything that has no match.
 
+The script's link, or its file in my executor's workspace folder: <link, file name, or none>
 My script:
 <paste the whole script here>
 ```
@@ -242,7 +262,7 @@ My script:
 Every built-in tab, with one control as an example. Fill in the tabs in the middle.
 
 ```lua
-local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.16.0/dist/DrawerUI.lua"))()
+local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.17.0/dist/DrawerUI.lua"))()
 
 local Window = DrawerUI:CreateWindow({
 	Title = "My script", -- unique per script: running it again replaces the window with this title
@@ -250,6 +270,7 @@ local Window = DrawerUI:CreateWindow({
 	ToggleKey = "F6", -- pick one no other script uses
 	Search = true,
 	Store = DrawerUI.FileStore("my-script"), -- unique per script
+	-- AutoLoad = "https://…", -- the link this script is loaded from, if it has one
 	OnDestroy = function()
 		-- The window is gone, or the script was run again: stop loops, disconnect events, undo changes to the game
 	end,
@@ -317,6 +338,7 @@ Mode:SetOptions({ "c", "d" }) -- change a dropdown's options later
 - Use one `AddRangeSlider` for a minimum and a maximum of the same thing, not two sliders. In a script that already uses this library, leave an existing pair as it is unless the user agrees: combining it loses both saved values.
 - Read the script's keys, mouse buttons and gamepad buttons only through `AddKeybind`, with `Pressed`, `Released` or `:IsHeld()`, so the user can change them. Don't read them from `UserInputService` or `ContextActionService`.
 - Give every `AddKeybind` a `Pad`, unique in the script. Games use most single buttons, and both would happen, so prefer two together, such as `"ButtonL1+ButtonX"`. For something held while aiming or moving, use one button that fits it, such as `"ButtonL2"`. Not `"DPadDown+ButtonR3"`, which opens the panel, nor `ButtonSelect` and `ButtonStart`, which are Roblox's.
+- Set `AutoLoad` only to a link or file the user gave you: don't make one up. With it, don't call `queue_on_teleport` yourself, or the script runs twice.
 - Leave `PadToggle` out of `CreateWindow` unless the user asks for other buttons.
 - Never rename a `Flag` or the `FileStore` name in an update: the user's saved value would be lost.
 - A `Callback` runs on a change, and once shortly after the start if a saved value replaced the default. It doesn't run for a value that is still the default, so also call `apply()` once at the end of the script.
@@ -351,6 +373,8 @@ Mode:SetOptions({ "c", "d" }) -- change a dropdown's options later
 | Notification | `Window:Toast(message, level, seconds)` |
 | Watermark, FPS counter, keybind list | `AddOverlay`, `AddPerformanceOverlay` |
 | Config or save manager | `Store` and `AddProfilesTab`, which also exports and imports |
+| Auto load config | nothing to do: the last used profile loads by itself |
+| `queue_on_teleport` for the script itself | `AutoLoad` |
 | Theme manager, menu key | `AddSettingsTab` |
 | A flags or options table (`Flags.x.Value`) | the control's `:Get()`, or `Window:Get("x")` |
 | Unload, destroy | `Window:Destroy()`, and clean up in `OnDestroy` |
@@ -361,6 +385,7 @@ Settings saved by the other library aren't read. The user sets them once more, o
 
 A script keeps the version in its loadstring line until you change that line. From 1.6 or older, that line has `main` in it and always loads the newest version: replace it with the template's. When you update, check these:
 
+- **1.17:** none. New: `AutoLoad`. If the script calls `queue_on_teleport` to start itself again, use this instead.
 - **1.16:** none. Controls that `OnDestroy` changes are no longer saved. `Confirm` opens a closed panel while it asks.
 - **1.15:** none. New: `AddRangeSlider`.
 - **1.14:** none. While the panel is open, both sticks are kept from the game.
@@ -387,6 +412,7 @@ A script keeps the version in its loadstring line until you change that line. Fr
 - `src/Messages.luau`: toasts and questions
 - `src/Logs.luau`: the log and its viewers
 - `src/Profiles.luau`: switching, export and import
+- `src/AutoLoad.luau`: running the script again after a teleport
 - `src/Controller.luau`: the API, tweens, input, saving, cleanup
 
 `node check.mjs` bundles them into `dist/DrawerUI.lua`, then runs every test and type check. It needs [lune](https://github.com/lune-org/lune), [luau-lsp](https://github.com/JohnnyMorganz/luau-lsp) and `luau-compile` from [luau](https://github.com/luau-lang/luau) on the PATH. GitHub runs it on every push.

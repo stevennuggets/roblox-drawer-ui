@@ -5,6 +5,7 @@ local GuiService = game:GetService("GuiService")
 local TweenService = game:GetService("TweenService")
 local UserInputService = game:GetService("UserInputService")
 
+local AutoLoad = require("./AutoLoad")
 local Builder = require("./Builder")
 local BuiltinTabs = require("./BuiltinTabs")
 local Config = require("./Config")
@@ -213,6 +214,8 @@ export type WindowOptions = {
 	Columns: boolean?, -- true or false: always or never show every section side by side
 	Status: string?,
 	Version: string?, -- of your script, shown above the log
+	-- A link to your script, or code that runs it. Adds a switch to the Settings tab that runs it again after a teleport.
+	AutoLoad: string?,
 	OnChange: ((key: string, value: any) -> ())?, -- any control changed. key: its Flag, or its Name without one
 	OnToggle: ((open: boolean) -> ())?,
 	-- The window goes away, or the script was run again: stop loops, disconnect, undo changes to the game.
@@ -346,6 +349,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		PadToggle = padToggle,
 		PadFocus = "Fill",
 		PadTabs = false,
+		RunAgain = false,
 	}
 	for _, part in { layout, look } :: { any } do
 		for key in part do
@@ -439,6 +443,12 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 	local function queueSave()
 		if not saving and not destroyed then
 			saving = task.delay(Theme.SaveDelay, saveNow)
+		end
+	end
+	local function saveWaiting() -- for when there is no later
+		if saving then
+			task.cancel(saving)
+			saveNow()
 		end
 	end
 
@@ -1282,6 +1292,13 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		end),
 	}
 
+	local teleports = AutoLoad.Watch(options.AutoLoad, function()
+		return look.RunAgain
+	end, saveWaiting)
+	if teleports then
+		table.insert(connections, teleports)
+	end
+
 	local window = {} :: any
 
 	local function destroy()
@@ -1289,10 +1306,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 			return
 		end
 		destroyed = true
-		if saving then -- first: a script that switches its controls off in OnDestroy doesn't mean the user's settings
-			task.cancel(saving)
-			saveNow()
-		end
+		saveWaiting() -- first: a script that switches its controls off in OnDestroy doesn't mean the user's settings
 		messages.Cancel()
 		keys.Destroy()
 		if options.OnDestroy then
@@ -2564,7 +2578,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 				queueSave()
 				applyLook()
 			end,
-		}, gamepad)
+		}, gamepad, options.AutoLoad ~= nil)
 	end
 	window.Open = function()
 		show(true)

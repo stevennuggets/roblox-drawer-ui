@@ -2,6 +2,7 @@
 -- The Layout and Settings tabs. They use the same controls a script does; the controller applies what they change.
 local HttpService = game:GetService("HttpService")
 
+local AutoLoad = require("./AutoLoad")
 local Config = require("./Config")
 local Profiles = require("./Profiles")
 
@@ -33,6 +34,7 @@ export type Look = {
 	PadToggle: string, -- gamepad buttons, see Config.CleanPadKey
 	PadFocus: string, -- "Fill" | "Outline"
 	PadTabs: boolean,
+	RunAgain: boolean, -- after a teleport, see AutoLoad
 }
 export type Actions = {
 	Apply: () -> (),
@@ -207,7 +209,7 @@ function BuiltinTabs.Profiles(tab: any, profiles: Profiles.Profiles, toast: (mes
 	tab:AddLabel("Changes are saved to the current profile as you make them. The panel's own theme, size and layout are the same in every profile.")
 end
 
-function BuiltinTabs.Settings(tab: any, look: Look, defaults: Look, actions: Actions, gamepad: boolean)
+function BuiltinTabs.Settings(tab: any, look: Look, defaults: Look, actions: Actions, gamepad: boolean, autoLoad: boolean)
 	local function add(method: string, key: string, options: { [string]: any })
 		tab[method](tab, field(look, defaults, key, actions.Apply, options))
 	end
@@ -220,6 +222,15 @@ function BuiltinTabs.Settings(tab: any, look: Look, defaults: Look, actions: Act
 	if gamepad then
 		add("AddDropdown", "PadFocus", { Name = "Gamepad highlight", Options = { { "Outline", "White outline" }, { "Fill", "Filled with the accent color" } } })
 		add("AddToggle", "PadTabs", { Name = "Gamepad can move onto the tabs", Info = "Off: the D-pad and stick skip the tab bar. LB / RB always switch tabs." })
+	end
+	if autoLoad then
+		add("AddToggle", "RunAgain", {
+			Name = "Auto load after a teleport",
+			Disabled = AutoLoad.Queue == nil,
+			Info = if AutoLoad.Queue
+				then "Runs this script again when the game moves you to another place or server. Not when you join a game yourself."
+				else "This executor can't run scripts after a teleport",
+		})
 	end
 
 	tab:AddButton({
