@@ -135,11 +135,13 @@ do -- properties that tell when they change
 end
 local gui = { MenuOpened = signal(), ReducedMotionEnabled = false, GuiNavigationEnabled = true }
 local run_ = { RenderStepped = signal() }
+local chat = { IsFocused = false } -- Roblox's own chat box
 local services = {
 	CoreGui = root,
 	RunService = run_,
 	Stats = { GetTotalMemoryUsageMb = function() return 1234 end },
 	GuiService = gui,
+	TextChatService = { FindFirstChildOfClass = function(_, class) return if class == "ChatInputBarConfiguration" then chat else nil end },
 	UserInputService = input,
 	Lighting = {},
 	Players = { GetPlayers = function() return { 1, 2 } end },
@@ -209,5 +211,5 @@ end
 
 return {
 	env = env, services = services, root = root, bound = bound, input = input, gui = gui, frame = run_.RenderStepped, files = files, printed = printed,
-	genv = genv, run = run, key = key, click = click, is = is, test = test,
+	chat = chat, genv = genv, run = run, key = key, click = click, is = is, test = test,
 }

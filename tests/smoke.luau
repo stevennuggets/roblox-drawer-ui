@@ -108,6 +108,8 @@ h.test(function()
 	files["DrawerUI/example.json"] = "{broken"
 	genv.DrawerUIWindows.Example:Destroy()
 	files["DrawerUI/example.json"] = "{broken"
+	local readfile = env.readfile
+	env.readfile = function() error("in use") end
 	local warned = 0
 	env.warn = function() warned += 1 end
 	run("example.lua")
@@ -115,6 +117,7 @@ h.test(function()
 	task.wait(0.7)
 	is(files["DrawerUI/example.json"], "{broken", "unreadable file left alone")
 	is(warned, 1, "and the user is told")
+	env.readfile = readfile
 
 	genv.DrawerUIWindows.Example:Destroy()
 	is(#root.children, 0, "destroyed")

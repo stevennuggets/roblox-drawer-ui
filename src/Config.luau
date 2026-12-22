@@ -2,7 +2,7 @@
 -- Theme tokens, saved-state types and value checks. Nothing in here touches the UI.
 local HttpService = game:GetService("HttpService")
 
-local Config = { Version = "1.15.0" }
+local Config = { Version = "1.16.0" }
 
 local function palette(hex: { [string]: string }): { [string]: Color3 }
 	local colors = {}
@@ -151,6 +151,19 @@ local function readJson(path: string): any
 	return if isfile(path) then HttpService:JSONDecode(readfile(path)) else nil
 end
 
+-- For the library's own files. One that was cut off, by a crash while it was written, would fail at every start:
+-- it is put aside, and the next save makes a new one.
+local function readOwn(path: string): any
+	local ok, value = pcall(readJson, path)
+	if ok then
+		return value
+	end
+	local aside = string.gsub(path, "%.json$", ".broken.json")
+	writefile(aside, readfile(path))
+	warn(`DrawerUI: {path} is damaged. It was copied to {aside}, and a new one will be made.`)
+	return nil
+end
+
 -- Where the Profiles tab exports to and imports from
 function Config.ExportPath(title: string): string
 	return `{FOLDER}/{string.gsub(title, "[^%w%-_ ]", "_")} settings.json`
@@ -162,16 +175,16 @@ Config.ReadJson = readJson
 local STORAGE = `{FOLDER}/storage.data.json`
 Config.Storage = {
 	Get = function(key: string, default: any): any
-		local value = (readJson(STORAGE) or {})[key]
+		local value = (readOwn(STORAGE) or {})[key]
 		return if value == nil then default else value
 	end,
 	Set = function(key: string, value: any)
-		local all = readJson(STORAGE) or {}
+		local all = readOwn(STORAGE) or {}
 		all[key] = value
 		writeJson(STORAGE, all)
 	end,
 	Remove = function(key: string)
-		local all = readJson(STORAGE) or {}
+		local all = readOwn(STORAGE) or {}
 		all[key] = nil
 		writeJson(STORAGE, all)
 	end,
@@ -180,10 +193,10 @@ Config.Storage = {
 -- Keeps everything as JSON in the executor's workspace folder: DrawerUI/<name>.json
 function Config.FileStore(name: string): Store
 	assert(readfile and writefile and isfile and isfolder and makefolder, "DrawerUI: this executor has no file functions, use another Store")
-	local path = `{FOLDER}/{name}.json`
+	local path = `{FOLDER}/{string.gsub(name, '[<>:"/\\|?*%c]', "_")}.json` -- what Windows doesn't allow in a name
 	return {
 		Load = function(): any
-			return readJson(path)
+			return readOwn(path)
 		end,
 		Save = function(saved: Saved)
 			writeJson(path, saved)
@@ -331,6 +344,9 @@ function Config.CleanNumber(value: any, min: number, max: number, step: number):
 		return nil
 	end
 	local clamped = math.clamp(value, min, max)
+	if max - clamped < step * 1e-6 then
+		return max -- also when the steps from min don't end there
+	end
 	local snapped = min + math.round((clamped - min) / step) * step
 	-- %.10g: 0.1 steps would otherwise show as 0.30000000000000004
 	return math.clamp(tonumber(string.format("%.10g", snapped)) :: number, min, max)
@@ -398,6 +414,7 @@ function Config.CleanRange(value: any, min: number, max: number, step: number): 
 	local a, b = Config.CleanNumber(value[1], min, max, step), Config.CleanNumber(value[2], min, max, step)
 	return if a and b then { math.min(a, b), math.max(a, b) } else nil
 end
+
 function Config.CleanColors(value: any, max: number): { Color3 }?
 	if type(value) ~= "table" then
 		return nil

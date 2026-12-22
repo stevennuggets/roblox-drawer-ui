@@ -3,7 +3,7 @@ local Config = (function()
 -- Theme tokens, saved-state types and value checks. Nothing in here touches the UI.
 local HttpService = game:GetService("HttpService")
 
-local Config = { Version = "1.15.0" }
+local Config = { Version = "1.16.0" }
 
 local function palette(hex: { [string]: string }): { [string]: Color3 }
 	local colors = {}
@@ -152,6 +152,19 @@ local function readJson(path: string): any
 	return if isfile(path) then HttpService:JSONDecode(readfile(path)) else nil
 end
 
+-- For the library's own files. One that was cut off, by a crash while it was written, would fail at every start:
+-- it is put aside, and the next save makes a new one.
+local function readOwn(path: string): any
+	local ok, value = pcall(readJson, path)
+	if ok then
+		return value
+	end
+	local aside = string.gsub(path, "%.json$", ".broken.json")
+	writefile(aside, readfile(path))
+	warn(`DrawerUI: {path} is damaged. It was copied to {aside}, and a new one will be made.`)
+	return nil
+end
+
 -- Where the Profiles tab exports to and imports from
 function Config.ExportPath(title: string): string
 	return `{FOLDER}/{string.gsub(title, "[^%w%-_ ]", "_")} settings.json`
@@ -163,16 +176,16 @@ Config.ReadJson = readJson
 local STORAGE = `{FOLDER}/storage.data.json`
 Config.Storage = {
 	Get = function(key: string, default: any): any
-		local value = (readJson(STORAGE) or {})[key]
+		local value = (readOwn(STORAGE) or {})[key]
 		return if value == nil then default else value
 	end,
 	Set = function(key: string, value: any)
-		local all = readJson(STORAGE) or {}
+		local all = readOwn(STORAGE) or {}
 		all[key] = value
 		writeJson(STORAGE, all)
 	end,
 	Remove = function(key: string)
-		local all = readJson(STORAGE) or {}
+		local all = readOwn(STORAGE) or {}
 		all[key] = nil
 		writeJson(STORAGE, all)
 	end,
@@ -181,10 +194,10 @@ Config.Storage = {
 -- Keeps everything as JSON in the executor's workspace folder: DrawerUI/<name>.json
 function Config.FileStore(name: string): Store
 	assert(readfile and writefile and isfile and isfolder and makefolder, "DrawerUI: this executor has no file functions, use another Store")
-	local path = `{FOLDER}/{name}.json`
+	local path = `{FOLDER}/{string.gsub(name, '[<>:"/\\|?*%c]', "_")}.json` -- what Windows doesn't allow in a name
 	return {
 		Load = function(): any
-			return readJson(path)
+			return readOwn(path)
 		end,
 		Save = function(saved: Saved)
 			writeJson(path, saved)
@@ -332,6 +345,9 @@ function Config.CleanNumber(value: any, min: number, max: number, step: number):
 		return nil
 	end
 	local clamped = math.clamp(value, min, max)
+	if max - clamped < step * 1e-6 then
+		return max -- also when the steps from min don't end there
+	end
 	local snapped = min + math.round((clamped - min) / step) * step
 	-- %.10g: 0.1 steps would otherwise show as 0.30000000000000004
 	return math.clamp(tonumber(string.format("%.10g", snapped)) :: number, min, max)
@@ -399,6 +415,7 @@ function Config.CleanRange(value: any, min: number, max: number, step: number): 
 	local a, b = Config.CleanNumber(value[1], min, max, step), Config.CleanNumber(value[2], min, max, step)
 	return if a and b then { math.min(a, b), math.max(a, b) } else nil
 end
+
 function Config.CleanColors(value: any, max: number): { Color3 }?
 	if type(value) ~= "table" then
 		return nil
@@ -1975,6 +1992,610 @@ end
 return Gamepad
 end)()
 
+local Keys = (function()
+-- Keys, mouse buttons and gamepad buttons: the ones that open the panel, the ones it keeps from the game while it is
+-- open, the script's keybinds, and recording a new one.
+local ContextActionService = game:GetService("ContextActionService")
+local GuiService = game:GetService("GuiService")
+local RunService = game:GetService("RunService")
+local TextChatService = game:GetService("TextChatService")
+local UserInputService = game:GetService("UserInputService")
+
+
+local Theme = Config.Theme
+
+local Keys = {}
+
+type Key = Enum.KeyCode | Enum.UserInputType -- a key or gamepad button, or a mouse button
+-- release: without a key, whatever is held
+type Keybind = {
+	get: () -> string,
+	getPad: () -> string,
+	press: (keys: { Key }) -> (),
+	release: (key: Key?) -> (),
+}
+type Context = {
+	title: string,
+	shared: any, -- one table for every script on this client
+	look: { ToggleKey: string, PadToggle: string },
+	gamepad: boolean,
+	tabKeys: boolean,
+	pad: Gamepad.Gamepad,
+	isOpen: () -> boolean,
+	show: (open: boolean) -> (),
+	floats: () -> boolean, -- it is a window over the game, which goes on being played
+	aimed: () -> boolean,
+	asking: () -> boolean,
+	cancel: () -> boolean, -- a question; false if there was none
+	stepTab: (by: number) -> (),
+	focusTab: () -> (), -- puts the gamepad on the current tab's controls
+}
+type Keys = {
+	Bind: () -> (), -- after look changed
+	Hold: (open: boolean) -> (), -- the panel opened or closed
+	Add: (keybind: Keybind) -> (),
+	-- takes: "Pad", "Keys", or nil for keys and mouse buttons. finish gets nil if it was cancelled.
+	Record: (takes: string?, finish: (combo: string?) -> ()) -> (),
+	StopRecording: (combo: string?) -> (),
+	Destroy: () -> (),
+}
+
+function Keys.IsPress(input: InputObject): boolean
+	return input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch
+end
+
+-- Above whatever a game binds. Roblox's own actions still come first, see poll.
+local PRIORITY = 1e9
+local PAD_KEYS = {
+	Enum.KeyCode.ButtonA,
+	Enum.KeyCode.ButtonB,
+	Enum.KeyCode.ButtonL1,
+	Enum.KeyCode.ButtonR1,
+	Enum.KeyCode.DPadUp,
+	Enum.KeyCode.DPadDown,
+	Enum.KeyCode.DPadLeft,
+	Enum.KeyCode.DPadRight,
+	Enum.KeyCode.Thumbstick1,
+	-- Only kept from the game: the camera, and pressing the sticks
+	Enum.KeyCode.Thumbstick2,
+	Enum.KeyCode.ButtonL3,
+	Enum.KeyCode.ButtonR3,
+}
+local STICKS = { Enum.KeyCode.Thumbstick1, Enum.KeyCode.Thumbstick2 }
+local STICK_REST = 0.1 -- what Roblox's camera takes for no movement
+
+local function isGamepad(input: InputObject): boolean
+	return string.find(input.UserInputType.Name, "^Gamepad") ~= nil
+end
+local function keyOf(input: InputObject): Key
+	local device = input.UserInputType
+	return if device == Enum.UserInputType.Keyboard or isGamepad(input) then input.KeyCode else device
+end
+local function clears(input: InputObject): boolean
+	return input.KeyCode == Enum.KeyCode.Backspace or input.KeyCode == Enum.KeyCode.Delete
+end
+-- The combination a key makes with the modifiers held right now. A modifier alone is just itself.
+local function comboOf(key: Key): string
+	local combo = ""
+	for _, modifier in Config.Modifiers do
+		if table.find(modifier.keys, key :: any) then
+			return key.Name
+		end
+		for _, held in modifier.keys do
+			if UserInputService:IsKeyDown(held) then
+				combo ..= `{modifier.name}+`
+				break
+			end
+		end
+	end
+	return combo .. key.Name
+end
+
+local function isTyping(): boolean
+	if UserInputService:GetFocusedTextBox() then
+		return true
+	end
+	-- Roblox doesn't tell scripts about its own chat box there
+	local chat = TextChatService:FindFirstChildOfClass("ChatInputBarConfiguration")
+	return chat ~= nil and chat.IsFocused
+end
+
+local function isDown(key: Enum.KeyCode): boolean
+	for _, id in UserInputService:GetConnectedGamepads() do
+		if UserInputService:IsGamepadButtonDown(id, key) then
+			return true
+		end
+	end
+	return false
+end
+-- The stick that is pushed the furthest, with several gamepads
+local function stickOf(key: Enum.KeyCode): InputObject?
+	local furthest: InputObject? = nil
+	for _, id in UserInputService:GetConnectedGamepads() do
+		for _, input in UserInputService:GetGamepadState(id) do
+			if input.KeyCode == key and (not furthest or input.Position.Magnitude > furthest.Position.Magnitude) then
+				furthest = input
+			end
+		end
+	end
+	return furthest
+end
+
+-- How many buttons a combination has, if this press completes it, in any order. Else 0.
+local function padMatch(combo: string, input: InputObject): number
+	local buttons = Config.PadButtonsOf(combo)
+	if not table.find(buttons, input.KeyCode) then
+		return 0
+	end
+	for _, button in buttons do
+		if button ~= input.KeyCode and not UserInputService:IsGamepadButtonDown(input.UserInputType, button) then
+			return 0
+		end
+	end
+	return #buttons
+end
+
+function Keys.New(context: Context): Keys
+	local shared_, look, pad = context.shared, context.look, context.pad
+	local toggleAction, panelAction = `DrawerUI/{context.title}/Toggle`, `DrawerUI/{context.title}/Panel`
+	local padAction, recordAction = `DrawerUI/{context.title}/Pad`, `DrawerUI/{context.title}/Record`
+
+	-- --- recording ---
+	local recording: { takes: string?, key: Key?, combo: string?, finish: (combo: string?) -> () }? = nil
+	local recordKey: ((state: Enum.UserInputState, input: InputObject) -> ())? = nil
+	local function stopRecording(combo: string?)
+		local stopped = recording
+		if stopped then
+			recording = nil
+			recordKey = nil
+			ContextActionService:UnbindAction(recordAction)
+			stopped.finish(combo)
+		end
+	end
+	-- While Roblox's navigation has something selected in the game, it can keep the buttons from every script.
+	-- So poll also looks at what is held down. seen: what the panel knows of; polled: what it only knows from there.
+	local seen: { [Enum.KeyCode]: boolean }, polled: { [Enum.KeyCode]: boolean } = {}, {}
+	-- A stick that is pushed when the panel opens stays the game's until it is let go. Else the game would never hear
+	-- of that, and keep walking or turning.
+	local rested: { [Enum.KeyCode]: boolean } = {}
+	local function seeButtons()
+		for _, key in Config.PadButtons do
+			seen[key], polled[key] = isDown(key), false -- held already: not a new press
+		end
+	end
+	local function seeSticks()
+		for _, key in STICKS do
+			local stick = stickOf(key)
+			rested[key] = not stick or stick.Position.Magnitude < STICK_REST
+		end
+	end
+	-- Whether poll already passed this one on
+	local function isRepeat(state: Enum.UserInputState, input: InputObject): boolean
+		local key, begin = input.KeyCode, state == Enum.UserInputState.Begin
+		if begin and polled[key] then
+			return true
+		end
+		if state ~= Enum.UserInputState.Change then
+			seen[key], polled[key] = begin, false
+		end
+		return false
+	end
+	-- A button press that a panel acts on isn't also a script's shortcut. Shared, as it can be another window's.
+	local function take(input: InputObject)
+		shared_.DrawerUITaken = input.KeyCode
+	end
+	-- Takes every button, so that neither the panel nor the game acts on them. Done when the first one is let go.
+	local function recordPad()
+		local names: { string } = {}
+		local function onKey(state: Enum.UserInputState, input: InputObject)
+			local name = input.KeyCode.Name
+			if state == Enum.UserInputState.Begin and not table.find(names, name) then
+				take(input)
+				table.insert(names, name)
+			elseif state == Enum.UserInputState.End and table.find(names, name) then -- not the A that started this
+				stopRecording(table.concat(names, "+"))
+			end
+		end
+		seeButtons()
+		recordKey = onKey
+		ContextActionService:BindActionAtPriority(recordAction, function(_: string, state: Enum.UserInputState, input: InputObject)
+			if not isRepeat(state, input) then
+				onKey(state, input)
+			end
+			return Enum.ContextActionResult.Sink
+		end, false, PRIORITY + 2, table.unpack(Config.PadButtons))
+	end
+
+	-- --- the script's keybinds ---
+	local keybinds: { Keybind } = {}
+	local function release(key: Key?)
+		for _, keybind in keybinds do
+			keybind.release(key)
+		end
+	end
+	-- Whether a key press is this shortcut. A plain key also counts with Shift, Ctrl or Alt held, as games use those
+	-- to sprint or crouch, unless another shortcut is exactly that combination.
+	local function isPressed(shortcut: string, key: Key): boolean
+		local combo = comboOf(key)
+		if shortcut == combo then
+			return true
+		elseif shortcut ~= key.Name or look.ToggleKey == combo then
+			return false
+		end
+		for _, keybind in keybinds do
+			if keybind.get() == combo then
+				return false
+			end
+		end
+		return true
+	end
+	-- The longest combination wins: L1 + X isn't also X
+	local function pressPad(input: InputObject)
+		local best = 1
+		for _, keybind in keybinds do
+			best = math.max(best, padMatch(keybind.getPad(), input))
+		end
+		for _, keybind in keybinds do
+			local combo = keybind.getPad()
+			if padMatch(combo, input) == best then
+				keybind.press(Config.PadButtonsOf(combo) :: { any })
+			end
+		end
+	end
+
+	-- --- while the panel is open ---
+	local function panelKey(state: Enum.UserInputState, input: InputObject): Enum.ContextActionResult
+		local key, begin = input.KeyCode, state == Enum.UserInputState.Begin
+		local isStick = table.find(STICKS, key) ~= nil
+		if recording and not isStick then
+			if begin and key == Enum.KeyCode.ButtonB then
+				stopRecording(nil)
+			end
+			return Enum.ContextActionResult.Pass
+		end
+		if not table.find(PAD_KEYS, key) then
+			if not context.aimed() then
+				return Enum.ContextActionResult.Pass
+			end
+			for _, keybind in keybinds do
+				if keybind.get() == key.Name then
+					return Enum.ContextActionResult.Pass -- the script uses this key itself
+				end
+			end
+			if begin and not context.asking() then
+				context.stepTab(if key == Enum.KeyCode.Q then -1 else 1)
+			end
+			return Enum.ContextActionResult.Sink -- the game must not act on these too
+		end
+
+		-- A gamepad has no pointer to aim with: over a floating window its buttons are the game's, unless it opened the window
+		-- or has a question to answer
+		if context.floats() and not pad.Active() and not context.asking() then
+			return Enum.ContextActionResult.Pass
+		end
+		if isStick and not rested[key] then
+			rested[key] = input.Position.Magnitude < STICK_REST
+			return Enum.ContextActionResult.Pass
+		end
+		if begin then
+			take(input)
+		end
+		if recording or key == Enum.KeyCode.Thumbstick2 or key == Enum.KeyCode.ButtonL3 or key == Enum.KeyCode.ButtonR3 then
+			return Enum.ContextActionResult.Sink
+		end
+		if begin or input.Position.Magnitude >= Theme.PadDeadzone then -- a resting stick still sends small changes
+			pad.Start()
+		end
+		if key == Enum.KeyCode.Thumbstick1 or string.find(key.Name, "^DPad") then
+			pad.Input(key, begin, input.Position)
+		elseif begin and key == Enum.KeyCode.ButtonA then
+			pad.Press()
+		elseif begin and key == Enum.KeyCode.ButtonB then
+			if not context.cancel() then
+				context.show(false)
+			end
+		elseif begin and not context.asking() then
+			context.stepTab(if key == Enum.KeyCode.ButtonL1 then -1 else 1)
+			context.focusTab()
+		end
+		return Enum.ContextActionResult.Sink
+	end
+	local function onPanelKey(_: string, state: Enum.UserInputState, input: InputObject): Enum.ContextActionResult
+		return if isRepeat(state, input) then Enum.ContextActionResult.Sink else panelKey(state, input)
+	end
+
+	-- Roblox's own gamepad navigation would move a second highlight behind the panel
+	-- It is one switch for all windows: the first to open turns it off, the last to close puts it back.
+	local navigation: { open: number, was: boolean, selected: GuiObject? } = shared_.DrawerUINavigation or { open = 0, was = true }
+	shared_.DrawerUINavigation = navigation
+	local holding = false
+	local cleared: GuiObject? = nil
+	-- Every frame, as some games turn it back on or select something again
+	local function keepNavigation()
+		if GuiService.GuiNavigationEnabled then
+			navigation.was = true
+			GuiService.GuiNavigationEnabled = false
+		end
+		local selected = GuiService.SelectedObject
+		if not selected then
+			cleared = nil
+		elseif selected ~= cleared then -- once: with a game that insists, this would go on every frame
+			cleared, navigation.selected = selected, selected
+			GuiService.SelectedObject = nil
+		end
+	end
+	local function holdNavigation(hold: boolean)
+		if not context.gamepad or hold == holding then
+			return
+		end
+		holding = hold
+		if hold then
+			if navigation.open == 0 then
+				navigation.was, navigation.selected = false, nil
+			end
+			navigation.open += 1
+			keepNavigation()
+		else
+			navigation.open -= 1
+			cleared = nil
+			if navigation.open == 0 then
+				GuiService.GuiNavigationEnabled = navigation.was
+				local selected = navigation.selected
+				if selected and not GuiService.SelectedObject and selected:IsDescendantOf(game) then
+					GuiService.SelectedObject = selected -- the game's own menu goes on where it was
+				end
+				navigation.selected = nil
+			end
+		end
+	end
+
+	-- --- opening ---
+	-- With several windows only the newest one gets the press
+	type Rank = { order: number, key: string, pad: string }
+	local ranks: { [string]: Rank } = shared_.DrawerUIRanks or {}
+	shared_.DrawerUIRanks = ranks
+	local rank: Rank = { order = os.clock(), key = "None", pad = "None" }
+	ranks[context.title] = rank
+	-- Combinations that are held down and have done their work, for all windows. "poll": the press itself may still come
+	local claims: { [string]: string } = shared_.DrawerUIClaims or {}
+	shared_.DrawerUIClaims = claims
+
+	local openKey: Enum.KeyCode? = nil
+	local openButtons: { Enum.KeyCode } = {}
+	local keyWasDown = false
+
+	local function togglePad()
+		if context.isOpen() then
+			context.show(false)
+			return
+		end
+		context.show(true)
+		pad.Start()
+		context.focusTab()
+	end
+	local function toggleKeys()
+		context.show(not context.isOpen())
+	end
+	local function pollToggle(kind: "key" | "pad", combo: string, down: boolean, run: () -> ())
+		if not down then
+			claims[combo] = nil
+			return
+		elseif claims[combo] then
+			return
+		end
+		for _, other in ranks do
+			if other.order > rank.order and (other :: any)[kind] == combo then
+				return
+			end
+		end
+		claims[combo] = "poll"
+		if not recording and not GuiService.MenuIsOpen then
+			run()
+		end
+	end
+	local function poll()
+		local taken = shared_.DrawerUITaken
+		if taken and not isDown(taken) then
+			shared_.DrawerUITaken = nil
+		end
+		local key = openKey
+		if key then
+			local down = UserInputService:IsKeyDown(key)
+			-- Only as the key goes down: letting go of Ctrl later must not turn Ctrl+T into T
+			if not down or (not keyWasDown and isPressed(rank.key, key) and not isTyping()) then
+				pollToggle("key", rank.key, down, toggleKeys)
+			end
+			keyWasDown = down
+		end
+		if not context.gamepad then
+			return
+		end
+		if #openButtons > 0 then
+			local down = true
+			for _, button in openButtons do
+				down = down and isDown(button)
+			end
+			pollToggle("pad", rank.pad, down, togglePad)
+		end
+		if not context.isOpen() or GuiService.MenuIsOpen then
+			return
+		end
+		keepNavigation()
+		local onKey: (state: Enum.UserInputState, input: InputObject) -> () = recordKey or function(state, input)
+			panelKey(state, input)
+		end
+		for _, button in if recordKey then Config.PadButtons else PAD_KEYS do
+			local down = not table.find(STICKS, button) and isDown(button)
+			if down and shared_.DrawerUITaken == button then
+				seen[button] = true -- a panel has it, maybe another window's
+			elseif down ~= (seen[button] == true) then
+				seen[button], polled[button] = down, down
+				local state = if down then Enum.UserInputState.Begin else Enum.UserInputState.End
+				onKey(state, { KeyCode = button, Position = Vector3.zero, UserInputType = Enum.UserInputType.Gamepad1 } :: any)
+			end
+			if not context.isOpen() then
+				return
+			end
+		end
+		if not recording and GuiService.SelectedObject then -- else the stick's own events arrive
+			local stick = stickOf(Enum.KeyCode.Thumbstick1)
+			if stick then
+				panelKey(Enum.UserInputState.Change, stick)
+			end
+		end
+	end
+
+	local function bindKey()
+		if rank.key == look.ToggleKey then
+			return
+		end
+		rank.key = look.ToggleKey
+		ContextActionService:UnbindAction(toggleAction)
+		local key = Config.KeyOf(look.ToggleKey)
+		if not key or key == Enum.KeyCode.None then
+			openKey = nil
+			return
+		end
+		openKey = key
+		ContextActionService:BindActionAtPriority(toggleAction, function(_: string, state: Enum.UserInputState)
+			if recording or not isPressed(look.ToggleKey, key) then
+				return Enum.ContextActionResult.Pass
+			end
+			if state == Enum.UserInputState.Begin and claims[look.ToggleKey] ~= "poll" then
+				claims[look.ToggleKey] = "event"
+				toggleKeys()
+			end
+			return Enum.ContextActionResult.Sink
+		end, false, PRIORITY, key)
+	end
+	local function bindPad()
+		if not context.gamepad or rank.pad == look.PadToggle then
+			return
+		end
+		rank.pad = look.PadToggle
+		ContextActionService:UnbindAction(padAction)
+		openButtons = Config.PadButtonsOf(rank.pad)
+		if #openButtons == 0 then
+			return
+		end
+		-- Above the panel's own keys, which would keep the D-pad for themselves
+		ContextActionService:BindActionAtPriority(padAction, function(_: string, state: Enum.UserInputState, input: InputObject)
+			if state ~= Enum.UserInputState.Begin or padMatch(rank.pad, input) == 0 then
+				return Enum.ContextActionResult.Pass
+			end
+			take(input)
+			if claims[rank.pad] ~= "poll" then
+				claims[rank.pad] = "event"
+				togglePad()
+			end
+			return Enum.ContextActionResult.Sink
+		end, false, PRIORITY + 1, table.unpack(openButtons))
+	end
+
+	local connections = {
+		RunService.RenderStepped:Connect(poll),
+		UserInputService.InputBegan:Connect(function(input, processed)
+			if isGamepad(input) then
+				-- Not by whether it was processed: games often use these buttons themselves
+				if not recording and shared_.DrawerUITaken ~= input.KeyCode then
+					pressPad(input)
+				end
+				return
+			end
+			pad.Stop() -- the mouse, a finger or the keyboard took over
+			local mouse = string.find(input.UserInputType.Name, "^MouseButton") ~= nil
+			if input.UserInputType ~= Enum.UserInputType.Keyboard and not mouse then
+				if Keys.IsPress(input) then
+					stopRecording(nil)
+				end
+				return
+			end
+			local key = keyOf(input)
+			if recording and mouse and (Keys.IsPress(input) or recording.takes) then
+				stopRecording(nil) -- clicked elsewhere: what is typed next is not the new shortcut
+			elseif recording and recording.takes == "Pad" then
+				stopRecording(if clears(input) then "None" else nil)
+			elseif recording then
+				recording.key, recording.combo = key, comboOf(key)
+			elseif not processed or (mouse and not context.isOpen()) then -- a game that uses the button itself marks it as processed
+				for _, keybind in keybinds do
+					if isPressed(keybind.get(), key) then
+						keybind.press({ key })
+					end
+				end
+			end
+		end),
+		UserInputService.InputEnded:Connect(function(input)
+			local key = keyOf(input)
+			if shared_.DrawerUITaken == key then
+				shared_.DrawerUITaken = nil
+			end
+			release(key)
+			-- Recorded on release: on the press, the new key would already open or close the drawer
+			if recording and recording.key and recording.key == key then
+				stopRecording(if clears(input) then "None" else recording.combo)
+			end
+		end),
+		UserInputService.GamepadDisconnected:Connect(function()
+			pad.Stop() -- a direction that was held would go on
+			release()
+		end),
+		UserInputService.WindowFocusReleased:Connect(function() -- let go in another program, a key sends nothing here
+			release()
+		end),
+	}
+
+	return {
+		Bind = function()
+			bindKey()
+			bindPad()
+		end,
+		Hold = function(open)
+			holdNavigation(open)
+			if not open then
+				stopRecording(nil)
+				ContextActionService:UnbindAction(panelAction)
+				return
+			end
+			seeButtons()
+			seeSticks()
+			local keys: { Enum.KeyCode } = if context.tabKeys then { Enum.KeyCode.Q, Enum.KeyCode.E } else {}
+			if context.gamepad then
+				table.move(PAD_KEYS, 1, #PAD_KEYS, #keys + 1, keys)
+			end
+			if #keys > 0 then
+				ContextActionService:BindActionAtPriority(panelAction, onPanelKey, false, PRIORITY, table.unpack(keys))
+			end
+		end,
+		Add = function(keybind)
+			table.insert(keybinds, keybind)
+		end,
+		Record = function(takes, finish)
+			recording = { takes = takes, finish = finish }
+			if takes == "Pad" then
+				recordPad()
+			end
+		end,
+		StopRecording = stopRecording,
+		Destroy = function()
+			release()
+			for _, connection in connections do
+				connection:Disconnect()
+			end
+			for _, action in { toggleAction, panelAction, padAction, recordAction } do
+				ContextActionService:UnbindAction(action)
+			end
+			holdNavigation(false)
+			if ranks[context.title] == rank then
+				ranks[context.title] = nil
+			end
+		end,
+	}
+end
+
+return Keys
+end)()
+
 local Overlays = (function()
 -- Small windows over the game. Unpinned ones show only while the panel is open; clicks go through pinned ones when it is closed.
 local RunService = game:GetService("RunService")
@@ -2569,6 +3190,7 @@ function Profiles.New(context: Context): Profiles
 						local value = values[flag]
 						if value == nil or not record.set(value) then
 							record.set(record.default)
+							values[flag] = value -- it may fit later, when a dropdown gets its options
 						end
 					end
 				end
@@ -2872,15 +3494,14 @@ end)()
 
 local Controller = (function()
 -- The library itself: CreateWindow, tabs, controls, tweens, input, saving and cleanup.
-local ContextActionService = game:GetService("ContextActionService")
 local CoreGui = game:GetService("CoreGui")
 local GuiService = game:GetService("GuiService")
-local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
 local UserInputService = game:GetService("UserInputService")
 
 
 local Theme = Config.Theme
+local isPress = Keys.IsPress
 
 -- SetOptions: new choices. Picks value if given, else keeps the current one, or the first if that is gone.
 type Dropdown = {
@@ -3155,59 +3776,9 @@ local function onHover(object: GuiObject, paint: (hot: boolean) -> ())
 	object.SelectionLost:Connect(off)
 end
 
-local function isPress(input: InputObject): boolean
-	return input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch
-end
-
--- Above whatever a game binds. Roblox's own actions still come first, see poll.
-local PRIORITY = 1e9
-local PAD_KEYS = {
-	Enum.KeyCode.ButtonA,
-	Enum.KeyCode.ButtonB,
-	Enum.KeyCode.ButtonL1,
-	Enum.KeyCode.ButtonR1,
-	Enum.KeyCode.DPadUp,
-	Enum.KeyCode.DPadDown,
-	Enum.KeyCode.DPadLeft,
-	Enum.KeyCode.DPadRight,
-	Enum.KeyCode.Thumbstick1,
-	-- Only kept from the game: the camera, and pressing the sticks
-	Enum.KeyCode.Thumbstick2,
-	Enum.KeyCode.ButtonL3,
-	Enum.KeyCode.ButtonR3,
-}
-local STICKS = { Enum.KeyCode.Thumbstick1, Enum.KeyCode.Thumbstick2 }
-local STICK_REST = 0.1 -- what Roblox's camera takes for no movement
-
--- The combination a key makes with the modifiers held right now. A modifier alone is just itself.
-local function isGamepad(input: InputObject): boolean
-	return string.find(input.UserInputType.Name, "^Gamepad") ~= nil
-end
-type Key = Enum.KeyCode | Enum.UserInputType -- a key or gamepad button, or a mouse button
-local function keyOf(input: InputObject): Key
-	local device = input.UserInputType
-	return if device == Enum.UserInputType.Keyboard or isGamepad(input) then input.KeyCode else device
-end
-local function comboOf(key: Key): string
-	local combo = ""
-	for _, modifier in Config.Modifiers do
-		if table.find(modifier.keys, key :: any) then
-			return key.Name
-		end
-		for _, held in modifier.keys do
-			if UserInputService:IsKeyDown(held) then
-				combo ..= `{modifier.name}+`
-				break
-			end
-		end
-	end
-	return combo .. key.Name
-end
-
 local function isCtrl(input: InputObject): boolean
 	return input.KeyCode == Enum.KeyCode.LeftControl or input.KeyCode == Enum.KeyCode.RightControl
 end
-
 
 -- A Disabled function that errors counts as true: what it looks at isn't there. Also returns the error.
 local function isOff(gate: Gate?): (boolean, string?)
@@ -3350,7 +3921,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		end
 	end
 	local function queueSave()
-		if not saving then
+		if not saving and not destroyed then
 			saving = task.delay(Theme.SaveDelay, saveNow)
 		end
 	end
@@ -3388,9 +3959,6 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 	local padPainters: { () -> () } = {} -- what shows something else while a gamepad is used
 	local painters: { () -> () } = {} -- colors that depend on state, run when the theme changes
 	local drag: Drag? = nil
-	local recording: { takes: string?, key: Key?, combo: string?, finish: (combo: string?) -> () }? = nil
-	local toggleAction, panelAction, padAction = `DrawerUI/{title}/Toggle`, `DrawerUI/{title}/Panel`, `DrawerUI/{title}/Pad`
-	local recordAction = `DrawerUI/{title}/Record`
 	local covered: { [Instance]: GuiObject } = {} -- a control's slot -> the cover that greys it out
 	local query = ""
 	local pad: Gamepad.Gamepad
@@ -3408,8 +3976,11 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		return saved.full or (layout.Mode == "Drawer" and (layout.Edge == "Top" or layout.Edge == "Bottom"))
 	end
 	-- A floating window can stay open over the game, so keys are its own only while the mouse is on it
+	local function floats(): boolean
+		return layout.Mode == "Floating" and not saved.full
+	end
 	local function aimed(): boolean
-		return layout.Mode ~= "Floating" or saved.full or hovered
+		return not floats() or hovered
 	end
 	-- At least half of it is on screen
 	local function inView(pane: ScrollingFrame): boolean
@@ -3614,6 +4185,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 				end
 			end, function()
 				if moved then
+					place(object, moved) -- a new layout may have put it back while it was held
 					draggedAt = os.clock()
 					keep({ x = object.Position.X.Offset, y = object.Position.Y.Offset })
 					queueSave()
@@ -3970,255 +4542,13 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		end
 	end
 
-	local recordKey: ((state: Enum.UserInputState, input: InputObject) -> ())? = nil
-	local function stopRecording(combo: string?)
-		local stopped = recording
-		if stopped then
-			recording = nil
-			recordKey = nil
-			ContextActionService:UnbindAction(recordAction)
-			stopped.finish(combo)
-		end
+	local keys: Keys.Keys
+	-- Without a key it is the only way in for a mouse
+	local function showHandle()
+		handle.Visible = not isOpen and (options.Handle ~= false or look.ToggleKey == "None")
 	end
-	-- While Roblox's navigation has something selected in the game, it can keep the buttons from every script.
-	-- So poll also looks at what is held down. seen: what the panel knows of; polled: what it only knows from there.
-	local seen: { [Enum.KeyCode]: boolean }, polled: { [Enum.KeyCode]: boolean } = {}, {}
-	local function isDown(key: Enum.KeyCode): boolean
-		for _, id in UserInputService:GetConnectedGamepads() do
-			if UserInputService:IsGamepadButtonDown(id, key) then
-				return true
-			end
-		end
-		return false
-	end
-	-- The stick that is pushed the furthest, with several gamepads
-	local function stickOf(key: Enum.KeyCode): InputObject?
-		local furthest: InputObject? = nil
-		for _, id in UserInputService:GetConnectedGamepads() do
-			for _, input in UserInputService:GetGamepadState(id) do
-				if input.KeyCode == key and (not furthest or input.Position.Magnitude > furthest.Position.Magnitude) then
-					furthest = input
-				end
-			end
-		end
-		return furthest
-	end
-	-- A stick that is pushed when the panel opens stays the game's until it is let go. Else the game would never hear
-	-- of that, and keep walking or turning.
-	local rested: { [Enum.KeyCode]: boolean } = {}
-	local function seeButtons()
-		for _, key in Config.PadButtons do
-			seen[key], polled[key] = isDown(key), false -- held already: not a new press
-		end
-	end
-	local function seeSticks()
-		for _, key in STICKS do
-			local stick = stickOf(key)
-			rested[key] = not stick or stick.Position.Magnitude < STICK_REST
-		end
-	end
-	-- Whether poll already passed this one on
-	local function isRepeat(state: Enum.UserInputState, input: InputObject): boolean
-		local key, begin = input.KeyCode, state == Enum.UserInputState.Begin
-		if begin and polled[key] then
-			return true
-		end
-		if state ~= Enum.UserInputState.Change then
-			seen[key], polled[key] = begin, false
-		end
-		return false
-	end
-	-- A button press that a panel acts on isn't also a script's shortcut. Shared, as it can be another window's.
-	local function take(input: InputObject)
-		shared_.DrawerUITaken = input.KeyCode
-	end
-	-- Takes every button, so that neither the panel nor the game acts on them. Done when the first one is let go.
-	local function recordPad()
-		local names: { string } = {}
-		local function onKey(state: Enum.UserInputState, input: InputObject)
-			local name = input.KeyCode.Name
-			if state == Enum.UserInputState.Begin and not table.find(names, name) then
-				take(input)
-				table.insert(names, name)
-			elseif state == Enum.UserInputState.End and table.find(names, name) then -- not the A that started this
-				stopRecording(table.concat(names, "+"))
-			end
-		end
-		seeButtons()
-		recordKey = onKey
-		ContextActionService:BindActionAtPriority(recordAction, function(_: string, state: Enum.UserInputState, input: InputObject)
-			if not isRepeat(state, input) then
-				onKey(state, input)
-			end
-			return Enum.ContextActionResult.Sink
-		end, false, PRIORITY + 2, table.unpack(Config.PadButtons))
-	end
-
-	local show: (open: boolean) -> ()
-	-- Keybinds. release: without a key, whatever is held
-	local pressed: {
-		{ get: () -> string, getPad: () -> string, press: (keys: { Key }) -> (), release: (key: Key?) -> () }
-	} = {}
-	local function releaseAll()
-		for _, keybind in pressed do
-			keybind.release()
-		end
-	end
-	-- Whether a key press is this shortcut. A plain key also counts with Shift, Ctrl or Alt held, as games use those
-	-- to sprint or crouch, unless another shortcut is exactly that combination.
-	local function isPressed(shortcut: string, key: Key): boolean
-		local combo = comboOf(key)
-		if shortcut == combo then
-			return true
-		elseif shortcut ~= key.Name or look.ToggleKey == combo then
-			return false
-		end
-		for _, keybind in pressed do
-			if keybind.get() == combo then
-				return false
-			end
-		end
-		return true
-	end
-
-	-- How many buttons a combination has, if this press completes it, in any order. Else 0.
-	local function padMatch(combo: string, input: InputObject): number
-		local buttons = Config.PadButtonsOf(combo)
-		if not table.find(buttons, input.KeyCode) then
-			return 0
-		end
-		for _, button in buttons do
-			if button ~= input.KeyCode and not UserInputService:IsGamepadButtonDown(input.UserInputType, button) then
-				return 0
-			end
-		end
-		return #buttons
-	end
-	-- The longest combination wins: L1 + X isn't also X
-	local function pressPad(input: InputObject)
-		local best = 1
-		for _, keybind in pressed do
-			best = math.max(best, padMatch(keybind.getPad(), input))
-		end
-		for _, keybind in pressed do
-			local combo = keybind.getPad()
-			if padMatch(combo, input) == best then
-				keybind.press(Config.PadButtonsOf(combo) :: { any })
-			end
-		end
-	end
-
-	local function panelKey(state: Enum.UserInputState, input: InputObject): Enum.ContextActionResult
-		local key, begin = input.KeyCode, state == Enum.UserInputState.Begin
-		local isStick = table.find(STICKS, key) ~= nil
-		if recording and not isStick then
-			if begin and key == Enum.KeyCode.ButtonB then
-				stopRecording(nil)
-			end
-			return Enum.ContextActionResult.Pass
-		end
-		if not table.find(PAD_KEYS, key) then
-			if not aimed() then
-				return Enum.ContextActionResult.Pass
-			end
-			for _, keybind in pressed do
-				if keybind.get() == key.Name then
-					return Enum.ContextActionResult.Pass -- the script uses this key itself
-				end
-			end
-			if begin and not messages.Asking() then
-				stepTab(if key == Enum.KeyCode.Q then -1 else 1)
-			end
-			return Enum.ContextActionResult.Sink -- the game must not act on these too
-		end
-
-		-- A gamepad has no pointer to aim with: over a floating window its buttons are the game's, unless it opened the window
-		if layout.Mode == "Floating" and not saved.full and not pad.Active() then
-			return Enum.ContextActionResult.Pass
-		end
-		if isStick and not rested[key] then
-			rested[key] = input.Position.Magnitude < STICK_REST
-			return Enum.ContextActionResult.Pass
-		end
-		if begin then
-			take(input)
-		end
-		if recording or key == Enum.KeyCode.Thumbstick2 or key == Enum.KeyCode.ButtonL3 or key == Enum.KeyCode.ButtonR3 then
-			return Enum.ContextActionResult.Sink
-		end
-		if begin or input.Position.Magnitude >= Theme.PadDeadzone then -- a resting stick still sends small changes
-			pad.Start()
-		end
-		if key == Enum.KeyCode.Thumbstick1 or string.find(key.Name, "^DPad") then
-			pad.Input(key, begin, input.Position)
-		elseif begin and key == Enum.KeyCode.ButtonA then
-			pad.Press()
-		elseif begin and key == Enum.KeyCode.ButtonB then
-			if not messages.Cancel() then
-				show(false)
-			end
-		elseif begin and not messages.Asking() then
-			stepTab(if key == Enum.KeyCode.ButtonL1 then -1 else 1)
-			for _, tab in tabs do
-				if tab.name == currentTab then
-					pad.Focus(tab.card)
-				end
-			end
-		end
-		return Enum.ContextActionResult.Sink
-	end
-
-	local function onPanelKey(_: string, state: Enum.UserInputState, input: InputObject): Enum.ContextActionResult
-		return if isRepeat(state, input) then Enum.ContextActionResult.Sink else panelKey(state, input)
-	end
-
-	-- Roblox's own gamepad navigation would move a second highlight behind the panel
-	-- It is one switch for all windows: the first to open turns it off, the last to close puts it back.
-	local navigation: { open: number, was: boolean, selected: GuiObject? } = shared_.DrawerUINavigation or { open = 0, was = true }
-	shared_.DrawerUINavigation = navigation
-	local holding = false
-	local cleared: GuiObject? = nil
-	-- Every frame, as some games turn it back on or select something again
-	local function keepNavigation()
-		if GuiService.GuiNavigationEnabled then
-			navigation.was = true
-			GuiService.GuiNavigationEnabled = false
-		end
-		local selected = GuiService.SelectedObject
-		if not selected then
-			cleared = nil
-		elseif selected ~= cleared then -- once: with a game that insists, this would go on every frame
-			cleared, navigation.selected = selected, selected
-			GuiService.SelectedObject = nil
-		end
-	end
-	local function holdNavigation(hold: boolean)
-		if not gamepad or hold == holding then
-			return
-		end
-		holding = hold
-		if hold then
-			if navigation.open == 0 then
-				navigation.was, navigation.selected = false, nil
-			end
-			navigation.open += 1
-			keepNavigation()
-		else
-			navigation.open -= 1
-			cleared = nil
-			if navigation.open == 0 then
-				GuiService.GuiNavigationEnabled = navigation.was
-				local selected = navigation.selected
-				if selected and not GuiService.SelectedObject and selected:IsDescendantOf(game) then
-					GuiService.SelectedObject = selected -- the game's own menu goes on where it was
-				end
-				navigation.selected = nil
-			end
-		end
-	end
-
 	local holdCursor = Cursor.New()
-	function show(open: boolean)
+	local function show(open: boolean)
 		if destroyed or open == isOpen then
 			return
 		end
@@ -4226,7 +4556,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		holdCursor(open)
 		saved.open = open
 		queueSave()
-		handle.Visible = not open and options.Handle ~= false
+		showHandle()
 		if options.OnToggle then
 			task.defer(options.OnToggle, open) -- a window that reopens does so before CreateWindow has returned it
 		end
@@ -4235,27 +4565,16 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		local dimmed = if drawer.Visible then dim.BackgroundTransparency else 1
 		if open then
 			applyLayout() -- the screen may have changed size
-			holdNavigation(true)
-			seeButtons()
-			seeSticks()
+			keys.Hold(true)
 			setScrolling(true)
-			local keys: { Enum.KeyCode } = if options.TabKeys == false then {} else { Enum.KeyCode.Q, Enum.KeyCode.E }
-			if gamepad then
-				table.move(PAD_KEYS, 1, #PAD_KEYS, #keys + 1, keys)
-			end
-			if #keys > 0 then
-				ContextActionService:BindActionAtPriority(panelAction, onPanelKey, false, PRIORITY, table.unpack(keys))
-			end
 		else
 			endDrag()
-			stopRecording(nil)
+			keys.Hold(false)
 			hideTip()
 			messages.Cancel()
 			pad.Stop()
-			holdNavigation(false)
 			overlays.Layout()
 			hovered = false
-			ContextActionService:UnbindAction(panelAction)
 			local typing = UserInputService:GetFocusedTextBox()
 			if typing and typing:IsDescendantOf(drawer) then
 				typing:ReleaseFocus()
@@ -4287,133 +4606,32 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		end)
 	end
 
-	-- --- opening ---
-	-- With several windows only the newest one gets the press
-	type Rank = { order: number, key: string, pad: string }
-	local ranks: { [string]: Rank } = shared_.DrawerUIRanks or {}
-	shared_.DrawerUIRanks = ranks
-	local rank: Rank = { order = os.clock(), key = "None", pad = "None" }
-	ranks[title] = rank
-	-- Combinations that are held down and have done their work, for all windows. "poll": the press itself may still come
-	local claims: { [string]: string } = shared_.DrawerUIClaims or {}
-	shared_.DrawerUIClaims = claims
-
-	local openKey: Enum.KeyCode? = nil
-	local openButtons: { Enum.KeyCode } = {}
-	local keyWasDown = false
-
-	local function togglePad()
-		if isOpen then
-			show(false)
-			return
-		end
-		show(true)
-		pad.Start()
-		for _, tab in tabs do
-			if tab.name == currentTab then
-				pad.Focus(tab.card)
+	keys = Keys.New({
+		title = title,
+		shared = shared_,
+		look = look,
+		gamepad = gamepad,
+		tabKeys = options.TabKeys ~= false,
+		pad = pad,
+		isOpen = function()
+			return isOpen
+		end,
+		show = show,
+		floats = floats,
+		aimed = aimed,
+		asking = messages.Asking,
+		cancel = messages.Cancel,
+		stepTab = stepTab,
+		focusTab = function()
+			for _, tab in tabs do
+				if tab.name == currentTab then
+					pad.Focus(tab.card)
+				end
 			end
-		end
-	end
-	local function toggleKeys()
-		show(not isOpen)
-	end
-	local function pollToggle(kind: "key" | "pad", combo: string, down: boolean, run: () -> ())
-		if not down then
-			claims[combo] = nil
-			return
-		elseif claims[combo] then
-			return
-		end
-		for _, other in ranks do
-			if other.order > rank.order and (other :: any)[kind] == combo then
-				return
-			end
-		end
-		claims[combo] = "poll"
-		if not recording and not GuiService.MenuIsOpen then
-			run()
-		end
-	end
-	local function poll()
-		local taken = shared_.DrawerUITaken
-		if taken and not isDown(taken) then
-			shared_.DrawerUITaken = nil
-		end
-		local key = openKey
-		if key then
-			local down = UserInputService:IsKeyDown(key)
-			-- Only as the key goes down: letting go of Ctrl later must not turn Ctrl+T into T
-			if not down or (not keyWasDown and isPressed(rank.key, key) and not UserInputService:GetFocusedTextBox()) then
-				pollToggle("key", rank.key, down, toggleKeys)
-			end
-			keyWasDown = down
-		end
-		if not gamepad then
-			return
-		end
-		if #openButtons > 0 then
-			local down = true
-			for _, button in openButtons do
-				down = down and isDown(button)
-			end
-			pollToggle("pad", rank.pad, down, togglePad)
-		end
-		if not isOpen or GuiService.MenuIsOpen then
-			return
-		end
-		keepNavigation()
-		local onKey: (state: Enum.UserInputState, input: InputObject) -> () = recordKey or function(state, input)
-			panelKey(state, input)
-		end
-		for _, button in if recordKey then Config.PadButtons else PAD_KEYS do
-			local down = not table.find(STICKS, button) and isDown(button)
-			if down and shared_.DrawerUITaken == button then
-				seen[button] = true -- a panel has it, maybe another window's
-			elseif down ~= (seen[button] == true) then
-				seen[button], polled[button] = down, down
-				local state = if down then Enum.UserInputState.Begin else Enum.UserInputState.End
-				onKey(state, { KeyCode = button, Position = Vector3.zero, UserInputType = Enum.UserInputType.Gamepad1 } :: any)
-			end
-			if not isOpen then
-				return
-			end
-		end
-		if not recording and GuiService.SelectedObject then -- else the stick's own events arrive
-			local stick = stickOf(Enum.KeyCode.Thumbstick1)
-			if stick then
-				panelKey(Enum.UserInputState.Change, stick)
-			end
-		end
-	end
+		end,
+	})
 
 	-- --- settings ---
-	local boundPad = "None"
-	local function bindPad()
-		if not gamepad or boundPad == look.PadToggle then
-			return
-		end
-		boundPad = look.PadToggle
-		rank.pad = boundPad
-		ContextActionService:UnbindAction(padAction)
-		local buttons = Config.PadButtonsOf(boundPad)
-		openButtons = buttons
-		if #buttons == 0 then
-			return
-		end
-		-- Above the panel's own keys, which would keep the D-pad for themselves
-		ContextActionService:BindActionAtPriority(padAction, function(_: string, state: Enum.UserInputState, input: InputObject)
-			if state ~= Enum.UserInputState.Begin or padMatch(boundPad, input) == 0 then
-				return Enum.ContextActionResult.Pass
-			end
-			take(input)
-			if claims[boundPad] ~= "poll" then
-				claims[boundPad] = "event"
-				togglePad()
-			end
-			return Enum.ContextActionResult.Sink
-		end, false, PRIORITY + 1, table.unpack(buttons))
-	end
 	local function applyLook()
 		color = table.clone(Config.Palettes[look.Theme])
 		color.Accent = look.Accent
@@ -4423,23 +4641,8 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		end
 		shell.Ring.BackgroundTransparency = if look.PadFocus == "Fill" then Theme.PadTransparency else 1
 		shell.RingStroke.Color = if look.PadFocus == "Fill" then color.Accent else color.Text
-		ContextActionService:UnbindAction(toggleAction)
-		rank.key = look.ToggleKey
-		local key = Config.KeyOf(look.ToggleKey)
-		openKey = if key ~= Enum.KeyCode.None then key else nil
-		if key and key ~= Enum.KeyCode.None then
-			ContextActionService:BindActionAtPriority(toggleAction, function(_: string, state: Enum.UserInputState)
-				if recording or not isPressed(look.ToggleKey, key) then
-					return Enum.ContextActionResult.Pass
-				end
-				if state == Enum.UserInputState.Begin and claims[look.ToggleKey] ~= "poll" then
-					claims[look.ToggleKey] = "event"
-					toggleKeys()
-				end
-				return Enum.ContextActionResult.Sink
-			end, false, PRIORITY, key)
-		end
-		bindPad()
+		keys.Bind()
+		showHandle()
 		applyLayout()
 	end
 
@@ -4528,38 +4731,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 	gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(applyLayout)
 
 	local connections = {
-		RunService.RenderStepped:Connect(poll),
-		UserInputService.InputBegan:Connect(function(input, processed)
-			if isGamepad(input) then
-				-- Not by whether it was processed: games often use these buttons themselves
-				if not recording and shared_.DrawerUITaken ~= input.KeyCode then
-					pressPad(input)
-				end
-				return
-			end
-			pad.Stop() -- the mouse, a finger or the keyboard took over
-			local mouse = string.find(input.UserInputType.Name, "^MouseButton") ~= nil
-			if input.UserInputType ~= Enum.UserInputType.Keyboard and not mouse then
-				if isPress(input) then
-					stopRecording(nil)
-				end
-				return
-			end
-			local key = keyOf(input)
-			if recording and mouse and (isPress(input) or recording.takes) then
-				stopRecording(nil) -- clicked elsewhere: what is typed next is not the new shortcut
-			elseif recording and recording.takes == "Pad" then
-				local clear = input.KeyCode == Enum.KeyCode.Backspace or input.KeyCode == Enum.KeyCode.Delete
-				stopRecording(if clear then "None" else nil)
-			elseif recording then
-				recording.key, recording.combo = key, comboOf(key)
-			elseif not processed or (mouse and not isOpen) then -- a game that uses the button itself marks it as processed
-				for _, keybind in pressed do
-					if isPressed(keybind.get(), key) then
-						keybind.press({ key })
-					end
-				end
-			end
+		UserInputService.InputBegan:Connect(function(input)
 			if isCtrl(input) and isOpen and columns() then
 				setScrolling(false) -- Ctrl + wheel goes sideways, so the pane under the mouse must hold still
 			end
@@ -4568,7 +4740,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 			if drag and isDragInput(input, Enum.UserInputType.MouseMovement) then
 				drag.move(input.Position)
 			elseif input.UserInputType == Enum.UserInputType.MouseWheel and isOpen and hovered and columns() then
-				if string.find(comboOf(input.KeyCode), "^Ctrl") then
+				if UserInputService:IsKeyDown(Enum.KeyCode.LeftControl) or UserInputService:IsKeyDown(Enum.KeyCode.RightControl) then
 					scroll.CanvasPosition -= Vector2.new(input.Position.Z * Theme.WheelStep, 0)
 				end
 			end
@@ -4580,24 +4752,8 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 			if isCtrl(input) and not drag then
 				setScrolling(true)
 			end
-			-- Recorded on release: on the press, the new key would already open or close the drawer
-			local key = keyOf(input)
-			if shared_.DrawerUITaken == key then
-				shared_.DrawerUITaken = nil
-			end
-			for _, keybind in pressed do
-				keybind.release(key)
-			end
-			if recording and recording.key and recording.key == key then
-				local clear = input.KeyCode == Enum.KeyCode.Backspace or input.KeyCode == Enum.KeyCode.Delete
-				stopRecording(if clear then "None" else recording.combo)
-			end
 		end),
 		UserInputService.TextBoxFocusReleased:Connect(paintFade),
-		UserInputService.GamepadDisconnected:Connect(function()
-			releaseAll()
-		end),
-		UserInputService.WindowFocusReleased:Connect(releaseAll), -- let go in another program, a key sends nothing here
 		-- Roblox keeps Escape for its own menu and scripts can't take it over, so close when that menu opens
 		GuiService.MenuOpened:Connect(function()
 			if messages.Cancel() then
@@ -4605,7 +4761,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 			elseif aimed() then
 				show(false)
 			else
-				stopRecording(nil)
+				keys.StopRecording(nil)
 			end
 		end),
 	}
@@ -4617,29 +4773,21 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 			return
 		end
 		destroyed = true
-		messages.Cancel()
-		releaseAll()
-		if options.OnDestroy then
-			task.spawn(options.OnDestroy)
-		end
-		if saving then
+		if saving then -- first: a script that switches its controls off in OnDestroy doesn't mean the user's settings
 			task.cancel(saving)
 			saveNow()
+		end
+		messages.Cancel()
+		keys.Destroy()
+		if options.OnDestroy then
+			task.spawn(options.OnDestroy)
 		end
 		for _, connection in connections do
 			connection:Disconnect()
 		end
-		ContextActionService:UnbindAction(toggleAction)
-		ContextActionService:UnbindAction(panelAction)
-		ContextActionService:UnbindAction(padAction)
-		ContextActionService:UnbindAction(recordAction)
 		pad.Stop()
-		holdNavigation(false)
 		holdCursor(false)
 		overlays.Destroy()
-		if ranks[title] == rank then
-			ranks[title] = nil
-		end
 		if windows[title] == window then
 			windows[title] = nil :: any
 		end
@@ -4753,7 +4901,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 	end
 
 	-- Puts controls into a card, or side by side into a row. outer: the row's own slot.
-	local function mounter(parent: Frame, slots: { Slot }, outer: Slot?): Mount
+	local function mounter(parent: Frame, section: Section?, outer: Slot?): Mount
 		local count = 1 -- a card's heading is 1
 		return function(row: GuiObject, o: Common, text: string?): Slot
 			count += 1
@@ -4766,8 +4914,9 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 			local entry: Slot = outer or { root = slot.Root, text = searched }
 			if outer then
 				outer.text ..= `\n{searched}` -- the search shows or hides the whole row
-			else
-				table.insert(slots, entry)
+			elseif section then
+				table.insert(section.slots, entry)
+				section.fold() -- it may be collapsed
 			end
 			local gate = o.Disabled
 			local warned = false
@@ -4862,7 +5011,6 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 			}
 		end
 
-		-- Dragging along a slider's bar. move gets 0 to 1.
 		-- How a slider shows a number
 		local function numberText(format: ((value: number) -> string)?, suffix: string?): (value: number) -> string
 			return function(value)
@@ -4872,6 +5020,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 				return if ok then tostring(text) else tostring(value)
 			end
 		end
+		-- Dragging along a slider's bar. move gets 0 to 1.
 		local function dragBar(bar: Builder.Bar, move: (alpha: number) -> (), finish: (() -> ())?)
 			local function moveTo(position: Vector3)
 				move(math.clamp((position.X - bar.Hit.AbsolutePosition.X) / bar.Hit.AbsoluteSize.X, 0, 1))
@@ -5268,40 +5417,34 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 					)
 				end
 				onPress(ui.Button, function()
-					stopRecording(nil)
+					keys.StopRecording(nil)
 					local onPad = padElement ~= nil and pad.Active()
 					local target = if onPad then padElement :: Element<string> else element
 					ui.Button.Text = if onPad then "Press buttons…" else "Press a key…" -- Backspace clears it
 					lightKey(true)
-					recording = {
-						takes = if onPad then "Pad" elseif panel then "Keys" else nil,
-						finish = function(combo: string?)
-							lightKey(false)
-							target:Set(combo or target:Get())
-						end,
-					}
-					if onPad then
-						recordPad()
-					end
+					keys.Record(if onPad then "Pad" elseif panel then "Keys" else nil, function(combo: string?)
+						lightKey(false)
+						target:Set(combo or target:Get())
+					end)
 				end)
-				local held: { Key }? = nil
+				local held: { Keys.Key }? = nil
 				if not panel then
-					table.insert(pressed, {
+					keys.Add({
 						get = function()
 							return element:Get()
 						end,
 						getPad = function()
 							return if padElement then padElement:Get() else "None"
 						end,
-						press = function(keys: { Key })
+						press = function(down: { Keys.Key })
 							if not isOff(o.Disabled) then
-								held = keys
+								held = down
 								if o.Pressed then
 									task.spawn(o.Pressed)
 								end
 							end
 						end,
-						release = function(key: Key?)
+						release = function(key: Keys.Key?)
 							if held and (key == nil or table.find(held, key :: any)) then
 								held = nil
 								if o.Released then
@@ -5312,8 +5455,8 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 					})
 				end
 				if not o.Info then
-					local keys = if panel then "a key combination" else "a key combination, or the right or middle mouse button"
-					local text = `Click, then press {keys}. Backspace clears it.`
+					local takes = if panel then "a key combination" else "a key combination, or the right or middle mouse button"
+					local text = `Click, then press {takes}. Backspace clears it.`
 					if gamepad then
 						text ..= " While you use a gamepad, this is its button instead: one, or several pressed together."
 						if panel then
@@ -5397,7 +5540,12 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 						local newChoices = Config.Choices(new, o.Placeholder)
 						assert(#newChoices > 0, `DrawerUI: "{o.Name}" has no Options`)
 						choices = newChoices
-						local wanted = if value == nil then element:Get() else value
+						local wanted = value
+						if wanted == nil then
+							-- What was saved may not have been an option until now
+							local kept = if o.Flag then valuesFor(o.Flag)[o.Flag] else nil
+							wanted = if Config.CleanChoice(kept, choices) == nil then element:Get() else kept
+						end
 						element:Set(if Config.CleanChoice(wanted, choices) == nil then choices[1].value else wanted)
 						drawOptions()
 					end,
@@ -5569,7 +5717,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 
 			AddRow = function(_: any, o: Common?): Controls
 				local row = Builder.Row()
-				return controls(mounter(row, {}, mount(row, o or {}, "")))
+				return controls(mounter(row, nil, mount(row, o or {}, "")))
 			end,
 		}
 		return tab
@@ -5586,7 +5734,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		topCard.Card.Visible = top.hit
 		topCard.Pane.Visible = top.hit and columns()
 	end
-	local topMount = mounter(topCard.Card, top.slots, nil)
+	local topMount = mounter(topCard.Card, top, nil)
 	local topControls = controls(function(row, o, text)
 		local slot = topMount(row, o, text)
 		applyLayout() -- it may be the first one, which adds a pane
@@ -5723,7 +5871,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		end
 		applyLayout() -- the bar shows from the second tab on
 
-		return controls(mounter(card, section.slots, nil))
+		return controls(mounter(card, section, nil))
 	end
 
 	-- --- built-in tabs ---
@@ -5792,11 +5940,24 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 	end
 	window.ClearLog = logs.Clear
 	window.Confirm = function(_: any, question: string): boolean
-		return messages.Confirm(question)
+		messages.Cancel()
+		-- The open panel is what frees the mouse and listens to a gamepad
+		local was = isOpen
+		show(true)
+		local yes = messages.Confirm(question)
+		if not was then
+			show(false)
+		end
+		return yes
 	end
 	window.SetStatus = function(_: any, text: string?)
+		local had = status ~= ""
 		status = text or ""
-		applyLayout()
+		if had == (status ~= "") then
+			shell.Status.Text = status
+		else
+			applyLayout() -- the header gets taller or smaller
+		end
 	end
 	local function recordOf(flag: string): Profiles.Record
 		return assert(records[flag], `DrawerUI: no control has the Flag "{flag}"`)
@@ -5902,7 +6063,6 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		return isOpen
 	end
 	window.Destroy = destroy
-	handle.Visible = options.Handle ~= false
 	windows[title] = window
 
 	gui.Parent = options.Parent or (if gethui then gethui() else CoreGui)

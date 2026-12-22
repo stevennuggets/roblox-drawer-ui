@@ -3,7 +3,7 @@
 A slide-in settings drawer for Roblox scripts, ported from [userscript-drawer-ui](https://github.com/stevennuggets/userscript-drawer-ui). One file, loaded with `loadstring`.
 
 ```lua
-local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.15.0/dist/DrawerUI.lua"))()
+local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.16.0/dist/DrawerUI.lua"))()
 
 local Window = DrawerUI:CreateWindow({ Title = "My menu", Store = DrawerUI.FileStore("my-menu") })
 local Main = Window:AddTab({ Name = "Main", Icon = "🏠" })
@@ -41,7 +41,7 @@ loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-
 | `OnToggle(open)` | the panel opened or closed |
 | `OnDestroy()` | the window goes away, or the script was run again: clean up here |
 | `Columns` | `true` / `false`: always / never show every section side by side |
-| `Gamepad`, `TabKeys`, `Hints`, `Handle` | `false` turns off the gamepad, Q / E, the bar with the keys, or the button that opens the panel |
+| `Gamepad`, `TabKeys`, `Hints`, `Handle` | `false` turns off the gamepad, Q / E, the bar with the keys, or the button that opens the panel (it still shows when the user clears the open key) |
 | `Parent` | see [Executor or Studio](#executor-or-studio) |
 
 These are first-run values, which the user can change in the built-in tabs:
@@ -70,7 +70,7 @@ Methods:
 - `AddLayoutTab()`, `AddOverlaysTab()`, `AddLogsTab()`, `AddProfilesTab()`, `AddSettingsTab()`
 - every `Add…` from [Controls](#controls): on the window itself, the control goes above the tabs' own
 - `Open()`, `Close()`, `Toggle()`, `IsOpen()`, `Destroy()`
-- `Confirm(question)`: asks in the panel's style, waits, and returns `true` or `false`
+- `Confirm(question)`: asks in the panel's style, waits, and returns `true` or `false`. A closed panel opens for it and closes again.
 - `Toast(…)`, `Log(…)`, `ClearLog()`, `AddOverlay(…)`, `AddPerformanceOverlay()`: see [below](#messages-and-overlays)
 - `SetStatus(text)`
 - `Get(flag)`, `Set(flag, value)`: a control's value by its `Flag`
@@ -148,7 +148,7 @@ Everything but the log takes `Info` (an ⓘ tooltip) and `Disabled` (`true`, or 
 
 They return an object with `:Get()` and `:Set(value)`.
 
-A dropdown's options can change later, for a player list for example: `Dropdown:SetOptions({ "a", "b" }, value)`. It picks `value` if you give one, else keeps its value, or takes the first option if that is gone.
+A dropdown's options can change later, for a player list for example: `Dropdown:SetOptions({ "a", "b" }, value)`. It picks `value` if you give one, else the saved or current value, or takes the first option if that isn't in the list.
 
 ## Profiles
 
@@ -160,7 +160,7 @@ The tab also exports the current profile as a config, to the clipboard or to `Dr
 
 ## Saving
 
-A store is `{ Load = () -> saved?, Save = (saved) -> () }`, and both may yield. `Load` also runs before each save: with two Roblox windows open, each adds its own changes to what the other saved. Two are included: `DrawerUI.FileStore(name)` writes `DrawerUI/<name>.json` in the executor's workspace folder, and `DrawerUI.AttributeStore(instance, attribute)` needs no executor.
+A store is `{ Load = () -> saved?, Save = (saved) -> () }`, and both may yield. `Load` also runs before each save: with two Roblox windows open, each adds its own changes to what the other saved. Two are included: `DrawerUI.FileStore(name)` writes `DrawerUI/<name>.json` in the executor's workspace folder, and `DrawerUI.AttributeStore(instance, attribute)` needs no executor. A file that was cut off by a crash is copied to `DrawerUI/<name>.broken.json`, and a new one is made.
 
 For your script's own data, `DrawerUI.Storage.Get(key, default)`, `.Set(key, value)` and `.Remove(key)` keep JSON values in `DrawerUI/storage.data.json`. Every script using this library shares that file, so start your keys with your script's name.
 
@@ -242,7 +242,7 @@ My script:
 Every built-in tab, with one control as an example. Fill in the tabs in the middle.
 
 ```lua
-local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.15.0/dist/DrawerUI.lua"))()
+local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.16.0/dist/DrawerUI.lua"))()
 
 local Window = DrawerUI:CreateWindow({
 	Title = "My script", -- unique per script: running it again replaces the window with this title
@@ -361,6 +361,7 @@ Settings saved by the other library aren't read. The user sets them once more, o
 
 A script keeps the version in its loadstring line until you change that line. From 1.6 or older, that line has `main` in it and always loads the newest version: replace it with the template's. When you update, check these:
 
+- **1.16:** none. Controls that `OnDestroy` changes are no longer saved. `Confirm` opens a closed panel while it asks.
 - **1.15:** none. New: `AddRangeSlider`.
 - **1.14:** none. While the panel is open, both sticks are kept from the game.
 - **1.13:** none. The panel opens and works while Roblox's own gamepad or `\` navigation is on.
@@ -381,6 +382,7 @@ A script keeps the version in its loadstring line until you change that line. Fr
 - `src/BuiltinTabs.luau`: the Layout, Profiles and Settings tabs
 - `src/Cursor.luau`: shows and frees the mouse while a panel is open
 - `src/Gamepad.luau`: moving over the controls with a gamepad
+- `src/Keys.luau`: what opens the panel, what it keeps from the game, keybinds and recording them
 - `src/Overlays.luau`: the small windows over the game
 - `src/Messages.luau`: toasts and questions
 - `src/Logs.luau`: the log and its viewers

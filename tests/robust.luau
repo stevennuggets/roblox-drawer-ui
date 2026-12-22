@@ -490,4 +490,136 @@ h.test(function()
 	is(during - first < first, true, "40 movements in one frame cost less than one repaint")
 	is(count > during, true, "and the last one is applied")
 	W:Destroy()
+
+	-- the open key, typed in Roblox's own chat box
+	local function saved(name) return services.HttpService:JSONDecode(files[`DrawerUI/{name}.json`]) end
+	W = run([[local W = DrawerUI:CreateWindow({ Title = "chat", ToggleKey = "M" }) W:AddTab({ Name = "t" }) return W]])
+	h.chat.IsFocused = true
+	hold(Enum.KeyCode.M)
+	is(W:IsOpen(), false, "typing doesn't open it")
+	h.chat.IsFocused = false
+	hold(Enum.KeyCode.M)
+	is(W:IsOpen(), false, "nor leaving the chat with the key still down")
+	hold()
+	hold(Enum.KeyCode.M)
+	is(W:IsOpen(), true, "a real press does")
+	hold()
+	W:Destroy()
+
+	-- a script that switches everything off when it is unloaded
+	local unload = [[local E local W = DrawerUI:CreateWindow({ Title = "off", Store = DrawerUI.FileStore("off"), OnDestroy = function() E:Set(false) end })
+		E = W:AddTab({ Name = "t" }):AddToggle({ Name = "s", Flag = "s" }) return W]]
+	W = run(unload)
+	W:Set("s", true)
+	W = run(unload)
+	is(W:Get("s"), true, "keeps the user's settings, also ones changed just before")
+	W:Destroy()
+	task.wait(0.6)
+	is(saved("off").profiles.Default.s, true, "and nothing is saved afterwards")
+
+	-- a dropdown whose options come later
+	files["DrawerUI/late.json"] = '{"profiles":{"Default":{"who":"Bob"},"P":{"who":"Cy"}},"profile":"Default"}'
+	local D
+	W, D = run([[local W = DrawerUI:CreateWindow({ Title = "late", Store = DrawerUI.FileStore("late") })
+		return W, W:AddTab({ Name = "t" }):AddDropdown({ Name = "who", Options = { "Loading" }, Flag = "who" })]])
+	W:SetProfile("P")
+	W:SetProfile("Default")
+	D:SetOptions({ "Ann", "Bob", "Cy" })
+	is(D:Get(), "Bob", "gets its saved value")
+	W:SetProfile("P")
+	is(D:Get(), "Cy", "in every profile")
+	D:Set("Ann")
+	D:SetOptions({ "Cy", "Ann" })
+	is(D:Get(), "Ann", "and keeps what is picked after that")
+	D:SetOptions({ "Loading", "Ann" })
+	W:SetProfile("Default")
+	is(D:Get(), "Loading", "a profile's value that isn't there now")
+	D:SetOptions({ "Ann", "Bob" })
+	is(D:Get(), "Bob", "isn't lost by switching to it")
+	W:Destroy()
+
+	-- no key and no button would be no way in
+	W = run([[local W = DrawerUI:CreateWindow({ Title = "locked", Handle = false }) W:AddSettingsTab() return W]])
+	local handle = root:find("DrawerUI_locked"):find("Handle")
+	is(handle.Visible, false, "no button while there is a key")
+	W:Set("uiToggleKey", "None")
+	is(handle.Visible, true, "a button without one")
+	W:Open()
+	is(handle.Visible, false, "not over the open panel")
+	W:Destroy()
+
+	-- files that were cut off by a crash
+	warnings = {}
+	env.warn = function(text) table.insert(warnings, text) end
+	files["DrawerUI/storage.data.json"], files["DrawerUI/cut.json"] = '{"x":1,"y', '{"prof'
+	is(run([[DrawerUI.Storage.Set("mine", 5) return DrawerUI.Storage.Get("mine")]]), 5, "storage works again")
+	is(files["DrawerUI/storage.data.broken.json"], '{"x":1,"y', "what was left is kept")
+	W = run([[local W = DrawerUI:CreateWindow({ Title = "cut", Store = DrawerUI.FileStore("cut") })
+		W:AddTab({ Name = "t" }):AddToggle({ Name = "s", Flag = "s" }) W:Set("s", true) return W]])
+	W:Destroy()
+	is(saved("cut").profiles.Default.s, true, "settings are saved again")
+	is(files["DrawerUI/cut.broken.json"], '{"prof', "and the old ones kept")
+	is(#warnings, 3, "with warnings: the settings are looked at again before the first save")
+	env.warn = realWarn
+	run([[DrawerUI.FileStore("a/b: c?").Save({})]])
+	is(files["DrawerUI/a_b_ c_.json"] ~= nil, true, "a name that can't be a file")
+
+	-- a status that changes while the window is held
+	local function mouse(kind, x, y) return { UserInputType = Enum.UserInputType[kind], KeyCode = Enum.KeyCode.None, Position = roblox.Vector3.new(x, y, 0) } end
+	W = run([[local W = DrawerUI:CreateWindow({ Title = "held", Mode = "Floating", Status = "1" }) W:AddTab({ Name = "t" }) W:Open() return W]])
+	screen = root:find("DrawerUI_held")
+	for by, text in { "2", "" } do -- the second one makes a new layout
+		screen:find("Header").InputBegan:Fire(mouse("MouseButton1", 0, 0))
+		input.InputChanged:Fire(mouse("MouseMovement", -10 * by, 90))
+		W:SetStatus(text)
+		input.InputEnded:Fire(mouse("MouseButton1", -10 * by, 90))
+		is(tostring(screen:find("Drawer").Position), tostring(roblox.UDim2.fromOffset(100 - 10 * by, 90)), `stays where it is let go, status "{text}"`)
+	end
+	W:SetStatus("3")
+	is(screen:find("Status").Text, "3", "and the status shows")
+
+	-- a question while the panel is closed, in a first-person game
+	W:Close()
+	hide()
+	local function ask()
+		local got = {}
+		task.spawn(function() got.answer = W:Confirm("Sure?") end)
+		return got
+	end
+	local first, second = ask(), ask()
+	is(`{first.answer} {second.answer}`, "false nil", "a second question answers the first")
+	is(cursor(), "true  Default", "the mouse is free")
+	local function button(code)
+		bound["DrawerUI/held/Panel"].fn("", Enum.UserInputState.Begin, { KeyCode = code, UserInputType = Enum.UserInputType.Gamepad1, Position = roblox.Vector3.new(0, 0, 0) })
+		task.wait(0.05)
+	end
+	button(Enum.KeyCode.ButtonA) -- goes to Cancel
+	button(Enum.KeyCode.ButtonA)
+	is(second.answer, false, "a gamepad can answer, also over a floating window")
+	is(`{W:IsOpen()} {cursor()}`, "false false crosshair LockCenter", "closed again after it")
+	input.MouseIconEnabled, input.MouseIcon, input.MouseBehavior = true, "", Lock.Default
+	W:Destroy()
+
+	-- controls added to a collapsed section while the panel is open
+	W = run([[local W = DrawerUI:CreateWindow({ Title = "fold", Pages = false, Open = true }) W:AddTab({ Name = "A" }):AddToggle({ Name = "a1" }) return W]])
+	is(root:find("DrawerUI_fold"):find("Scroll"):find("a1").Visible, false, "stay hidden")
+	W:Destroy()
+
+	-- steps that don't end at Max; and a gamepad that disconnects with its stick held
+	W = run([[local W = DrawerUI:CreateWindow({ Title = "end" }) W:AddTab({ Name = "t" })
+		:AddSlider({ Name = "s", Min = 16, Max = 500, Increment = 10, Default = 500, Flag = "s" }) return W]])
+	is(W:Get("s"), 500, "Max can be reached")
+	W:Set("s", 200)
+	is(W:Get("s"), 196, "steps count from Min")
+	W:Open()
+	bound["DrawerUI/end/Panel"].fn("", Enum.UserInputState.Change, { KeyCode = Enum.KeyCode.Thumbstick1, UserInputType = Enum.UserInputType.Gamepad1, Position = roblox.Vector3.new(1, 0, 0) })
+	hold() -- goes to the slider first
+	task.wait(0.45)
+	hold()
+	is(W:Get("s"), 206, "the stick moves it")
+	input.GamepadDisconnected:Fire(Enum.UserInputType.Gamepad1)
+	task.wait(0.5)
+	hold()
+	is(W:Get("s"), 206, "not after the gamepad is gone")
+	W:Destroy()
 end)

@@ -79,6 +79,7 @@ function Profiles.New(context: Context): Profiles
 						local value = values[flag]
 						if value == nil or not record.set(value) then
 							record.set(record.default)
+							values[flag] = value -- it may fit later, when a dropdown gets its options
 						end
 					end
 				end
