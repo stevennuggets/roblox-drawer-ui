@@ -73,6 +73,19 @@ h.test(function()
 	click(screen:find("Close"))
 	is(heard(), plain("Close"), "closes")
 
+	-- the volume is in the same row as the sound
+	local button = row("Button")
+	button:find("Hit").InputBegan:Fire(mouse("MouseButton1", 250))
+	is(`{button:find("Value").Text} {W:Get("uiVolumeClick")}`, "150% 100", "shown while it is dragged")
+	heard()
+	input.InputEnded:Fire(mouse("MouseButton1", 250))
+	task.wait(0.05)
+	is(played[1] and math.round(played[1][3] * 100), 75, "heard at the new volume when let go")
+	is(W:Get("uiVolumeClick"), 150, "and kept")
+	is(row("Button: volume"), nil, "no row of its own")
+	W:Set("uiVolumeClick", 100)
+	heard()
+
 	-- picking
 	W:Set("uiSoundHover", "Pop")
 	is(heard(), "Hover:15675055424", "a picked sound plays")

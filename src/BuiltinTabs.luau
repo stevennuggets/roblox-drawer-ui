@@ -218,7 +218,7 @@ function BuiltinTabs.Sounds(tab: any, settings: Sounds.Settings, defaults: Sound
 	local function isOff(): boolean
 		return not settings.Sounds
 	end
-	tab:AddLabel("Pick a sound for each thing the panel does. It plays when you pick it. The volume of everything, and the switch for all of them, are in Settings.")
+	tab:AddLabel("Pick a sound for each thing the panel does. It plays when you pick it. The slider next to a name is the volume of that sound. The volume of everything, and the switch for all of them, are in Settings.")
 	local pickers: { [string]: any } = {} -- by effect
 	local volumes: { [string]: any } = {}
 	-- Changed here first, so that the control's Callback sees nothing new and doesn't play it
@@ -289,8 +289,25 @@ function BuiltinTabs.Sounds(tab: any, settings: Sounds.Settings, defaults: Sound
 	}))
 	for _, effect in Sounds.Effects do
 		local key = `Sound{effect.key}`
+		local volumeKey = `Volume{effect.key}`
 		local picker = tab:AddDropdown({
 			Name = effect.name,
+			Slider = {
+				Name = `{effect.name}: volume`,
+				Min = 0,
+				Max = Sounds.MaxVolume,
+				Increment = 5,
+				Suffix = "%",
+				Default = 100,
+				Live = false,
+				Flag = `ui{volumeKey}`,
+				Callback = function(value: number)
+					if settings[volumeKey] ~= value then
+						settings[volumeKey] = value
+						sounds.Play(effect.key)
+					end
+				end,
+			},
 			Options = optionsFor(effect.key),
 			Flag = `ui{key}`,
 			Disabled = isOff,
@@ -303,25 +320,7 @@ function BuiltinTabs.Sounds(tab: any, settings: Sounds.Settings, defaults: Sound
 				end
 			end,
 		})
-		pickers[effect.key] = picker
-		local volumeKey = `Volume{effect.key}`
-		volumes[effect.key] = tab:AddSlider({
-			Name = `{effect.name}: volume`,
-			Min = 0,
-			Max = Sounds.MaxVolume,
-			Increment = 5,
-			Suffix = "%",
-			Default = 100,
-			Live = false,
-			Flag = `ui{volumeKey}`,
-			Disabled = isOff,
-			Callback = function(value: number)
-				if settings[volumeKey] ~= value then
-					settings[volumeKey] = value
-					sounds.Play(effect.key)
-				end
-			end,
-		})
+		pickers[effect.key], volumes[effect.key] = picker, picker.Slider
 	end
 	local function pickNone()
 		for effect, picker in pickers do

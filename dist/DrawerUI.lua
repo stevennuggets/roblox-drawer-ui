@@ -3,7 +3,7 @@ local Config = (function()
 -- Theme tokens, saved-state types and value checks. Nothing in here touches the UI.
 local HttpService = game:GetService("HttpService")
 
-local Config = { Version = "1.24.0" }
+local Config = { Version = "1.24.1" }
 
 local function palette(hex: { [string]: string }): { [string]: Color3 }
 	local colors = {}
@@ -81,6 +81,7 @@ Config.Theme = {
 		SliderTrack = 4,
 		SliderThumb = Vector2.new(10, 18),
 		ValueBox = Vector2.new(76, 24),
+		SideSlider = 70, -- on the line with a dropdown's name
 		RangeBox = 58, -- one of the two of a range slider
 		Scrollbar = 4,
 		Handle = 32,
@@ -1800,9 +1801,10 @@ function Builder.Keybind(name: string): Keybind
 	return { Row = column(name, { lineOf({ caption(name, Size.NamedTab + Space.Small), key }) }), Button = key }
 end
 
-type Dropdown = { Row: Frame, Button: TextButton, Menu: Frame }
+-- Slider: its row is the dropdown's
+type Dropdown = { Row: Frame, Button: TextButton, Menu: Frame, Slider: Slider? }
 
-function Builder.Dropdown(name: string): Dropdown
+function Builder.Dropdown(name: string, withSlider: boolean): Dropdown
 	local menu = frame({
 		Name = "Menu",
 		Size = UDim2.fromScale(1, 0),
@@ -1810,7 +1812,14 @@ function Builder.Dropdown(name: string): Dropdown
 		Visible = false,
 	}, { list(Space.Tiny) })
 	local current = optionButton("Current")
-	return { Row = column(name, { caption(name), current, menu }), Button = current, Menu = menu }
+	if not withSlider then
+		return { Row = column(name, { caption(name), current, menu }), Button = current, Menu = menu }
+	end
+	local value, slider = valueBox(nil, Size.RangeBox), bar()
+	slider.Hit.Size = UDim2.fromOffset(Size.SideSlider, Size.SliderHit)
+	local top = lineOf({ caption(name, Size.SideSlider + Size.RangeBox + 2 * Space.Small), slider.Hit, value })
+	local row = column(name, { top, current, menu })
+	return { Row = row, Button = current, Menu = menu, Slider = { Row = row, Value = value, Bar = slider, Presets = {} } }
 end
 
 Builder.Option = optionButton
@@ -3944,7 +3953,7 @@ function BuiltinTabs.Sounds(tab: any, settings: Sounds.Settings, defaults: Sound
 	local function isOff(): boolean
 		return not settings.Sounds
 	end
-	tab:AddLabel("Pick a sound for each thing the panel does. It plays when you pick it. The volume of everything, and the switch for all of them, are in Settings.")
+	tab:AddLabel("Pick a sound for each thing the panel does. It plays when you pick it. The slider next to a name is the volume of that sound. The volume of everything, and the switch for all of them, are in Settings.")
 	local pickers: { [string]: any } = {} -- by effect
 	local volumes: { [string]: any } = {}
 	-- Changed here first, so that the control's Callback sees nothing new and doesn't play it
@@ -4015,8 +4024,25 @@ function BuiltinTabs.Sounds(tab: any, settings: Sounds.Settings, defaults: Sound
 	}))
 	for _, effect in Sounds.Effects do
 		local key = `Sound{effect.key}`
+		local volumeKey = `Volume{effect.key}`
 		local picker = tab:AddDropdown({
 			Name = effect.name,
+			Slider = {
+				Name = `{effect.name}: volume`,
+				Min = 0,
+				Max = Sounds.MaxVolume,
+				Increment = 5,
+				Suffix = "%",
+				Default = 100,
+				Live = false,
+				Flag = `ui{volumeKey}`,
+				Callback = function(value: number)
+					if settings[volumeKey] ~= value then
+						settings[volumeKey] = value
+						sounds.Play(effect.key)
+					end
+				end,
+			},
 			Options = optionsFor(effect.key),
 			Flag = `ui{key}`,
 			Disabled = isOff,
@@ -4029,25 +4055,7 @@ function BuiltinTabs.Sounds(tab: any, settings: Sounds.Settings, defaults: Sound
 				end
 			end,
 		})
-		pickers[effect.key] = picker
-		local volumeKey = `Volume{effect.key}`
-		volumes[effect.key] = tab:AddSlider({
-			Name = `{effect.name}: volume`,
-			Min = 0,
-			Max = Sounds.MaxVolume,
-			Increment = 5,
-			Suffix = "%",
-			Default = 100,
-			Live = false,
-			Flag = `ui{volumeKey}`,
-			Disabled = isOff,
-			Callback = function(value: number)
-				if settings[volumeKey] ~= value then
-					settings[volumeKey] = value
-					sounds.Play(effect.key)
-				end
-			end,
-		})
+		pickers[effect.key], volumes[effect.key] = picker, picker.Slider
 	end
 	local function pickNone()
 		for effect, picker in pickers do
@@ -4180,6 +4188,7 @@ type Dropdown = {
 	Get: (self: any) -> any,
 	Set: (self: any, value: any) -> (),
 	SetOptions: (self: any, options: { any }, value: any?) -> (),
+	Slider: Element<number>?,
 }
 type Element<T> = { Get: (self: any) -> T, Set: (self: any, value: T) -> () }
 
@@ -4236,6 +4245,7 @@ type DropdownOptions = {
 	Name: string,
 	Options: { any }, -- values, or { value, text to show } pairs. A value is text or a number.
 	Placeholder: string?, -- adds a first choice with this text, whose value is ""
+	Slider: SliderOptions?, -- for the Sounds tab: a small one on the line with the name
 	Default: any?,
 	Flag: string?,
 	Callback: ((value: any) -> ())?,
@@ -5789,6 +5799,75 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 			return paint
 		end
 
+		-- ownsRow: nothing else in its row can be pressed, so a gamepad stops on the row
+		local function bindSlider(o: SliderOptions, ui: Builder.Slider, ownsRow: boolean): Element<number>
+			local increment = o.Increment or 1
+			local show_ = numberText(o.Format, o.Suffix)
+			local presets = o.Presets or {}
+			local lights: { (lit: boolean) -> () } = {}
+			for index, chip in ui.Presets do
+				lights[index] = hoverBox(chip)
+			end
+			local editing = false
+			local function clean(raw: any): number?
+				return Config.CleanNumber(raw, o.Min, o.Max, increment)
+			end
+			local function paint(value: number)
+				paintBar(ui.Bar, (value - o.Min) / (o.Max - o.Min))
+				-- Plain while it is edited: "1.5k" or "50%" can't be read back
+				ui.Value.Text = if editing then tostring(value) else show_(value)
+				for index, light in lights do
+					light(presets[index] == value)
+				end
+			end
+			local element = bind(o.Name, o.Default or o.Min, o.Flag, o.Callback, clean, paint)
+			local waiting: number? = nil -- Live = false: where the slider is while it is held
+			local function apply()
+				if waiting then
+					element:Set(waiting)
+					waiting = nil
+				end
+			end
+			local function moveTo(raw: number)
+				local value = clean(raw) :: number
+				if value ~= (waiting or element:Get()) then
+					sounds.Play("Slide")
+				end
+				if o.Live == false then
+					waiting = value
+					paint(value)
+				else
+					element:Set(value)
+				end
+			end
+			dragBar(ui.Bar, function(alpha)
+				moveTo(o.Min + alpha * (o.Max - o.Min))
+			end, apply)
+			pad.Add({
+				object = if ownsRow then ui.Row else ui.Bar.Hit,
+				adjust = function(by)
+					moveTo((waiting or element:Get()) + by * increment)
+				end,
+				release = apply,
+			})
+			for index, chip in ui.Presets do
+				onPress(chip, function()
+					element:Set(presets[index])
+				end)
+			end
+			ui.Value.Focused:Connect(function()
+				editing = true
+				paint(element:Get())
+			end)
+			ui.Value.FocusLost:Connect(function()
+				editing = false
+				local typed = string.match(ui.Value.Text, "-?%d*%.?%d+")
+				element:Set(tonumber(typed) or element:Get())
+			end)
+			hoverBox(ui.Value)
+			return element
+		end
+
 		local tab: Controls = {
 			AddToggle = function(_: any, o: ToggleOptions)
 				local ui = Builder.Toggle(o.Name)
@@ -5812,7 +5891,6 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 
 			AddSlider = function(_: any, o: SliderOptions)
 				assert(o.Max > o.Min, `DrawerUI: "{o.Name}" needs Max above Min`)
-				local increment = o.Increment or 1
 				local show_ = numberText(o.Format, o.Suffix)
 				local presets = o.Presets or {}
 				local texts: { string } = {}
@@ -5821,67 +5899,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 				end
 				local ui = Builder.Slider(o.Name, texts)
 				mount(ui.Row, o)
-				local lights: { (lit: boolean) -> () } = {}
-				for index, chip in ui.Presets do
-					lights[index] = hoverBox(chip)
-				end
-				local editing = false
-				local function clean(raw: any): number?
-					return Config.CleanNumber(raw, o.Min, o.Max, increment)
-				end
-				local function paint(value: number)
-					paintBar(ui.Bar, (value - o.Min) / (o.Max - o.Min))
-					-- Plain while it is edited: "1.5k" or "50%" can't be read back
-					ui.Value.Text = if editing then tostring(value) else show_(value)
-					for index, light in lights do
-						light(presets[index] == value)
-					end
-				end
-				local element = bind(o.Name, o.Default or o.Min, o.Flag, o.Callback, clean, paint)
-				local waiting: number? = nil -- Live = false: where the slider is while it is held
-				local function apply()
-					if waiting then
-						element:Set(waiting)
-						waiting = nil
-					end
-				end
-				local function moveTo(raw: number)
-					local value = clean(raw) :: number
-					if value ~= (waiting or element:Get()) then
-						sounds.Play("Slide")
-					end
-					if o.Live == false then
-						waiting = value
-						paint(value)
-					else
-						element:Set(value)
-					end
-				end
-				dragBar(ui.Bar, function(alpha)
-					moveTo(o.Min + alpha * (o.Max - o.Min))
-				end, apply)
-				pad.Add({
-					object = if #presets > 0 then ui.Bar.Hit else ui.Row, -- the row would hold the presets' own places
-					adjust = function(by)
-						moveTo((waiting or element:Get()) + by * increment)
-					end,
-					release = apply,
-				})
-				for index, chip in ui.Presets do
-					onPress(chip, function()
-						element:Set(presets[index])
-					end)
-				end
-				ui.Value.Focused:Connect(function()
-					editing = true
-					paint(element:Get())
-				end)
-				ui.Value.FocusLost:Connect(function()
-					editing = false
-					local typed = string.match(ui.Value.Text, "-?%d*%.?%d+")
-					element:Set(tonumber(typed) or element:Get())
-				end)
-				hoverBox(ui.Value)
+				local element = bindSlider(o, ui, #presets == 0)
 				hoverRow(ui.Row)
 				return element
 			end,
@@ -6197,8 +6215,9 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 			AddDropdown = function(_: any, o: DropdownOptions)
 				local choices = Config.Choices(o.Options, o.Placeholder)
 				assert(#choices > 0, `DrawerUI: "{o.Name}" has no Options`)
-				local ui = Builder.Dropdown(o.Name)
+				local ui = Builder.Dropdown(o.Name, o.Slider ~= nil)
 				mount(ui.Row, o)
+				local slider = if o.Slider and ui.Slider then bindSlider(o.Slider, ui.Slider, false) else nil
 				local buttons: { TextButton } = {}
 				local lights: { (lit: boolean) -> () } = {}
 				local current = 1
@@ -6256,6 +6275,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 				return {
 					Get = element.Get,
 					Set = element.Set,
+					Slider = slider,
 					SetOptions = function(_: any, new: { any }, value: any?)
 						local newChoices = Config.Choices(new, o.Placeholder)
 						assert(#newChoices > 0, `DrawerUI: "{o.Name}" has no Options`)

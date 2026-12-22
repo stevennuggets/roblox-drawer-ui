@@ -795,9 +795,10 @@ function Builder.Keybind(name: string): Keybind
 	return { Row = column(name, { lineOf({ caption(name, Size.NamedTab + Space.Small), key }) }), Button = key }
 end
 
-export type Dropdown = { Row: Frame, Button: TextButton, Menu: Frame }
+-- Slider: its row is the dropdown's
+export type Dropdown = { Row: Frame, Button: TextButton, Menu: Frame, Slider: Slider? }
 
-function Builder.Dropdown(name: string): Dropdown
+function Builder.Dropdown(name: string, withSlider: boolean): Dropdown
 	local menu = frame({
 		Name = "Menu",
 		Size = UDim2.fromScale(1, 0),
@@ -805,7 +806,14 @@ function Builder.Dropdown(name: string): Dropdown
 		Visible = false,
 	}, { list(Space.Tiny) })
 	local current = optionButton("Current")
-	return { Row = column(name, { caption(name), current, menu }), Button = current, Menu = menu }
+	if not withSlider then
+		return { Row = column(name, { caption(name), current, menu }), Button = current, Menu = menu }
+	end
+	local value, slider = valueBox(nil, Size.RangeBox), bar()
+	slider.Hit.Size = UDim2.fromOffset(Size.SideSlider, Size.SliderHit)
+	local top = lineOf({ caption(name, Size.SideSlider + Size.RangeBox + 2 * Space.Small), slider.Hit, value })
+	local row = column(name, { top, current, menu })
+	return { Row = row, Button = current, Menu = menu, Slider = { Row = row, Value = value, Bar = slider, Presets = {} } }
 end
 
 Builder.Option = optionButton

@@ -2,7 +2,7 @@
 -- Theme tokens, saved-state types and value checks. Nothing in here touches the UI.
 local HttpService = game:GetService("HttpService")
 
-local Config = { Version = "1.24.0" }
+local Config = { Version = "1.24.1" }
 
 local function palette(hex: { [string]: string }): { [string]: Color3 }
 	local colors = {}
@@ -80,6 +80,7 @@ Config.Theme = {
 		SliderTrack = 4,
 		SliderThumb = Vector2.new(10, 18),
 		ValueBox = Vector2.new(76, 24),
+		SideSlider = 70, -- on the line with a dropdown's name
 		RangeBox = 58, -- one of the two of a range slider
 		Scrollbar = 4,
 		Handle = 32,
