@@ -1143,8 +1143,11 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 			return Enum.ContextActionResult.Sink
 		end, false, Enum.ContextActionPriority.High.Value, Enum.KeyCode.ButtonSelect)
 	end
-	dim.Activated:Connect(function()
-		show(false)
+	dim.Activated:Connect(function(input: InputObject?)
+		-- Clicks go through overlays to here. They can't be buttons, or a pinned one would block the game.
+		if not (input and overlays.Covers(input.Position)) and os.clock() - draggedAt > 0.25 then
+			show(false)
+		end
 	end)
 	local function windowSwitch(button: TextButton, key: string)
 		local state = saved :: any

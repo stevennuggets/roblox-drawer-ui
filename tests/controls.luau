@@ -54,6 +54,9 @@ h.test(function()
 	end
 	local PANEL = "DrawerUI/T: 1/2/Panel"
 
+	-- Roblox lets clicks through anything but a button, and behind the panel is what closes it
+	is(drawer:IsA("GuiButton"), true, "the panel stops clicks")
+
 	-- first-run options
 	click(screen:find("Handle"))
 	is(genv.toggles[1], true, "OnToggle")
@@ -121,6 +124,7 @@ h.test(function()
 	click(ask)
 	local dialog = screen:find("Dialog")
 	is(dialog:find("Question").Text, "Sure?", "asks")
+	is(dialog:find("Box"):IsA("GuiButton"), true, "its box stops clicks")
 	click(dialog:find("Cancel"))
 	is(genv.runs, 0, "Cancel")
 	is(screen:find("Dialog"), nil, "one question for two presses")

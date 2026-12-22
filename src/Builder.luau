@@ -115,7 +115,7 @@ export type Shell = {
 	Gui: ScreenGui,
 	Dim: TextButton,
 	Handle: TextButton,
-	Drawer: Frame,
+	Drawer: TextButton,
 	Scale: UIScale,
 	Header: Frame,
 	Status: TextLabel,
@@ -323,11 +323,11 @@ function Builder.Shell(title: string, showHints: boolean, showSearch: boolean): 
 	local ring = frame({ Name = "Ring", BackgroundColor3 = "Accent", Visible = false, ZIndex = 6 }, { corner(), ringStroke })
 
 	local scale = Instance.new("UIScale")
-	local drawer = frame({
+	local drawer = button({ -- a button, because clicks go through a Frame to Dim behind it, even an Active one
 		Name = "Drawer",
 		BackgroundTransparency = 0,
 		BackgroundColor3 = "Background",
-		Active = true, -- clicks on the drawer must not reach Dim
+		Selectable = false,
 		Visible = false,
 		ZIndex = 3,
 	}, {
@@ -978,7 +978,7 @@ function Builder.Dialog(question: string): Dialog
 		Selectable = false,
 		ZIndex = 10,
 	}, {
-		frame({
+		button({ -- a button for the same reason as the drawer: a click on it is not a click outside it
 			Name = "Box",
 			AnchorPoint = Vector2.new(0.5, 0.5),
 			Position = UDim2.fromScale(0.5, 0.5),
@@ -986,7 +986,7 @@ function Builder.Dialog(question: string): Dialog
 			AutomaticSize = Enum.AutomaticSize.Y,
 			BackgroundTransparency = 0,
 			BackgroundColor3 = "Card",
-			Active = true, -- a click on the box is not a click outside it
+			Selectable = false,
 		}, {
 			scale,
 			corner(2),

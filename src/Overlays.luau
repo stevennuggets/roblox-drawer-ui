@@ -38,11 +38,12 @@ export type Overlays = {
 	Update: () -> (), -- texts
 	Reset: () -> (),
 	ResetPositions: () -> (),
+	Covers: (point: Vector3) -> boolean, -- whether one that shows is there
 	Destroy: () -> (),
 }
 
 function Overlays.New(context: Context): Overlays
-	type Entry = { overlay: Overlay, layout: () -> (), update: () -> (), reset: () -> (), visible: () -> boolean }
+	type Entry = { overlay: Overlay, layout: () -> (), update: () -> (), reset: () -> (), visible: () -> boolean, frame: Frame }
 	local entries: { Entry } = {}
 	local timer: thread? = nil
 	local frames: RBXScriptConnection? = nil
@@ -158,6 +159,7 @@ function Overlays.New(context: Context): Overlays
 
 		local entry: Entry = {
 			overlay = overlay,
+			frame = ui.Frame,
 			visible = visible,
 			layout = function()
 				local open = context.isOpen()
@@ -223,6 +225,16 @@ function Overlays.New(context: Context): Overlays
 				context.saved[name].x, context.saved[name].y = nil, nil
 			end
 			layoutAll()
+		end,
+		Covers = function(point)
+			for _, entry in entries do
+				local low = entry.frame.AbsolutePosition
+				local high = low + entry.frame.AbsoluteSize
+				if entry.visible() and point.X >= low.X and point.X <= high.X and point.Y >= low.Y and point.Y <= high.Y then
+					return true
+				end
+			end
+			return false
 		end,
 		Destroy = function()
 			if timer then

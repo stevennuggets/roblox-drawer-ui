@@ -18,7 +18,7 @@ export type Item = {
 	enabled: (() -> boolean)?,
 }
 export type Context = {
-	drawer: Frame,
+	drawer: GuiObject,
 	ring: Frame,
 	region: (object: GuiObject) -> string, -- "Header" | "Tabs" | "Search" | "Body"
 	reveal: (object: GuiObject) -> (),

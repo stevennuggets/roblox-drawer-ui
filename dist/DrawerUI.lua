@@ -3,7 +3,7 @@ local Config = (function()
 -- Theme tokens, saved-state types and value checks. Nothing in here touches the UI.
 local HttpService = game:GetService("HttpService")
 
-local Config = { Version = "1.4.0" }
+local Config = { Version = "1.4.1" }
 
 local function palette(hex: { [string]: string }): { [string]: Color3 }
 	local colors = {}
@@ -506,7 +506,7 @@ type Shell = {
 	Gui: ScreenGui,
 	Dim: TextButton,
 	Handle: TextButton,
-	Drawer: Frame,
+	Drawer: TextButton,
 	Scale: UIScale,
 	Header: Frame,
 	Status: TextLabel,
@@ -714,11 +714,11 @@ function Builder.Shell(title: string, showHints: boolean, showSearch: boolean): 
 	local ring = frame({ Name = "Ring", BackgroundColor3 = "Accent", Visible = false, ZIndex = 6 }, { corner(), ringStroke })
 
 	local scale = Instance.new("UIScale")
-	local drawer = frame({
+	local drawer = button({ -- a button, because clicks go through a Frame to Dim behind it, even an Active one
 		Name = "Drawer",
 		BackgroundTransparency = 0,
 		BackgroundColor3 = "Background",
-		Active = true, -- clicks on the drawer must not reach Dim
+		Selectable = false,
 		Visible = false,
 		ZIndex = 3,
 	}, {
@@ -1369,7 +1369,7 @@ function Builder.Dialog(question: string): Dialog
 		Selectable = false,
 		ZIndex = 10,
 	}, {
-		frame({
+		button({ -- a button for the same reason as the drawer: a click on it is not a click outside it
 			Name = "Box",
 			AnchorPoint = Vector2.new(0.5, 0.5),
 			Position = UDim2.fromScale(0.5, 0.5),
@@ -1377,7 +1377,7 @@ function Builder.Dialog(question: string): Dialog
 			AutomaticSize = Enum.AutomaticSize.Y,
 			BackgroundTransparency = 0,
 			BackgroundColor3 = "Card",
-			Active = true, -- a click on the box is not a click outside it
+			Selectable = false,
 		}, {
 			scale,
 			corner(2),
@@ -1637,7 +1637,7 @@ type Item = {
 	enabled: (() -> boolean)?,
 }
 type Context = {
-	drawer: Frame,
+	drawer: GuiObject,
 	ring: Frame,
 	region: (object: GuiObject) -> string, -- "Header" | "Tabs" | "Search" | "Body"
 	reveal: (object: GuiObject) -> (),
@@ -1956,11 +1956,12 @@ type Overlays = {
 	Update: () -> (), -- texts
 	Reset: () -> (),
 	ResetPositions: () -> (),
+	Covers: (point: Vector3) -> boolean, -- whether one that shows is there
 	Destroy: () -> (),
 }
 
 function Overlays.New(context: Context): Overlays
-	type Entry = { overlay: Overlay, layout: () -> (), update: () -> (), reset: () -> (), visible: () -> boolean }
+	type Entry = { overlay: Overlay, layout: () -> (), update: () -> (), reset: () -> (), visible: () -> boolean, frame: Frame }
 	local entries: { Entry } = {}
 	local timer: thread? = nil
 	local frames: RBXScriptConnection? = nil
@@ -2076,6 +2077,7 @@ function Overlays.New(context: Context): Overlays
 
 		local entry: Entry = {
 			overlay = overlay,
+			frame = ui.Frame,
 			visible = visible,
 			layout = function()
 				local open = context.isOpen()
@@ -2141,6 +2143,16 @@ function Overlays.New(context: Context): Overlays
 				context.saved[name].x, context.saved[name].y = nil, nil
 			end
 			layoutAll()
+		end,
+		Covers = function(point)
+			for _, entry in entries do
+				local low = entry.frame.AbsolutePosition
+				local high = low + entry.frame.AbsoluteSize
+				if entry.visible() and point.X >= low.X and point.X <= high.X and point.Y >= low.Y and point.Y <= high.Y then
+					return true
+				end
+			end
+			return false
 		end,
 		Destroy = function()
 			if timer then
@@ -3296,8 +3308,11 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 			return Enum.ContextActionResult.Sink
 		end, false, Enum.ContextActionPriority.High.Value, Enum.KeyCode.ButtonSelect)
 	end
-	dim.Activated:Connect(function()
-		show(false)
+	dim.Activated:Connect(function(input: InputObject?)
+		-- Clicks go through overlays to here. They can't be buttons, or a pinned one would block the game.
+		if not (input and overlays.Covers(input.Position)) and os.clock() - draggedAt > 0.25 then
+			show(false)
+		end
 	end)
 	local function windowSwitch(button: TextButton, key: string)
 		local state = saved :: any
