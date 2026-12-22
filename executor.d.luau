@@ -1,0 +1,8 @@
+-- Types for the executor globals this library uses. Pass to luau-lsp with --definitions.
+declare function gethui(): Instance
+declare function getgenv(): { [string]: any }
+declare function readfile(path: string): string
+declare function writefile(path: string, content: string): ()
+declare function isfile(path: string): boolean
+declare function isfolder(path: string): boolean
+declare function makefolder(path: string): ()
