@@ -216,9 +216,8 @@ function BuiltinTabs.Settings(tab: any, look: Look, defaults: Look, actions: Act
 	add("AddSlider", "Scale", { Name = "Size", Min = 50, Max = 200, Increment = 5, Suffix = "%", Live = false, Presets = { 100, 125, 150 }, Info = "Makes the whole panel bigger or smaller, like a display scaling setting" })
 	add("AddSlider", "Radius", { Name = "Corner radius", Min = 0, Max = 12, Suffix = "px", Presets = { 0, 2, 6 }, Info = "0 is square; the window, cards and controls round together" })
 	add("AddToggle", "ReduceMotion", { Name = "Reduce motion", Info = "Turns off every animation in the panel. Always so when your system asks for reduced motion." })
-	add("AddKeybind", "ToggleKey", { Name = "Open / close", Takes = "Keys" })
+	add("AddKeybind", "ToggleKey", { Name = "Open / close", Panel = field(look, defaults, "PadToggle", actions.Apply, {}) })
 	if gamepad then
-		add("AddKeybind", "PadToggle", { Name = "Gamepad open / close", Takes = "Pad", Info = "Click, then press the buttons together on the gamepad. One button is enough if the panel doesn't use it, such as R3. Backspace clears it." })
 		add("AddDropdown", "PadFocus", { Name = "Gamepad highlight", Options = { { "Outline", "White outline" }, { "Fill", "Filled with the accent color" } } })
 		add("AddToggle", "PadTabs", { Name = "Gamepad can move onto the tabs", Info = "Off: the D-pad and stick skip the tab bar. LB / RB always switch tabs." })
 	end

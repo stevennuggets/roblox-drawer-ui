@@ -2,7 +2,7 @@
 -- Theme tokens, saved-state types and value checks. Nothing in here touches the UI.
 local HttpService = game:GetService("HttpService")
 
-local Config = { Version = "1.10.0" }
+local Config = { Version = "1.11.0" }
 
 local function palette(hex: { [string]: string }): { [string]: Color3 }
 	local colors = {}
@@ -494,7 +494,8 @@ function Config.PadButtonsOf(combo: string): { Enum.KeyCode }
 	return buttons
 end
 
-function Config.CleanPadKey(value: any): string?
+-- lone: also accept one button that the panel uses itself
+function Config.CleanPadKey(value: any, lone: boolean?): string?
 	local combo = if typeof(value) == "EnumItem" then value.Name else value
 	if type(combo) ~= "string" then
 		return nil
@@ -511,7 +512,7 @@ function Config.CleanPadKey(value: any): string?
 	if table.concat(names, "+") ~= combo then
 		return nil -- something in it isn't one of the buttons
 	end
-	if #names == 1 then
+	if #names == 1 and not lone then
 		for _, button in PAD_BUTTONS do
 			if button.key.Name == combo and not button.alone then
 				return nil

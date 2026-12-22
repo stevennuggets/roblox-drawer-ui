@@ -115,7 +115,9 @@ export type KeybindOptions = {
 	Default: (string | Enum.KeyCode | Enum.UserInputType)?,
 	Pressed: (() -> ())?,
 	Released: (() -> ())?,
-	Takes: string?, -- for the Settings tab: "Keys" (no mouse buttons) or "Pad" (gamepad buttons). These only store the value.
+	Pad: (string | Enum.KeyCode)?, -- gamepad buttons that do the same, such as "ButtonL2" or "ButtonL1+ButtonX". Saved as "<Flag>.pad"
+	-- For the Settings tab: where the panel's own gamepad buttons are kept. Its keybind takes no mouse button, and only stores.
+	Panel: { Default: string, Flag: string, Callback: (value: string) -> () }?,
 	Flag: string?,
 	Callback: ((value: string) -> ())?,
 	Disabled: Gate?,
@@ -290,9 +292,13 @@ local PAD_KEYS = {
 }
 
 -- The combination a key makes with the modifiers held right now. A modifier alone is just itself.
-type Key = Enum.KeyCode | Enum.UserInputType -- a key, or a mouse button
+local function isGamepad(input: InputObject): boolean
+	return string.find(input.UserInputType.Name, "^Gamepad") ~= nil
+end
+type Key = Enum.KeyCode | Enum.UserInputType -- a key or gamepad button, or a mouse button
 local function keyOf(input: InputObject): Key
-	return if input.UserInputType == Enum.UserInputType.Keyboard then input.KeyCode else input.UserInputType
+	local device = input.UserInputType
+	return if device == Enum.UserInputType.Keyboard or isGamepad(input) then input.KeyCode else device
 end
 local function comboOf(key: Key): string
 	local combo = ""
@@ -1080,12 +1086,17 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 			stopped.finish(combo)
 		end
 	end
+	-- A button press that a panel acts on isn't also a script's shortcut. Shared, as it can be another window's.
+	local function take(input: InputObject)
+		shared_.DrawerUITaken = input.KeyCode
+	end
 	-- Takes every button, so that neither the panel nor the game acts on them. Done when the first one is let go.
 	local function recordPad()
 		local names: { string } = {}
 		ContextActionService:BindActionAtPriority(recordAction, function(_: string, state: Enum.UserInputState, input: InputObject)
 			local name = input.KeyCode.Name
 			if state == Enum.UserInputState.Begin and not table.find(names, name) then
+				take(input)
 				table.insert(names, name)
 			elseif state == Enum.UserInputState.End and table.find(names, name) then -- not the A that started this
 				stopRecording(table.concat(names, "+"))
@@ -1096,7 +1107,9 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 
 	local show: (open: boolean) -> ()
 	-- Keybinds. release: without a key, whatever is held
-	local pressed: { { get: () -> string, press: (key: Key) -> (), release: (key: Key?) -> () } } = {}
+	local pressed: {
+		{ get: () -> string, getPad: () -> string, press: (keys: { Key }) -> (), release: (key: Key?) -> () }
+	} = {}
 	local function releaseAll()
 		for _, keybind in pressed do
 			keybind.release()
@@ -1117,6 +1130,33 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 			end
 		end
 		return true
+	end
+
+	-- How many buttons a combination has, if this press completes it, in any order. Else 0.
+	local function padMatch(combo: string, input: InputObject): number
+		local buttons = Config.PadButtonsOf(combo)
+		if not table.find(buttons, input.KeyCode) then
+			return 0
+		end
+		for _, button in buttons do
+			if button ~= input.KeyCode and not UserInputService:IsGamepadButtonDown(input.UserInputType, button) then
+				return 0
+			end
+		end
+		return #buttons
+	end
+	-- The longest combination wins: L1 + X isn't also X
+	local function pressPad(input: InputObject)
+		local best = 1
+		for _, keybind in pressed do
+			best = math.max(best, padMatch(keybind.getPad(), input))
+		end
+		for _, keybind in pressed do
+			local combo = keybind.getPad()
+			if padMatch(combo, input) == best then
+				keybind.press(Config.PadButtonsOf(combo) :: { any })
+			end
+		end
 	end
 
 	local function onPanelKey(_: string, state: Enum.UserInputState, input: InputObject): Enum.ContextActionResult
@@ -1145,6 +1185,9 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		-- A gamepad has no pointer to aim with: over a floating window its buttons are the game's, unless it opened the window
 		if layout.Mode == "Floating" and not saved.full and not pad.Active() then
 			return Enum.ContextActionResult.Pass
+		end
+		if begin then
+			take(input)
 		end
 		if begin or input.Position.Magnitude >= Theme.PadDeadzone then -- a resting stick still sends small changes
 			pad.Start()
@@ -1277,14 +1320,10 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		end
 		-- Above the panel's own keys, which would keep the D-pad for themselves
 		ContextActionService:BindActionAtPriority(padAction, function(_: string, state: Enum.UserInputState, input: InputObject)
-			if state ~= Enum.UserInputState.Begin then
+			if state ~= Enum.UserInputState.Begin or padMatch(boundPad, input) == 0 then
 				return Enum.ContextActionResult.Pass
 			end
-			for _, button in buttons do
-				if button ~= input.KeyCode and not UserInputService:IsGamepadButtonDown(input.UserInputType, button) then
-					return Enum.ContextActionResult.Pass
-				end
-			end
+			take(input)
 			if isOpen then
 				show(false)
 			else
@@ -1411,9 +1450,14 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 
 	local connections = {
 		UserInputService.InputBegan:Connect(function(input, processed)
-			if not string.find(input.UserInputType.Name, "^Gamepad") then
-				pad.Stop() -- the mouse, a finger or the keyboard took over
+			if isGamepad(input) then
+				-- Not by whether it was processed: games often use these buttons themselves
+				if not recording and shared_.DrawerUITaken ~= input.KeyCode then
+					pressPad(input)
+				end
+				return
 			end
+			pad.Stop() -- the mouse, a finger or the keyboard took over
 			local mouse = string.find(input.UserInputType.Name, "^MouseButton") ~= nil
 			if input.UserInputType ~= Enum.UserInputType.Keyboard and not mouse then
 				if isPress(input) then
@@ -1433,7 +1477,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 			elseif not processed or (mouse and not isOpen) then -- a game that uses the button itself marks it as processed
 				for _, keybind in pressed do
 					if isPressed(keybind.get(), key) then
-						keybind.press(key)
+						keybind.press({ key })
 					end
 				end
 			end
@@ -1459,6 +1503,9 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 			end
 			-- Recorded on release: on the press, the new key would already open or close the drawer
 			local key = keyOf(input)
+			if shared_.DrawerUITaken == key then
+				shared_.DrawerUITaken = nil
+			end
 			for _, keybind in pressed do
 				keybind.release(key)
 			end
@@ -1468,6 +1515,9 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 			end
 		end),
 		UserInputService.TextBoxFocusReleased:Connect(paintFade),
+		UserInputService.GamepadDisconnected:Connect(function()
+			releaseAll()
+		end),
 		UserInputService.WindowFocusReleased:Connect(releaseAll), -- let go in another program, a key sends nothing here
 		-- Roblox keeps Escape for its own menu and scripts can't take it over, so close when that menu opens
 		GuiService.MenuOpened:Connect(function()
@@ -1989,43 +2039,75 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 			end,
 
 			AddKeybind = function(_: any, o: KeybindOptions)
-				local ui = Builder.Keybind(o.Name)
+				local ui = Builder.Keybind(o.Name, gamepad)
 				mount(ui.Row, o)
-				local lightKey = hoverBox(ui.Button)
-				local element = bind(o.Name, (o.Default or "None") :: string, o.Flag, o.Callback, if o.Takes == "Pad" then Config.CleanPadKey elseif o.Takes then Config.CleanKey else Config.CleanShortcut, function(combo: string)
-					ui.Button.Text = if o.Takes == "Pad" then Config.PadName(combo) else combo
-				end)
-				onPress(ui.Button, function()
-					stopRecording(nil)
-					ui.Button.Text = if o.Takes == "Pad" then "Press buttons…" else "Press a key…" -- Backspace clears it
-					lightKey(true)
-					recording = {
-						takes = o.Takes,
-						finish = function(combo: string?)
-							lightKey(false)
-							element:Set(combo or element:Get())
-						end,
-					}
-					if o.Takes == "Pad" then
-						recordPad()
+				local panel = o.Panel
+				local element = bind(
+					o.Name,
+					(o.Default or "None") :: string,
+					o.Flag,
+					o.Callback,
+					if panel then Config.CleanKey else Config.CleanShortcut,
+					function(combo: string)
+						ui.Button.Text = combo
 					end
-				end)
-				local held: Key? = nil
-				if not o.Takes then
+				)
+				local function records(button: TextButton, takes: string?, waiting: string, target: Element<string>)
+					local light = hoverBox(button)
+					onPress(button, function()
+						stopRecording(nil)
+						button.Text = waiting -- Backspace clears it
+						light(true)
+						recording = {
+							takes = takes,
+							finish = function(combo: string?)
+								light(false)
+								target:Set(combo or target:Get())
+							end,
+						}
+						if takes == "Pad" then
+							recordPad()
+						end
+					end)
+				end
+				records(ui.Button, if panel then "Keys" else nil, "Press a key…", element)
+				local padElement: Element<string>? = nil
+				local padButton = ui.Pad
+				if padButton then
+					local bound = bind(
+						`{o.Name} (gamepad)`,
+						(if panel then panel.Default else o.Pad or "None") :: string,
+						if panel then panel.Flag elseif o.Flag then `{o.Flag}.pad` else nil,
+						if panel then panel.Callback else nil,
+						function(raw: any): string?
+							return Config.CleanPadKey(raw, panel == nil)
+						end,
+						function(combo: string)
+							padButton.Text = `🎮 {Config.PadName(combo)}`
+						end
+					)
+					records(padButton, "Pad", "Press buttons…", bound)
+					padElement = bound
+				end
+				local held: { Key }? = nil
+				if not panel then
 					table.insert(pressed, {
 						get = function()
 							return element:Get()
 						end,
-						press = function(key: Key)
+						getPad = function()
+							return if padElement then padElement:Get() else "None"
+						end,
+						press = function(keys: { Key })
 							if not isOff(o.Disabled) then
-								held = key
+								held = keys
 								if o.Pressed then
 									task.spawn(o.Pressed)
 								end
 							end
 						end,
 						release = function(key: Key?)
-							if held and (key == nil or key == held) then
+							if held and (key == nil or table.find(held, key :: any)) then
 								held = nil
 								if o.Released then
 									task.spawn(o.Released)
@@ -2035,7 +2117,15 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 					})
 				end
 				if not o.Info then
-					tip(ui.Row, if o.Takes then "Click, then press a key combination. Backspace clears it." else "Click, then press a key combination, or the right or middle mouse button. Backspace clears it.")
+					local keys = if panel then "a key combination" else "a key combination, or the right or middle mouse button"
+					local text = `Click, then press {keys}. Backspace clears it.`
+					if ui.Pad then
+						text ..= " 🎮 is for a gamepad: click it, then press one button, or several together."
+						if panel then
+							text ..= " A button the panel uses, such as A or the D-pad, only works together with another."
+						end
+					end
+					tip(ui.Row, text)
 				end
 				hoverRow(ui.Row)
 				return {

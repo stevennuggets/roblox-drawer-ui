@@ -165,6 +165,63 @@ h.test(function()
 	is(K:IsHeld(), false, "let go when destroyed")
 	is(genv.ran[#genv.ran], "up", "with Released")
 
+	-- the same shortcuts on a gamepad
+	genv.ran = {}
+	local X
+	W, K, X = run([[local W = DrawerUI:CreateWindow({ Title = "p", Store = DrawerUI.FileStore("p") }) local T = W:AddTab({ Name = "t" })
+		local function log(text) return function() table.insert(G.ran, text) end end
+		return W, T:AddKeybind({ Name = "both", Default = "T", Pad = "ButtonL1+ButtonX", Flag = "both", Pressed = log("both"), Released = log("up") }),
+			T:AddKeybind({ Name = "one", Pad = Enum.KeyCode.ButtonX, Flag = "one", Pressed = log("one") }) ]])
+	local function button(code) return { UserInputType = Enum.UserInputType.Gamepad1, KeyCode = code, Position = roblox.Vector3.new(0, 0, 0) } end
+	local L1, ButtonX, B1 = button(Enum.KeyCode.ButtonL1), button(Enum.KeyCode.ButtonX), button(Enum.KeyCode.ButtonB)
+	input.InputBegan:Fire(ButtonX, true)
+	input.InputEnded:Fire(ButtonX)
+	input.InputBegan:Fire(L1, false)
+	input.held = { [Enum.KeyCode.ButtonL1] = true }
+	input.InputBegan:Fire(ButtonX, true)
+	is(`{K:IsHeld()} {X:IsHeld()}`, "true false", "held on the gamepad, the longer one only")
+	input.InputEnded:Fire(L1)
+	input.held = {}
+	is(K:IsHeld(), false, "any of its buttons let go")
+	input.InputEnded:Fire(ButtonX)
+	input.InputBegan:Fire(key(Enum.KeyCode.T), false)
+	input.InputEnded:Fire(key(Enum.KeyCode.T))
+	is(table.concat(genv.ran, " "), "one both up both up", "the key works too")
+	screen = root:find("DrawerUI_p")
+	local function record(row, ...)
+		click(screen:find(row):find("Pad"))
+		local on = bound["DrawerUI/p/Record"].fn
+		for _, one in { ... } do
+			on("", Enum.UserInputState.Begin, one)
+			input.InputBegan:Fire(one, true)
+		end
+		on("", Enum.UserInputState.End, (...))
+		for _, one in { ... } do input.InputEnded:Fire(one) end
+	end
+	is(screen:find("one"):find("Pad").Text, "🎮 X", "shown next to the key")
+	genv.ran = {}
+	record("one", B1)
+	is(screen:find("one"):find("Pad").Text, "🎮 B", "a single button, also one the panel uses")
+	is(screen:find("one"):find("Key").Text, "None", "the key is separate")
+	W:Open()
+	bound["DrawerUI/p/Panel"].fn("", Enum.UserInputState.Begin, B1)
+	input.InputBegan:Fire(B1, true)
+	input.InputEnded:Fire(B1)
+	is(W:IsOpen(), false, "B closes the panel")
+	is(#genv.ran, 0, "and isn't the shortcut then, nor while recording")
+	input.InputBegan:Fire(B1, false)
+	is(genv.ran[1], "one", "but is with the panel closed")
+	input.GamepadDisconnected:Fire(Enum.UserInputType.Gamepad1)
+	is(X:IsHeld(), false, "gamepad gone")
+	W:Destroy()
+	W = run([[local W = DrawerUI:CreateWindow({ Title = "p", Store = DrawerUI.FileStore("p") })
+		W:AddTab({ Name = "t" }):AddKeybind({ Name = "one", Flag = "one" }) return W]])
+	is(W:Get("one.pad"), "ButtonB", "saved")
+	W:Destroy()
+	W = run([[local W = DrawerUI:CreateWindow({ Title = "p", Gamepad = false }) W:AddTab({ Name = "t" }):AddKeybind({ Name = "one" }) W:AddSettingsTab() return W]])
+	is(root:find("DrawerUI_p"):find("one"):find("Pad"), nil, "none with Gamepad = false")
+	W:Destroy()
+
 	-- callbacks see all of a profile, and only for what changed
 	genv.seen, genv.lists = {}, 0
 	W = run([[local W = DrawerUI:CreateWindow({ Title = "d" }) local T = W:AddTab({ Name = "t" }) local a, b
