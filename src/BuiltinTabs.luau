@@ -219,14 +219,53 @@ function BuiltinTabs.Sounds(tab: any, settings: Sounds.Settings, sounds: Sounds.
 		return not settings.Sounds
 	end
 	tab:AddLabel("Pick a sound for each thing the panel does. It plays when you pick it. The volume, and the switch for all of them, are in Settings.")
+	local pickers: { [string]: any } = {} -- by effect
 	local choices = Sounds.Choices(settings.OwnSounds)
-	local pickers: { any } = {}
+	local function optionsFor(effect: string): { any }
+		local options = table.clone(choices)
+		table.insert(options, 1, { "", `Default - {sounds.DefaultName(effect)}` })
+		return options
+	end
+	local function redraw()
+		for effect, picker in pickers do
+			picker:SetOptions(optionsFor(effect))
+		end
+	end
+	local function packOptions(): { any }
+		local options: { any } = Sounds.Packs()
+		table.insert(options, 1, { "", "No pack" })
+		return options
+	end
+	local packs: any = nil
+	if folder then
+		local names: { string } = {}
+		for _, effect in Sounds.Effects do
+			table.insert(names, effect.key)
+		end
+		local files = table.concat(names, ", ")
+		packs = tab:AddDropdown({
+			Name = "Sound pack",
+			Info = "Changes every sound below that is on Default. The ones you picked yourself stay.",
+			Options = packOptions(),
+			Flag = "uiSoundPack",
+			Disabled = isOff,
+			Callback = function(value: string)
+				if settings.SoundPack ~= value then
+					settings.SoundPack = value
+					if not sounds.LoadPack() and value ~= "" then
+						toast(`"{value}" has no sound files with the right names: {files}`, "Warn")
+					end
+					redraw()
+				end
+			end,
+		})
+		tab:AddLabel(`To add a pack, put a folder in {folder} in the executor's workspace folder. Name the sound files in it after what they are for: {files}. For example {folder}/My pack/Click.mp3. It doesn't need all of them.`)
+	end
 	for _, effect in Sounds.Effects do
 		local key = `Sound{effect.key}`
 		local picker = tab:AddDropdown({
 			Name = effect.name,
-			Options = choices,
-			Placeholder = `Default - {sounds.DefaultName(effect.key)}`,
+			Options = optionsFor(effect.key),
 			Flag = `ui{key}`,
 			Disabled = isOff,
 			Callback = function(value: string)
@@ -238,13 +277,27 @@ function BuiltinTabs.Sounds(tab: any, settings: Sounds.Settings, sounds: Sounds.
 				end
 			end,
 		})
-		table.insert(pickers, picker)
+		pickers[effect.key] = picker
 	end
+	tab:AddButton({
+		Name = "Set them all to Default",
+		Info = "Also makes a sound pack count for all of them",
+		Disabled = isOff,
+		Callback = function()
+			for _, picker in pickers do
+				picker:Set("")
+			end
+			sounds.Play("Click") -- not the last one's
+		end,
+	})
 	local function reload()
 		local new, bad = Sounds.Choices(settings.OwnSounds)
-		for _, picker in pickers do
-			picker:SetOptions(new)
+		choices = new
+		if packs then
+			packs:SetOptions(packOptions())
+			sounds.LoadPack() -- it may have new files
 		end
+		redraw()
 		if bad then
 			toast(`There is no sound ID in "{bad}"`, "Warn")
 		end
@@ -264,8 +317,8 @@ function BuiltinTabs.Sounds(tab: any, settings: Sounds.Settings, sounds: Sounds.
 		end,
 	})
 	if folder then
-		tab:AddLabel(`Sound files (.mp3, .ogg, .wav) work too: put them in {folder} in the executor's workspace folder.`)
-		tab:AddButton({ Name = "Look for new sound files", Callback = reload })
+		tab:AddLabel(`Single sound files (.mp3, .ogg, .wav) work too: put them in {folder}, and pick them in any list above.`)
+		tab:AddButton({ Name = "Look for new packs and files", Callback = reload })
 	end
 end
 

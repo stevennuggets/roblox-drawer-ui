@@ -3,7 +3,7 @@ local Config = (function()
 -- Theme tokens, saved-state types and value checks. Nothing in here touches the UI.
 local HttpService = game:GetService("HttpService")
 
-local Config = { Version = "1.18.1" }
+local Config = { Version = "1.19.0" }
 
 local function palette(hex: { [string]: string }): { [string]: Color3 }
 	local colors = {}
@@ -630,10 +630,10 @@ end
 -- nil without the functions that files need
 Sounds.Folder = if listfiles and getcustomasset and isfolder and makefolder then Config.SoundFolder else nil :: string?
 
--- Sounds: on or off. Own: the user's list. Sound<key>: what is picked for an effect, "" for its default.
+-- Sounds: on or off. OwnSounds: the user's list. SoundPack: a folder's name, or "". Sound<key>: what is picked for an effect, "" for its default.
 type Settings = { [string]: any }
 function Sounds.Defaults(): Settings
-	local settings: Settings = { Sounds = true, SoundVolume = 50, OwnSounds = "" }
+	local settings: Settings = { Sounds = true, SoundVolume = 50, OwnSounds = "", SoundPack = "" }
 	for _, effect in Sounds.Effects do
 		settings[`Sound{effect.key}`] = ""
 	end
@@ -664,6 +664,32 @@ local function assetOf(value: any): string?
 	return if id then `rbxassetid://{id}` else nil
 end
 
+-- The names of what is in a folder
+local function namesIn(folder: string): { string }
+	local names: { string } = {}
+	local ok, paths = pcall(function()
+		return listfiles(folder)
+	end)
+	for _, path in if ok then paths else {} do
+		local name = string.match(path, "[^/\\]+$") -- some executors return whole paths
+		if name then
+			table.insert(names, name)
+		end
+	end
+	return names
+end
+
+-- A pack is a folder in the sounds folder, with files named after the effects: Click.mp3
+function Sounds.Packs(): { string }
+	local packs: { string } = {}
+	for _, name in if Sounds.Folder then namesIn(Sounds.Folder) else {} do
+		if not isFile(name) and isfolder(`{Config.SoundFolder}/{name}`) then
+			table.insert(packs, name)
+		end
+	end
+	return packs
+end
+
 -- One per line: an ID or a link, with a name before it if the user likes. Also returns the first line without an ID.
 local function readOwn(text: string): ({ { string } }, string?)
 	local own: { { string } } = {}
@@ -691,13 +717,9 @@ function Sounds.Choices(ownText: string): ({ any }, string?)
 	end
 	local own, bad = readOwn(ownText)
 	table.move(own, 1, #own, #choices + 1, choices)
-	if Sounds.Folder then
-		local ok, paths = pcall(listfiles, Sounds.Folder)
-		for _, path in if ok then paths else {} do
-			local name = string.match(path, "[^/\\]+$")
-			if name and isFile(name) then
-				table.insert(choices, name)
-			end
+	for _, name in if Sounds.Folder then namesIn(Sounds.Folder) else {} do
+		if isFile(name) then
+			table.insert(choices, name)
 		end
 	end
 	return choices, bad
@@ -705,7 +727,8 @@ end
 
 type Sounds = {
 	Play: (effect: string) -> (),
-	DefaultName: (effect: string) -> string,
+	DefaultName: (effect: string) -> string, -- what plays while nothing is picked for it
+	LoadPack: () -> boolean, -- the one in the settings; false if it has no sounds
 	Preview: (effect: string, failed: () -> ()) -> (), -- failed: runs if the sound hasn't loaded after a while
 }
 
@@ -721,8 +744,31 @@ function Sounds.New(parent: Instance, settings: Settings, own: { [string]: strin
 		assert(isFile(tostring(value)) or assetOf(value), `DrawerUI: Sounds.{key} is a sound's name, ID or file, not "{value}"`)
 		defaults[key] = value
 	end
+	local pack: { [string]: string } = {} -- its files, by effect
+	local function loadPack(): boolean
+		table.clear(pack)
+		local folder = settings.SoundPack
+		for _, name in if Sounds.Folder and folder ~= "" then namesIn(`{Sounds.Folder}/{folder}`) else {} do
+			for _, effect in Sounds.Effects do
+				if isFile(name) and string.lower(string.match(name, "^(.*)%.") :: string) == string.lower(effect.key) then
+					pack[effect.key] = `{folder}/{name}`
+				end
+			end
+		end
+		return next(pack) ~= nil
+	end
+	loadPack()
+
+	local function defaultOf(effect: string): string | number
+		for _, sound in { pack[effect] or "", defaults[effect] } do
+			if assetOf(sound) then
+				return sound
+			end
+		end
+		return builtIn[effect]
+	end
 	local function idOf(effect: string): string
-		return assetOf(settings[`Sound{effect}`]) or assetOf(defaults[effect]) or assetOf(builtIn[effect]) or ""
+		return assetOf(settings[`Sound{effect}`]) or assetOf(defaultOf(effect)) or ""
 	end
 
 	local players: { [string]: Sound } = {}
@@ -764,8 +810,9 @@ function Sounds.New(parent: Instance, settings: Settings, own: { [string]: strin
 	return {
 		Play = play,
 		DefaultName = function(effect)
-			return tostring(if assetOf(defaults[effect]) then defaults[effect] else builtIn[effect])
+			return tostring(defaultOf(effect))
 		end,
+		LoadPack = loadPack,
 		Preview = function(effect, failed)
 			play(effect)
 			task.delay(Theme.SoundWait, function()
@@ -3722,14 +3769,53 @@ function BuiltinTabs.Sounds(tab: any, settings: Sounds.Settings, sounds: Sounds.
 		return not settings.Sounds
 	end
 	tab:AddLabel("Pick a sound for each thing the panel does. It plays when you pick it. The volume, and the switch for all of them, are in Settings.")
+	local pickers: { [string]: any } = {} -- by effect
 	local choices = Sounds.Choices(settings.OwnSounds)
-	local pickers: { any } = {}
+	local function optionsFor(effect: string): { any }
+		local options = table.clone(choices)
+		table.insert(options, 1, { "", `Default - {sounds.DefaultName(effect)}` })
+		return options
+	end
+	local function redraw()
+		for effect, picker in pickers do
+			picker:SetOptions(optionsFor(effect))
+		end
+	end
+	local function packOptions(): { any }
+		local options: { any } = Sounds.Packs()
+		table.insert(options, 1, { "", "No pack" })
+		return options
+	end
+	local packs: any = nil
+	if folder then
+		local names: { string } = {}
+		for _, effect in Sounds.Effects do
+			table.insert(names, effect.key)
+		end
+		local files = table.concat(names, ", ")
+		packs = tab:AddDropdown({
+			Name = "Sound pack",
+			Info = "Changes every sound below that is on Default. The ones you picked yourself stay.",
+			Options = packOptions(),
+			Flag = "uiSoundPack",
+			Disabled = isOff,
+			Callback = function(value: string)
+				if settings.SoundPack ~= value then
+					settings.SoundPack = value
+					if not sounds.LoadPack() and value ~= "" then
+						toast(`"{value}" has no sound files with the right names: {files}`, "Warn")
+					end
+					redraw()
+				end
+			end,
+		})
+		tab:AddLabel(`To add a pack, put a folder in {folder} in the executor's workspace folder. Name the sound files in it after what they are for: {files}. For example {folder}/My pack/Click.mp3. It doesn't need all of them.`)
+	end
 	for _, effect in Sounds.Effects do
 		local key = `Sound{effect.key}`
 		local picker = tab:AddDropdown({
 			Name = effect.name,
-			Options = choices,
-			Placeholder = `Default - {sounds.DefaultName(effect.key)}`,
+			Options = optionsFor(effect.key),
 			Flag = `ui{key}`,
 			Disabled = isOff,
 			Callback = function(value: string)
@@ -3741,13 +3827,27 @@ function BuiltinTabs.Sounds(tab: any, settings: Sounds.Settings, sounds: Sounds.
 				end
 			end,
 		})
-		table.insert(pickers, picker)
+		pickers[effect.key] = picker
 	end
+	tab:AddButton({
+		Name = "Set them all to Default",
+		Info = "Also makes a sound pack count for all of them",
+		Disabled = isOff,
+		Callback = function()
+			for _, picker in pickers do
+				picker:Set("")
+			end
+			sounds.Play("Click") -- not the last one's
+		end,
+	})
 	local function reload()
 		local new, bad = Sounds.Choices(settings.OwnSounds)
-		for _, picker in pickers do
-			picker:SetOptions(new)
+		choices = new
+		if packs then
+			packs:SetOptions(packOptions())
+			sounds.LoadPack() -- it may have new files
 		end
+		redraw()
 		if bad then
 			toast(`There is no sound ID in "{bad}"`, "Warn")
 		end
@@ -3767,8 +3867,8 @@ function BuiltinTabs.Sounds(tab: any, settings: Sounds.Settings, sounds: Sounds.
 		end,
 	})
 	if folder then
-		tab:AddLabel(`Sound files (.mp3, .ogg, .wav) work too: put them in {folder} in the executor's workspace folder.`)
-		tab:AddButton({ Name = "Look for new sound files", Callback = reload })
+		tab:AddLabel(`Single sound files (.mp3, .ogg, .wav) work too: put them in {folder}, and pick them in any list above.`)
+		tab:AddButton({ Name = "Look for new packs and files", Callback = reload })
 	end
 end
 

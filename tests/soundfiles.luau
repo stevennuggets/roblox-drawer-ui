@@ -35,9 +35,14 @@ h.test(function()
 	local function press(name) click(row(name):find("Action")) end
 
 	local folder = { "DrawerUI/sounds/boop.mp3", "C:\\x\\DrawerUI\\sounds\\Zap.OGG", "DrawerUI/sounds/notes.txt" }
-	env.listfiles = function() return folder end
+	local packs = {
+		["DrawerUI/sounds/Retro"] = { "C:\\x\\DrawerUI\\sounds\\Retro\\click.MP3", "DrawerUI/sounds/Retro/Slide.ogg", "DrawerUI/sounds/Retro/readme.txt", "DrawerUI/sounds/Retro/other.mp3" },
+		["DrawerUI/sounds/Junk"] = { "DrawerUI/sounds/Junk/a.mp3" },
+	}
+	env.isfolder = function(path) return path == "DrawerUI" or path == "DrawerUI/sounds" or packs[path] ~= nil end
+	env.listfiles = function(path) return packs[path] or folder end
 	env.getcustomasset = function(path)
-		assert(string.find(path, "boop") or string.find(path, "Zap"), "no such file")
+		assert(string.find(path, "boop") or string.find(path, "Retro/") or string.find(path, "Zap"), "no such file")
 		return `rbxasset://custom/{string.match(path, "[^/]+$")}`
 	end
 	start(', Sounds = { Click = "boop.mp3", Tab = 96158989044754, Close = "gone.wav", Open = "None" }')
@@ -54,9 +59,48 @@ h.test(function()
 	is(heard(), plain("Close"), "a missing file falls back")
 	W:Open()
 	table.insert(folder, "DrawerUI/sounds/boop2.wav")
-	press("Look for new sound files")
+	press("Look for new packs and files")
 	is(row("Tab"):find("boop2.wav").Visible, true, "new files show up")
 	heard()
+
+	-- packs
+	is(row("Sound pack"):find("Retro"), nil, "no packs yet")
+	table.insert(folder, "DrawerUI/sounds/Retro")
+	table.insert(folder, "DrawerUI/sounds/Junk")
+	press("Look for new packs and files")
+	is(row("Sound pack"):find("notes.txt"), nil, "a file isn't a pack")
+	heard()
+	click(row("Sound pack"):find("Retro"))
+	is(heard(), "Click:click.MP3", "a pack counts at once, whatever the case of its names")
+	is(row("Button"):find("Default - Retro/click.MP3") ~= nil, true, "and the list says so")
+	is(row("Tab"):find("Default - 96158989044754") ~= nil, true, "what it doesn't have stays the default")
+	W:Set("uiSoundClick", "Pop")
+	is(heard(), "Click:15675055424", "a picked sound comes first")
+	press("Set them all to Default")
+	is(heard(), "Click:click.MP3", "until all are set back")
+	table.insert(packs["DrawerUI/sounds/Retro"], "DrawerUI/sounds/Retro/Tab.wav")
+	press("Look for new packs and files")
+	heard()
+	click(screen:find("Tabs"):find("Sounds"))
+	is(heard(), "Tab:Tab.wav", "a new file in the pack")
+	W:Set("uiSoundPack", "Junk")
+	task.wait(0.05)
+	is(string.find(screen:find("Toast"):find("Message").Text, `"Junk" has no sound files`, 1, true) ~= nil, true, "a pack with other names is reported")
+	W:Set("uiSoundPack", "Retro")
+	W:Close()
+	task.wait(0.6)
+	start()
+	is(W:Get("uiSoundPack"), "Retro", "the pack is kept")
+	heard()
+	press("btn")
+	is(heard(), "Click:click.MP3", "and used in the next run")
+	table.remove(folder, table.find(folder, "DrawerUI/sounds/Retro"))
+	packs["DrawerUI/sounds/Retro"] = nil
+	press("Look for new packs and files")
+	heard()
+	press("btn")
+	is(heard(), plain("Click"), "a removed pack leaves the defaults")
+
 	W:Set("uiSoundOn", "Zap.OGG")
 	is(heard(), "On:Zap.OGG", "a file")
 	for _, toast in screen:find("Toasts"):GetChildren() do if toast.Name == "Toast" then toast:Destroy() end end

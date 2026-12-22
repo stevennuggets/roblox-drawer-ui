@@ -49,10 +49,10 @@ end
 -- nil without the functions that files need
 Sounds.Folder = if listfiles and getcustomasset and isfolder and makefolder then Config.SoundFolder else nil :: string?
 
--- Sounds: on or off. Own: the user's list. Sound<key>: what is picked for an effect, "" for its default.
+-- Sounds: on or off. OwnSounds: the user's list. SoundPack: a folder's name, or "". Sound<key>: what is picked for an effect, "" for its default.
 export type Settings = { [string]: any }
 function Sounds.Defaults(): Settings
-	local settings: Settings = { Sounds = true, SoundVolume = 50, OwnSounds = "" }
+	local settings: Settings = { Sounds = true, SoundVolume = 50, OwnSounds = "", SoundPack = "" }
 	for _, effect in Sounds.Effects do
 		settings[`Sound{effect.key}`] = ""
 	end
@@ -83,6 +83,32 @@ local function assetOf(value: any): string?
 	return if id then `rbxassetid://{id}` else nil
 end
 
+-- The names of what is in a folder
+local function namesIn(folder: string): { string }
+	local names: { string } = {}
+	local ok, paths = pcall(function()
+		return listfiles(folder)
+	end)
+	for _, path in if ok then paths else {} do
+		local name = string.match(path, "[^/\\]+$") -- some executors return whole paths
+		if name then
+			table.insert(names, name)
+		end
+	end
+	return names
+end
+
+-- A pack is a folder in the sounds folder, with files named after the effects: Click.mp3
+function Sounds.Packs(): { string }
+	local packs: { string } = {}
+	for _, name in if Sounds.Folder then namesIn(Sounds.Folder) else {} do
+		if not isFile(name) and isfolder(`{Config.SoundFolder}/{name}`) then
+			table.insert(packs, name)
+		end
+	end
+	return packs
+end
+
 -- One per line: an ID or a link, with a name before it if the user likes. Also returns the first line without an ID.
 local function readOwn(text: string): ({ { string } }, string?)
 	local own: { { string } } = {}
@@ -110,13 +136,9 @@ function Sounds.Choices(ownText: string): ({ any }, string?)
 	end
 	local own, bad = readOwn(ownText)
 	table.move(own, 1, #own, #choices + 1, choices)
-	if Sounds.Folder then
-		local ok, paths = pcall(listfiles, Sounds.Folder)
-		for _, path in if ok then paths else {} do
-			local name = string.match(path, "[^/\\]+$")
-			if name and isFile(name) then
-				table.insert(choices, name)
-			end
+	for _, name in if Sounds.Folder then namesIn(Sounds.Folder) else {} do
+		if isFile(name) then
+			table.insert(choices, name)
 		end
 	end
 	return choices, bad
@@ -124,7 +146,8 @@ end
 
 export type Sounds = {
 	Play: (effect: string) -> (),
-	DefaultName: (effect: string) -> string,
+	DefaultName: (effect: string) -> string, -- what plays while nothing is picked for it
+	LoadPack: () -> boolean, -- the one in the settings; false if it has no sounds
 	Preview: (effect: string, failed: () -> ()) -> (), -- failed: runs if the sound hasn't loaded after a while
 }
 
@@ -140,8 +163,31 @@ function Sounds.New(parent: Instance, settings: Settings, own: { [string]: strin
 		assert(isFile(tostring(value)) or assetOf(value), `DrawerUI: Sounds.{key} is a sound's name, ID or file, not "{value}"`)
 		defaults[key] = value
 	end
+	local pack: { [string]: string } = {} -- its files, by effect
+	local function loadPack(): boolean
+		table.clear(pack)
+		local folder = settings.SoundPack
+		for _, name in if Sounds.Folder and folder ~= "" then namesIn(`{Sounds.Folder}/{folder}`) else {} do
+			for _, effect in Sounds.Effects do
+				if isFile(name) and string.lower(string.match(name, "^(.*)%.") :: string) == string.lower(effect.key) then
+					pack[effect.key] = `{folder}/{name}`
+				end
+			end
+		end
+		return next(pack) ~= nil
+	end
+	loadPack()
+
+	local function defaultOf(effect: string): string | number
+		for _, sound in { pack[effect] or "", defaults[effect] } do
+			if assetOf(sound) then
+				return sound
+			end
+		end
+		return builtIn[effect]
+	end
 	local function idOf(effect: string): string
-		return assetOf(settings[`Sound{effect}`]) or assetOf(defaults[effect]) or assetOf(builtIn[effect]) or ""
+		return assetOf(settings[`Sound{effect}`]) or assetOf(defaultOf(effect)) or ""
 	end
 
 	local players: { [string]: Sound } = {}
@@ -183,8 +229,9 @@ function Sounds.New(parent: Instance, settings: Settings, own: { [string]: strin
 	return {
 		Play = play,
 		DefaultName = function(effect)
-			return tostring(if assetOf(defaults[effect]) then defaults[effect] else builtIn[effect])
+			return tostring(defaultOf(effect))
 		end,
+		LoadPack = loadPack,
 		Preview = function(effect, failed)
 			play(effect)
 			task.delay(Theme.SoundWait, function()
