@@ -13,6 +13,7 @@ local make = [[local DrawerUI = loadstring(game:HttpGet(""))()
 	T:AddSlider({ Name = "sli", Min = 0, Max = 100, Increment = 10, Flag = "sli" })
 	T:AddButton({ Name = "btn", Callback = function() end })
 	T:AddButton({ Name = "say", Callback = function() W:Toast("hi") end })
+	T:AddButton({ Name = "ask", Confirm = "Sure?", Callback = function() W:Toast("done") end })
 	T:AddButton({ Name = "bad", Callback = function() W:Toast("no", "Error") end })
 	W:AddSoundsTab() W:AddSettingsTab() return W]]
 
@@ -20,7 +21,7 @@ local frozen = nil -- a time at which the clock stands still
 env.os = setmetatable({ clock = function() return frozen or os.clock() end }, { __index = os })
 
 h.test(function()
-	local toneOf = { Open = 15675046931, Close = 17208405682, Click = 15675032796, Tab = 16480550292, On = 15675059323, Off = 12222170, Slide = 17208348006, Message = 17208361335, Error = 17208372272 }
+	local toneOf = { Open = 15675046931, Close = 17208405682, Click = 15675032796, Tab = 16480550292, On = 15675059323, Off = 12222170, Slide = 17208348006, Message = 17208361335, Ok = 17208396156, Cancel = 12222170, Error = 17208372272 }
 	local W, screen
 	local function start(options)
 		W = env.loadstring(string.gsub(make, "OPTIONS", options or ""))()
@@ -57,6 +58,14 @@ h.test(function()
 	is(heard(), plain("Message"), "a button that shows a message")
 	press("bad")
 	is(heard(), plain("Error"), "or an error")
+	press("ask")
+	is(heard(), plain("Message"), "a question")
+	click(screen:find("Dialog"):find("Cancel"))
+	is(heard(), plain("Cancel"), "answered with Cancel")
+	press("ask")
+	heard()
+	click(screen:find("Dialog"):find("OK"))
+	is(heard(), `{plain("Ok")} {plain("Message")}`, "or OK, which is heard besides the message that follows")
 	click(screen:find("Tabs"):find("Sounds"))
 	is(heard(), plain("Tab"), "tab")
 	local function mouse(kind, x) return { UserInputType = Enum.UserInputType[kind], KeyCode = Enum.KeyCode.None, Position = roblox.Vector3.new(x, 0, 0) } end

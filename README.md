@@ -3,7 +3,7 @@
 A slide-in settings drawer for Roblox scripts, ported from [userscript-drawer-ui](https://github.com/stevennuggets/userscript-drawer-ui). One file, loaded with `loadstring`.
 
 ```lua
-local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.24.2/dist/DrawerUI.lua"))()
+local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.25.0/dist/DrawerUI.lua"))()
 
 local Window = DrawerUI:CreateWindow({ Title = "My menu", Store = DrawerUI.FileStore("my-menu") })
 local Main = Window:AddTab({ Name = "Main", Icon = "🏠" })
@@ -156,7 +156,7 @@ Sounds = { Open = 123456789, Click = "Pop", Tab = "None" } -- an ID, a name from
 Sounds = false -- off until the user turns them on
 ```
 
-The effects are `Open`, `Close`, `Click`, `Tab`, `On`, `Off`, `Slide`, `Hover` (the mouse or the gamepad moves onto a control; silent if left out), `Message` and `Error`.
+The effects are `Open`, `Close`, `Click`, `Tab`, `On`, `Off`, `Slide`, `Hover` (the mouse or the gamepad moves onto a control; silent if left out), `Message` (also when a question shows up), `Ok` and `Cancel` (its answer), and `Error`.
 
 ## Controls
 
@@ -299,7 +299,7 @@ My script:
 Every built-in tab, with one control as an example. Fill in the tabs in the middle.
 
 ```lua
-local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.24.2/dist/DrawerUI.lua"))()
+local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.25.0/dist/DrawerUI.lua"))()
 
 local Window = DrawerUI:CreateWindow({
 	Title = "My script", -- unique per script: running it again replaces the window with this title
@@ -425,6 +425,7 @@ Settings saved by the other library aren't read. The user sets them once more, o
 
 A script keeps the version in its loadstring line until you change that line. From 1.6 or older, that line has `main` in it and always loads the newest version: replace it with the template's. When you update, check these:
 
+- **1.25:** none. New: `Ok` and `Cancel` sounds for the answer to a question. They are silent with a `pack.json` that doesn't have them yet.
 - **1.24:** none. New: a volume for each sound effect, and saving them to a sound pack.
 - **1.23:** none. With a sound pack, the lists in the Sounds tab show its files.
 - **1.22:** none. The user's own sounds and packs play equally loud. The user can turn that off.

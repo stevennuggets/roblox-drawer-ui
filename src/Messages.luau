@@ -59,7 +59,7 @@ function Messages.New(context: Context): Messages
 			ui.Root.Parent = context.gui
 			local asker = coroutine.running()
 			local function finish(value: boolean)
-				context.playSound("Click")
+				context.playSound(if value then "Ok" else "Cancel")
 				answer = nil
 				context.pad.SetModal(nil)
 				ui.Root:Destroy()

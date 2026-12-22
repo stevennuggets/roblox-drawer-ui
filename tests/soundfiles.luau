@@ -191,6 +191,8 @@ h.test(function()
 	"Slide": {"Sound":"None","Volume":150},
 	"Hover": "None",
 	"Message": "None",
+	"Ok": "None",
+	"Cancel": "None",
 	"Error": "None"
 }
 ]], "everything as it is now, a line each")

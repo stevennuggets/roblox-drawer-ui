@@ -3,7 +3,7 @@ local Config = (function()
 -- Theme tokens, saved-state types and value checks. Nothing in here touches the UI.
 local HttpService = game:GetService("HttpService")
 
-local Config = { Version = "1.24.2" }
+local Config = { Version = "1.25.0" }
 
 local function palette(hex: { [string]: string }): { [string]: Color3 }
 	local colors = {}
@@ -605,6 +605,8 @@ Sounds.Effects = {
 	{ key = "Slide", name = "Slider moves", sound = "Tick" },
 	{ key = "Hover", name = "Hovering over a control", sound = "None" },
 	{ key = "Message", name = "Message or question", sound = "Notification" },
+	{ key = "Ok", name = "Question: OK", sound = "Select" },
+	{ key = "Cancel", name = "Question: Cancel", sound = "Switch" },
 	{ key = "Error", name = "Warning or error", sound = "Low notification" },
 }
 
@@ -943,10 +945,7 @@ function Sounds.New(parent: Instance, settings: Settings, own: { [string]: strin
 	local players: { [string]: Sound } = {}
 	local pending: string? = nil
 	local playedAt = -math.huge
-	-- One press can mean several things: a button that closes the panel, or shows a message. Only the last one is heard.
-	local function flush()
-		local effect = pending :: string
-		pending = nil
+	local function start(effect: string)
 		local id = if settings.Sounds then idOf(effect) else ""
 		if id == "" then
 			return
@@ -965,9 +964,19 @@ function Sounds.New(parent: Instance, settings: Settings, own: { [string]: strin
 		player:Play()
 		playedAt = os.clock()
 	end
+	-- One press can mean several things: a button that closes the panel, or shows a message. Only the last one is heard.
+	local function flush()
+		local effect = pending :: string
+		pending = nil
+		start(effect)
+	end
 	local function play(effect: string, always: boolean?)
 		-- These come in a stream, and must not replace the others
 		if not always and (effect == "Slide" or effect == "Hover") and (pending or os.clock() - playedAt < Theme.SoundGap) then
+			return
+		end
+		if effect == "Ok" or effect == "Cancel" then
+			start(effect) -- what the answer leads to often has a sound too, and must not replace it
 			return
 		end
 		if not pending then
@@ -3337,7 +3346,7 @@ function Messages.New(context: Context): Messages
 			ui.Root.Parent = context.gui
 			local asker = coroutine.running()
 			local function finish(value: boolean)
-				context.playSound("Click")
+				context.playSound(if value then "Ok" else "Cancel")
 				answer = nil
 				context.pad.SetModal(nil)
 				ui.Root:Destroy()
