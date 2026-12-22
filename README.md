@@ -15,7 +15,15 @@ local Speed = Main:AddSlider({
 Speed:Set(75)
 ```
 
-See [example.lua](example.lua) for every control.
+See [example.lua](example.lua) for a small script to start from.
+
+## Playground
+
+Try every control. It changes nothing in the game and prints each change to the console (F9). Press `\` or click the button at the top right.
+
+```lua
+loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/main/playground.lua"))()
+```
 
 ## Window
 

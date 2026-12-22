@@ -1,4 +1,4 @@
--- Runs dist/DrawerUI.lua and example.lua against stand-in services: lune run tests/smoke
+-- Runs dist/DrawerUI.lua, example.lua and playground.lua against stand-in services: lune run tests/smoke
 -- Property names and types are checked by Lune's copy of the Roblox API. Layout and looks still need a real client.
 local fs = require("@lune/fs")
 local luau = require("@lune/luau")
@@ -142,7 +142,10 @@ local function run() luau.load(example, { environment = env })() task.wait(0.05)
 local function key(action, code) bound[action].fn(action, Enum.UserInputState.Begin, { KeyCode = code }) task.wait(0.05) end
 local function click(object) object.Activated:Fire() task.wait(0.05) end
 local function is(actual, expected, what)
-	if actual ~= expected then error(`{what}: expected {expected}, got {actual}`, 2) end
+	if actual ~= expected then
+		print(`FAIL {what}: expected {expected}, got {actual}`)
+		process.exit(1)
+	end
 end
 local TOGGLE, PANEL = "DrawerUI/Example/Toggle", "DrawerUI/Example/Panel"
 
@@ -256,5 +259,30 @@ genv.DrawerUIWindows.Example:Destroy()
 is(#root.children, 0, "destroyed")
 is(next(bound), nil, "keys unbound")
 is(input.InputChanged.Count(), 0, "disconnected")
+-- the playground
+luau.load(fs.readFile("playground.lua"), { environment = env })()
+task.wait(0.05)
+pages = root:find("DrawerUI_drawer-ui playground"):find("Pages")
+local buttons = pages:find("Buttons")
+click(buttons:find("Count up"):find("Action"))
+local texts = {}
+for _, slot in buttons:find("Card").children do
+	if slot.Name == "Text" then table.insert(texts, slot:find("Text").Text) end
+end
+is(texts[1], "Counted to 1", "label follows a button")
+click(buttons:find("Set every control from code"):find("Action"))
+is(pages:find("Controls"):find("Value").Text, "75%", "slider set from code")
+is(pages:find("Box").Text, "Set from code", "text box set from code")
+click(pages:find("Controls"):find("A switch"):find("A switch"))
+is(buttons:find("Greyed out by the switch in Controls"):find("Disabled").Visible, true, "gate works across tabs")
+warned = 0
+click(buttons:find("Failing action"):find("Action"))
+task.wait(0.9)
+is(buttons:find("Failing action"):find("Mark").Text, "✕", "failed button")
+is(warned, 1, "failure is reported")
+click(buttons:find("Remove the playground"):find("Action"))
+is(#root.children, 0, "playground removed")
+is(next(bound), nil, "playground keys unbound")
+
 print("ok")
 process.exit(0) -- Lune 0.11 otherwise stays running here, with nothing left to do
