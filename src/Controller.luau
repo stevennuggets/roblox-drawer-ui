@@ -53,7 +53,7 @@ export type SliderOptions = {
 	Name: string,
 	Min: number,
 	Max: number,
-	Increment: number?,
+	Increment: number?, -- default 1; 0: no steps
 	Suffix: string?,
 	Format: ((value: number) -> string)?, -- the text to show, instead of the number and Suffix
 	Presets: { number }?, -- one-click values under the slider
@@ -69,7 +69,7 @@ export type RangeOptions = {
 	Name: string,
 	Min: number,
 	Max: number,
-	Increment: number?,
+	Increment: number?, -- default 1; 0: no steps
 	Suffix: string?,
 	Format: ((value: number) -> string)?, -- gets one end at a time
 	Live: boolean?,
@@ -476,6 +476,12 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 	local gui, dim, handle, drawer, scroll = shell.Gui, shell.Dim, shell.Handle, shell.Drawer, shell.Scroll
 
 	local sounds = Sounds.New(gui, soundSettings, if type(options.Sounds) == "table" then options.Sounds else {})
+	for _, effect in Sounds.Effects do
+		local key = `Volume{effect.key}`
+		if saved.values[`ui{key}`] == nil then
+			soundSettings[key] = sounds.PackVolume(effect.key)
+		end
+	end
 
 	-- root: a control's slot, or the whole row it is in. text: what the search looks in.
 	type Slot = { root: Frame, text: string }
@@ -968,7 +974,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 
 		-- the tab bar takes one side of the drawer, the page the rest
 		local side = layout.Tabs
-		local upright = side == "Left" or side == "Right"
+		local upright = sideBar()
 		local bar = if #tabs < 2 then 0 elseif upright and layout.TabNames then size.NamedTab + size.TabBar - size.Tab.X else size.TabBar
 		local last = side == "Right" or side == "Bottom" -- the bar comes after the page
 		local along = if last then 1 else 0
@@ -1040,11 +1046,11 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 	local function setSize(key: string, value: number)
 		local limit = (Config.Limits :: any)[key]
 		local clean = Config.CleanNumber(value, limit.Min, limit.Max, 1) :: number
+		;(layout :: any)[key] = clean
 		local record = records[`ui{key}`]
 		if record then
 			record.set(clean) -- so the slider in the Layout tab follows
 		end
-		(layout :: any)[key] = clean
 		saved.values[`ui{key}`] = clean
 		queueSave()
 	end
@@ -1058,12 +1064,14 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 			end
 			local by = grow()
 			local function resize(newWidth: number, newHeight: number)
-				if by.X ~= 0 then
-					setSize("Width", newWidth)
-				end
-				if by.Y ~= 0 then
-					setSize("Height", newHeight)
-				end
+				together(function()
+					if by.X ~= 0 then
+						setSize("Width", newWidth)
+					end
+					if by.Y ~= 0 then
+						setSize("Height", newHeight)
+					end
+				end)
 				applyLayout()
 			end
 			if os.clock() - pressedAt < Theme.DoubleClick then
@@ -1582,6 +1590,11 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 				return if ok then tostring(text) else tostring(value)
 			end
 		end
+		-- How far one press on a gamepad moves a slider
+		local function padStep(o: { Min: number, Max: number, Increment: number? }): number
+			local increment = o.Increment or 1
+			return if increment == 0 then (o.Max - o.Min) / 100 else increment
+		end
 		-- Dragging along a slider's bar. move gets 0 to 1.
 		local function dragBar(bar: Builder.Bar, move: (alpha: number) -> (), finish: (() -> ())?)
 			local function moveTo(position: Vector3)
@@ -1686,7 +1699,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 			pad.Add({
 				object = if ownsRow then ui.Row else ui.Bar.Hit,
 				adjust = function(by)
-					moveTo((waiting or element:Get()) + by * increment)
+					moveTo((waiting or element:Get()) + by * padStep(o :: any))
 				end,
 				release = apply,
 			})
@@ -1828,7 +1841,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 						repaint()
 					end,
 					adjust = function(by)
-						moveEnd(active, clean(current()[active] + by * increment) :: number)
+						moveEnd(active, clean(current()[active] + by * padStep(o :: any)) :: number)
 					end,
 					release = apply,
 				})
@@ -2078,18 +2091,12 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 						light(index == current)
 					end
 				end)
-				local function setMenu(visible: boolean)
-					ui.Menu.Visible = visible
-					paintButton()
-				end
-				onPress(ui.Button, function()
-					setMenu(not ui.Menu.Visible)
-				end, function(by) -- left and right on a gamepad: the option before or after
-					sounds.Play("Slide")
-					element:Set(choices[(current - 1 + by) % #choices + 1].value)
-				end)
-				-- Buttons are reused, and the ones left over are hidden
+				local setMenu: (visible: boolean) -> ()
+				-- Only made once the menu is open: most never are. Buttons are reused, and the ones left over are hidden.
 				local function drawOptions()
+					if not ui.Menu.Visible then
+						return
+					end
 					for index = #buttons + 1, #choices do
 						local button = Builder.Option("")
 						button.LayoutOrder = index
@@ -2112,7 +2119,17 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 						lights[index](index == current)
 					end
 				end
-				drawOptions()
+				function setMenu(visible)
+					ui.Menu.Visible = visible
+					drawOptions()
+					paintButton()
+				end
+				onPress(ui.Button, function()
+					setMenu(not ui.Menu.Visible)
+				end, function(by) -- left and right on a gamepad: the option before or after
+					sounds.Play("Slide")
+					element:Set(choices[(current - 1 + by) % #choices + 1].value)
+				end)
 				hoverBox(ui.Button)
 				hoverRow(ui.Row)
 				return {
@@ -2391,7 +2408,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 			built.Button.Text = if showName then (if icon then `{icon} {name}` else name) else letter
 			built.Button.TextSize = if showName then Theme.TextSize.Small else Theme.TextSize.Icon
 			-- the mark is on the tab's edge that faces out of the drawer; on a top bar, the one that faces the page
-			local upright = side == "Left" or side == "Right"
+			local upright = sideBar()
 			local far = if side == "Right" or side == "Top" then 1 else 0
 			built.Mark.AnchorPoint = if upright then Vector2.new(far, 0) else Vector2.new(0, far)
 			built.Mark.Position = if upright then UDim2.fromScale(far, 0) else UDim2.fromScale(0, far)
@@ -2408,8 +2425,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 			search("")
 			light(name)
 			if not following then
-				local upright = layout.Tabs == "Left" or layout.Tabs == "Right"
-				reveal(shell.Tabs, built.Button, if upright then Vector2.yAxis else Vector2.xAxis)
+				reveal(shell.Tabs, built.Button, if sideBar() then Vector2.yAxis else Vector2.xAxis)
 			end
 			if columns() then
 				reveal(scroll, pane, Vector2.xAxis)
@@ -2582,7 +2598,12 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		BuiltinTabs.Profiles(addTab(nil, { Name = "Profiles", Icon = "👤" }), profiles, messages.Toast)
 	end
 	window.AddSoundsTab = function()
-		BuiltinTabs.Sounds(addTab(nil, { Name = "Sounds", Icon = "🔊" }), soundSettings, defaultSounds, sounds, messages.Toast)
+		BuiltinTabs.Sounds(addTab(nil, { Name = "Sounds", Icon = "🔊" }), soundSettings, defaultSounds, sounds, function(flag)
+			if saved.values[flag] ~= nil then
+				saved.values[flag] = nil
+				queueSave()
+			end
+		end, messages.Toast)
 	end
 	window.Refresh = refresh
 	window.Columns = columns
@@ -2627,6 +2648,11 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 				saved.minimized, saved.fade = false, false
 				table.clear(saved.sections)
 				resetPosition()
+				for key, value in defaultSounds do
+					if key ~= "SoundPack" and key ~= "OwnSounds" then -- these two have more to do
+						soundSettings[key] = value -- else the Sounds tab would play what changes
+					end
+				end
 				together(function()
 					for _, record in records do
 						record.set(record.default)

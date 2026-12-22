@@ -34,7 +34,7 @@ h.test(function()
 		return table.concat(list, " ")
 	end
 	local function plain(effect) return `{effect}:{toneOf[effect]}` end
-	local function row(name) return screen:find("Scroll"):find(name) end
+	local function row(name) return h.open(screen:find("Scroll"):find(name)) end
 	local function press(name) click(row(name):find("Action")) end
 
 	local folder = { "DrawerUI/sounds/boop.mp3", "C:\\x\\DrawerUI\\sounds\\Zap.OGG", "DrawerUI/sounds/notes.txt" }
@@ -227,5 +227,55 @@ h.test(function()
 	task.wait(5.1)
 	is(string.find(screen:find("Toast"):find("Message").Text, `"Panel closes" didn't load`, 1, true) ~= nil, true, "one that doesn't load is reported")
 	is(heard(), plain("Error"), "with the sound of a warning")
+	W:Destroy()
+
+	-- between runs
+	local function pack(volume) return `\{ "Click": \{ "Sound": "boop.mp3", "Volume": {volume} }, "Slide": "boop.mp3", "Tab": "rbxasset://sounds/tab.wav" }` end
+	h.files["DrawerUI/snd.json"] = nil
+	h.files[mine] = pack(80)
+	start(', Sounds = { Tab = "rbxasset://sounds/tab.wav" }')
+	for _, toast in screen:find("Toasts"):GetChildren() do if toast.Name == "Toast" then toast:Destroy() end end
+	W:Set("uiSoundPack", "Mine")
+	is(screen:find("Toast"), nil, "a sound that comes with Roblox is fine in a pack")
+	is(default("Tab"), "rbxasset://sounds/tab.wav", "and is used")
+	W:Set("uiVolumeTab", 60)
+	saveIt()
+	is(string.find(h.files[mine], '"Sound":"rbxasset://sounds/tab.wav","Volume":60', 1, true) ~= nil, true, "and saved as it is")
+	W:Set("uiVolumeSlide", 40)
+	task.wait(0.6)
+	h.files[mine] = pack(30)
+	start()
+	is(`{W:Get("uiVolumeClick")} {W:Get("uiVolumeTab")} {W:Get("uiVolumeSlide")}`, "30 100 40", "an edited pack.json counts in the next run, but not over the user's")
+	local asked, get = 0, env.getcustomasset
+	env.getcustomasset = function(path) asked += 1 return get(path) end
+	start()
+	asked = 0
+	for _ = 1, 5 do press("btn") end
+	is(asked, 0, "a file is only looked up once")
+	env.getcustomasset = get
+	local kept, at = packs["DrawerUI/sounds/Mine"], table.find(folder, "DrawerUI/sounds/Mine")
+	packs["DrawerUI/sounds/Mine"] = nil
+	table.remove(folder, at)
+	start()
+	is(row("Save to the pack's pack.json"):find("Disabled").Visible, true, "a deleted pack can't be saved to")
+	press("Look for new packs and files")
+	is(screen:find("Toast"), nil, "and isn't missed")
+	packs["DrawerUI/sounds/Mine"] = kept
+	table.insert(folder, "DrawerUI/sounds/Mine")
+	press("Look for new packs and files")
+	is(`{W:Get("uiSoundPack")} {W:Get("uiVolumeClick")}`, "Mine 30", "until it is back")
+	W:Destroy()
+
+	-- the first run, where the outer folder has to be there first
+	local made = {}
+	env.isfolder = function(path) return made[path] == true end
+	env.makefolder = function(path)
+		assert(path == "DrawerUI" or made.DrawerUI, "no outer folder")
+		made[path] = true
+	end
+	table.clear(folder)
+	table.clear(h.files)
+	start()
+	is(made["DrawerUI/sounds"], true, "the folder for sounds is made")
 	W:Destroy()
 end)

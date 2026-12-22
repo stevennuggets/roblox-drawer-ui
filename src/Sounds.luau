@@ -90,9 +90,14 @@ function Sounds.Defaults(): Settings
 end
 
 local function isFile(name: string): boolean
+	if string.find(name, "^rbxasset") then
+		return false -- one that comes with Roblox
+	end
 	local ending = string.match(string.lower(name), "%.(%w+)$")
 	return ending == "mp3" or ending == "ogg" or ending == "wav"
 end
+
+local assets: { [string]: string } = {} -- of files, until a pack is loaded: asking the executor can be slow
 
 -- For Sound.SoundId: "" is silent, nil isn't a sound
 local function assetOf(value: any): string?
@@ -104,10 +109,12 @@ local function assetOf(value: any): string?
 	elseif string.find(text, "^rbxasset") then
 		return text
 	elseif isFile(text) then
-		local ok, asset = pcall(function()
-			return getcustomasset(`{Config.SoundFolder}/{text}`)
-		end)
-		return if ok then asset else nil -- it is gone, or this executor can't
+		if not assets[text] then
+			pcall(function() -- fails if it is gone, or this executor can't
+				assets[text] = getcustomasset(`{Config.SoundFolder}/{text}`)
+			end)
+		end
+		return assets[text]
 	end
 	local id = string.match(text, "%d%d%d%d%d+") -- also in a link
 	return if id then `rbxassetid://{id}` else nil
@@ -211,7 +218,11 @@ function Sounds.New(parent: Instance, settings: Settings, own: { [string]: strin
 	end
 	local pack: { [string]: string | number } = {} -- its sounds, by effect
 	local packVolumes: { [string]: number } = {}
+	if Sounds.Folder and settings.SoundPack ~= "" and not isfolder(`{Sounds.Folder}/{settings.SoundPack}`) then
+		settings.SoundPack = "" -- deleted since the last run
+	end
 	local function loadPack(): string?
+		table.clear(assets)
 		table.clear(pack)
 		table.clear(packVolumes)
 		local folder = settings.SoundPack
@@ -303,7 +314,7 @@ function Sounds.New(parent: Instance, settings: Settings, own: { [string]: strin
 		writefile(list, `\{\n{table.concat(lines, ",\n")}\n\}\n`)
 	end
 
-	local loudness: { [string]: number } = {} -- by SoundId; 0 while it is measured, and if that didn't work
+	local loudness: { [string]: number } = {} -- by SoundId; 0 while it is measured, nil again if it didn't load
 	-- Plays it once, too quiet to hear. Every sound is measured at the same volume, so it doesn't matter
 	-- whether PlaybackLoudness counts the volume in: Roblox doesn't say.
 	local function measure(id: string)
@@ -330,7 +341,7 @@ function Sounds.New(parent: Instance, settings: Settings, own: { [string]: strin
 					loudest = math.max(loudest, probe.PlaybackLoudness)
 				end
 			end
-			loudness[id] = loudest
+			loudness[id] = if probe.IsLoaded then loudest else nil :: any
 			probe:Destroy()
 		end)
 	end

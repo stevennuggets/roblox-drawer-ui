@@ -31,6 +31,8 @@ h.test(function()
 	loudness["rbxassetid://111111"] = 60 -- 444444 doesn't load
 	loudness["rbxassetid://222222"] = 240
 	loudness["rbxassetid://333333"] = 1
+	local Late = env.loadstring([[return loadstring(game:HttpGet(""))():CreateWindow({ Title = "late", Sounds = { Open = 555555 } })]])()
+	local lateFrom = os.clock()
 	for _, counts in { false, true } do
 		loudness.countsVolume = counts
 		local how = if counts then ", if loudness counts the volume" else ""
@@ -41,6 +43,8 @@ h.test(function()
 		is(volume("Click", "222222"), 0.25, "a loud one quieter" .. how)
 		W:Set("uiSoundVolume", 100)
 		is(volume("Click", "333333"), 10, "up to Roblox's limit" .. how)
+		W:Set("uiSoundVolume", 5)
+		is(volume("Click", "333333"), 1, "and at most 20 times" .. how)
 		W:Set("uiSoundVolume", 50)
 		is(volume("Click", "444444"), 0.5, "one that can't be measured stays" .. how)
 		is(volume("Slide", "111111"), 0.3, "ticks stay quieter" .. how)
@@ -61,4 +65,17 @@ h.test(function()
 	task.wait(0.05)
 	is(played[1][3], 1, "right the first time")
 	W:Destroy()
+
+	-- one that took too long to load is measured when it plays
+	task.wait(5.2 - (os.clock() - lateFrom))
+	loudness.countsVolume = false -- as when this window measured the one it compares with
+	loudness["rbxassetid://555555"] = 60
+	Late:Open()
+	task.wait(1.7)
+	Late:Close()
+	table.clear(played)
+	Late:Open()
+	task.wait(0.05)
+	is(played[1][3], 1, "loaded late")
+	Late:Destroy()
 end)

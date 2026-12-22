@@ -2,7 +2,7 @@
 -- Theme tokens, saved-state types and value checks. Nothing in here touches the UI.
 local HttpService = game:GetService("HttpService")
 
-local Config = { Version = "1.25.1" }
+local Config = { Version = "1.26.0" }
 
 local function palette(hex: { [string]: string }): { [string]: Color3 }
 	local colors = {}
@@ -144,6 +144,7 @@ export type Store = {
 }
 
 local FOLDER = "DrawerUI"
+Config.Folder = FOLDER
 Config.SoundFolder = `{FOLDER}/sounds`
 
 local function writeJson(path: string, value: any)
@@ -170,9 +171,13 @@ local function readOwn(path: string): any
 	return nil
 end
 
+local function fileName(name: string): string
+	return (string.gsub(name, '[<>:"/\\|?*%c]', "_")) -- what Windows doesn't allow in one
+end
+
 -- Where the Profiles tab exports to and imports from
 function Config.ExportPath(title: string): string
-	return `{FOLDER}/{string.gsub(title, "[^%w%-_ ]", "_")} settings.json`
+	return `{FOLDER}/{fileName(title)} settings.json`
 end
 Config.WriteJson = writeJson
 Config.ReadJson = readJson
@@ -199,7 +204,7 @@ Config.Storage = {
 -- Keeps everything as JSON in the executor's workspace folder: DrawerUI/<name>.json
 function Config.FileStore(name: string): Store
 	assert(readfile and writefile and isfile and isfolder and makefolder, "DrawerUI: this executor has no file functions, use another Store")
-	local path = `{FOLDER}/{string.gsub(name, '[<>:"/\\|?*%c]', "_")}.json` -- what Windows doesn't allow in a name
+	local path = `{FOLDER}/{fileName(name)}.json`
 	return {
 		Load = function(): any
 			return readOwn(path)
@@ -345,6 +350,7 @@ function Config.CleanBoolean(value: any): boolean?
 	return if type(value) == "boolean" then value else nil
 end
 
+-- step: 0 for any number in between
 function Config.CleanNumber(value: any, min: number, max: number, step: number): number?
 	if type(value) ~= "number" or value ~= value then
 		return nil
@@ -353,7 +359,7 @@ function Config.CleanNumber(value: any, min: number, max: number, step: number):
 	if max - clamped < step * 1e-6 then
 		return max -- also when the steps from min don't end there
 	end
-	local snapped = min + math.round((clamped - min) / step) * step
+	local snapped = if step == 0 then clamped else min + math.round((clamped - min) / step) * step
 	-- %.10g: 0.1 steps would otherwise show as 0.30000000000000004
 	return math.clamp(tonumber(string.format("%.10g", snapped)) :: number, min, max)
 end

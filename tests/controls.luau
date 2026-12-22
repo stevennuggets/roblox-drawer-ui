@@ -103,7 +103,7 @@ h.test(function()
 	local mode = one:find("Mode")
 	is(mode:find("Current").Text, "Pick one  ▾", "placeholder")
 	is(genv.Window:Get("mode"), "", "its value")
-	click(mode:find("Second"))
+	click(h.open(mode):find("Second"))
 	is(genv.Window:Get("mode"), 2, "a number, not its text")
 	click(one:find("Many"):find("Bb"))
 	is(genv.Window:Get("many")[1], "b", "multi-select value")
@@ -267,4 +267,34 @@ h.test(function()
 	is(#root.children, 0, "destroyed")
 	is(input.InputChanged.Count(), 0, "disconnected")
 	is(genv.Window:Confirm("Too late?"), false, "a removed window doesn't keep a script waiting")
+
+	-- a slider without steps
+	local Smooth = env.loadstring([[local W = loadstring(game:HttpGet(""))():CreateWindow({ Title = "smooth" })
+		return W:AddTab({ Name = "t" }):AddSlider({ Name = "s", Min = 0, Max = 2, Increment = 0, Default = 0.5 })]])()
+	is(Smooth:Get(), 0.5, "Increment 0: starts at its default")
+	Smooth:Set(0.123)
+	is(Smooth:Get(), 0.123, "takes any number")
+	genv.DrawerUIWindows.smooth:Open()
+	for _ = 1, 2 do -- the first press only shows where the gamepad is
+		for _, state in { "Begin", "End" } do
+			bound["DrawerUI/smooth/Panel"].fn("", Enum.UserInputState[state], { KeyCode = Enum.KeyCode.DPadRight, Position = roblox.Vector3.zero, UserInputType = Enum.UserInputType.Gamepad1 })
+			h.frame:Fire(0.016)
+		end
+	end
+	is(Smooth:Get(), 0.143, "a gamepad moves it by a hundredth")
+	Smooth:Set(5)
+	is(Smooth:Get(), 2, "up to Max")
+
+	-- resizing asks a script's functions again, but not more often than it has to
+	genv.asked = 0
+	env.loadstring([[local W = loadstring(game:HttpGet(""))():CreateWindow({ Title = "resize", Mode = "Floating", Open = true })
+		W:AddTab({ Name = "t" }):AddLabel(function() getgenv().asked += 1 return "x" end) W:AddLayoutTab()]])()
+	task.wait(0.05)
+	local other = root:find("DrawerUI_resize")
+	local function at(kind, x) return { UserInputType = Enum.UserInputType[kind], KeyCode = Enum.KeyCode.None, Position = roblox.Vector3.new(x, x, 0) } end
+	other:find("Corner").InputBegan:Fire(at("MouseButton1", 0))
+	genv.asked = 0
+	input.InputChanged:Fire(at("MouseMovement", 10))
+	is(genv.asked, 2, "for the changed sliders, and the new layout")
+	is(`{other:find("Drawer").Size.X.Offset} {other:find("Width"):find("Value").Text}`, "350 350px", "both follow")
 end)

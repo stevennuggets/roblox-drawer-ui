@@ -3,7 +3,7 @@
 A slide-in settings drawer for Roblox scripts, ported from [userscript-drawer-ui](https://github.com/stevennuggets/userscript-drawer-ui). One file, loaded with `loadstring`.
 
 ```lua
-local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.25.1/dist/DrawerUI.lua"))()
+local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.26.0/dist/DrawerUI.lua"))()
 
 local Window = DrawerUI:CreateWindow({ Title = "My menu", Store = DrawerUI.FileStore("my-menu") })
 local Main = Window:AddTab({ Name = "Main", Icon = "🏠" })
@@ -143,7 +143,7 @@ Each is a file in the pack's folder, a Roblox sound ID, a name from the list, or
 
 The user picks it at the top of the Sounds tab. The lists below it then show the pack's files instead of the built-in sounds. An effect the user picked a sound for keeps that. To share a pack, share the folder.
 
-Every effect has a volume slider too, on top of the volume of everything in Settings. **Save to the pack's pack.json** writes the sounds and volumes as they are now into the pack that is picked, and copies files from elsewhere into it. It asks first, and doesn't touch a `pack.json` that it can't read.
+Every effect has a volume slider too, on top of the volume of everything in Settings. It follows the pack's volume until you move it. **Save to the pack's pack.json** writes the sounds and volumes as they are now into the pack that is picked, and copies files from elsewhere into it. It asks first, and doesn't touch a `pack.json` that it can't read.
 
 **Even volume**, a switch in the same tab that is on at first, makes packs and the user's own sounds equally loud, however loud their files are. It plays each new sound once, too quiet to hear, to measure it. Slider ticks and `Hover` stay quieter than the rest, and the sounds from the list are left as they are.
 
@@ -163,7 +163,7 @@ The effects are `Open`, `Close`, `Click`, `Tab`, `On`, `Off`, `Slide`, `Hover` (
 | Method | Options, besides `Name` |
 |---|---|
 | `AddToggle` | `Default` |
-| `AddSlider` | `Min`, `Max`, `Default`, `Increment`, `Suffix`, `Format(value)` (returns the text to show; the plain number shows while it is edited), `Presets` (a list of one-click values), `Live` (`false`: applies when let go) |
+| `AddSlider` | `Min`, `Max`, `Default`, `Increment` (default 1; `0`: no steps, best with a `Format` that rounds what is shown), `Suffix`, `Format(value)` (returns the text to show; the plain number shows while it is edited), `Presets` (a list of one-click values), `Live` (`false`: applies when let go) |
 | `AddRangeSlider` | a slider with two ends. Its value is a list, `{ low, high }`. `Min`, `Max`, `Default` (`{ 20, 80 }`; all of it if left out), `Increment`, `Suffix`, `Format`, `Live` |
 | `AddDropdown` | `Options`, `Default`, `Placeholder` (adds a first choice whose value is `""`) |
 | `AddMultiDropdown` | `Options`, `Default` (a list) |
@@ -299,7 +299,7 @@ My script:
 Every built-in tab, with one control as an example. Fill in the tabs in the middle.
 
 ```lua
-local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.25.1/dist/DrawerUI.lua"))()
+local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.26.0/dist/DrawerUI.lua"))()
 
 local Window = DrawerUI:CreateWindow({
 	Title = "My script", -- unique per script: running it again replaces the window with this title
@@ -425,6 +425,7 @@ Settings saved by the other library aren't read. The user sets them once more, o
 
 A script keeps the version in its loadstring line until you change that line. From 1.6 or older, that line has `main` in it and always loads the newest version: replace it with the template's. When you update, check these:
 
+- **1.26:** none. A config exported to a file keeps the letters and signs of the script's title in its name now. If the title has any besides A to Z, 0 to 9, `-` and `_`, rename the old file to import it.
 - **1.25:** none. New: `Ok` and `Cancel` sounds for the answer to a question. They are silent with a `pack.json` that doesn't have them yet.
 - **1.24:** none. New: a volume for each sound effect, and saving them to a sound pack.
 - **1.23:** none. With a sound pack, the lists in the Sounds tab show its files.

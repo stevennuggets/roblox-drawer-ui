@@ -49,8 +49,10 @@ local function field(target: any, defaults: any, key: string, apply: () -> (), o
 	options.Default = defaults[key]
 	options.Flag = `ui{key}`
 	options.Callback = function(value: any)
-		target[key] = value
-		apply()
+		if target[key] ~= value then -- else whoever set it has applied it
+			target[key] = value
+			apply()
+		end
 	end
 	return options
 end
@@ -210,10 +212,20 @@ function BuiltinTabs.Profiles(tab: any, profiles: Profiles.Profiles, toast: (mes
 	tab:AddLabel("Changes are saved to the current profile as you make them. The panel's own theme, size, sounds and layout are the same in every profile.")
 end
 
-function BuiltinTabs.Sounds(tab: any, settings: Sounds.Settings, defaults: Sounds.Settings, sounds: Sounds.Sounds, toast: (message: string, level: string?, seconds: number?) -> ())
+-- forget: makes a flag not saved any more
+function BuiltinTabs.Sounds(
+	tab: any,
+	settings: Sounds.Settings,
+	defaults: Sounds.Settings,
+	sounds: Sounds.Sounds,
+	forget: (flag: string) -> (),
+	toast: (message: string, level: string?, seconds: number?) -> ()
+)
 	local folder = Sounds.Folder
-	if folder and not isfolder(folder) then
-		makefolder(folder)
+	for _, path in if folder then { Config.Folder, folder } else {} do -- not every executor makes the outer one too
+		if not isfolder(path) then
+			makefolder(path)
+		end
 	end
 	local function isOff(): boolean
 		return not settings.Sounds
@@ -225,6 +237,12 @@ function BuiltinTabs.Sounds(tab: any, settings: Sounds.Settings, defaults: Sound
 	local function setQuietly(control: any, key: string, value: any)
 		settings[key] = value
 		control:Set(value)
+	end
+	-- A volume that is the pack's isn't the user's own: it changes with the pack.json
+	local function followPack(effect: string, volume: number)
+		if volume == sounds.PackVolume(effect) then
+			forget(`uiVolume{effect}`)
+		end
 	end
 	local choices = Sounds.Choices(settings.OwnSounds, settings.SoundPack)
 	local function optionsFor(effect: string): { any }
@@ -259,6 +277,7 @@ function BuiltinTabs.Sounds(tab: any, settings: Sounds.Settings, defaults: Sound
 			if slider:Get() == before[effect] then -- else the user changed it, and it stays like a picked sound does
 				setQuietly(slider, `Volume{effect}`, sounds.PackVolume(effect))
 			end
+			followPack(effect, slider:Get())
 		end
 		if problem then
 			toast(`Sound pack "{settings.SoundPack}": {problem}`, "Warn")
@@ -302,6 +321,7 @@ function BuiltinTabs.Sounds(tab: any, settings: Sounds.Settings, defaults: Sound
 				Live = false,
 				Flag = `ui{volumeKey}`,
 				Callback = function(value: number)
+					followPack(effect.key, value)
 					if settings[volumeKey] ~= value then
 						settings[volumeKey] = value
 						sounds.Play(effect.key, true)
@@ -324,6 +344,7 @@ function BuiltinTabs.Sounds(tab: any, settings: Sounds.Settings, defaults: Sound
 			end,
 		})
 		pickers[effect.key], volumes[effect.key] = picker, picker.Slider
+		setQuietly(picker.Slider, volumeKey, settings[volumeKey]) -- the pack's
 	end
 	local function pickNone()
 		for effect, picker in pickers do

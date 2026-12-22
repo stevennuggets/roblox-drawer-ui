@@ -104,7 +104,7 @@ h.test(function()
 	click(screen:find("Dialog"):find("OK"))
 	is(table.concat(W:GetProfiles(), ","), "Default", "deleted")
 	is(W:GetProfile() == "Default" and W:Get("speed"), 20, "back on the default one")
-	is(tab:find("Menu"):find("Quick"), nil, "gone from the dropdown")
+	is(h.open(tab:find("Profile")):find("Quick"), nil, "gone from the dropdown")
 	task.wait(0.6)
 	is(saved().profiles.Quick, nil, "and from the file")
 
@@ -148,15 +148,25 @@ h.test(function()
 	local Who, who = genv.Who, screen:find("Who")
 	Who:SetOptions({ "c", "b", { "d", "Dee" } })
 	is(Who:Get(), "b", "keeps its value")
-	click(who:find("Dee"))
+	is(who:find("Dee"), nil, "a closed list makes no buttons")
+	click(h.open(who):find("Dee"))
 	is(Who:Get(), "d", "new option works")
 	Who:SetOptions({ "x" })
 	is(Who:Get(), "x", "value gone: the first one")
+	h.open(who)
 	local shown = 0
 	for _, child in who:find("Menu").children do if child.ClassName == "TextButton" and child.Visible then shown += 1 end end
 	is(shown, 1, "no old options left")
 	is(pcall(Who.SetOptions, Who, {}), false, "not without any")
-	is(Who:Get() == "x" and who:find("Current").Text, "x  ▾", "which changes nothing")
+	is(Who:Get() == "x" and who:find("Current").Text, "x  ▴", "which changes nothing")
 	W:Destroy()
+
+	-- two titles without a letter from A to Z
+	for _, title in { "菜单", "脚本" } do
+		local Other = env.loadstring(`local W = loadstring(game:HttpGet(""))():CreateWindow(\{ Title = "{title}" }) W:AddProfilesTab() return W`)()
+		click(root:find("DrawerUI_" .. title):find("Export config (.json)"):find("Action"))
+		is(files[`DrawerUI/{title} settings.json`] ~= nil, true, `its own export file: {title}`)
+		Other:Destroy()
+	end
 	is(#root.children, 0, "destroyed")
 end)

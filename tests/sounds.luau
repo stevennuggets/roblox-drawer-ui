@@ -37,7 +37,7 @@ h.test(function()
 		return table.concat(list, " ")
 	end
 	local function plain(effect) return `{effect}:{toneOf[effect]}` end
-	local function row(name) return screen:find("Scroll"):find(name) end
+	local function row(name) return h.open(screen:find("Scroll"):find(name)) end
 	local function press(name) click(row(name):find("Action")) end
 
 	-- each effect, and one sound per press
@@ -169,6 +169,16 @@ h.test(function()
 	is(heard(), "", "still off, from the first moment")
 	click(row("Sound effects"):find("Sound effects"))
 	is(heard(), plain("On"), "on again")
+
+	-- resetting
+	W:Set("uiSoundError", "Ping")
+	W:Set("uiVolumeOff", 50)
+	heard()
+	press("Reset everything to defaults")
+	heard()
+	click(screen:find("Dialog"):find("OK"))
+	is(heard(), plain("Ok"), "a reset doesn't play what it changes")
+	is(`{W:Get("uiSoundError")}{W:Get("uiVolumeOff")}`, "100", "but changes it")
 	W:Destroy()
 	table.clear(files)
 

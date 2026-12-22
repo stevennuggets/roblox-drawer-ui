@@ -3,7 +3,7 @@ local Config = (function()
 -- Theme tokens, saved-state types and value checks. Nothing in here touches the UI.
 local HttpService = game:GetService("HttpService")
 
-local Config = { Version = "1.25.1" }
+local Config = { Version = "1.26.0" }
 
 local function palette(hex: { [string]: string }): { [string]: Color3 }
 	local colors = {}
@@ -145,6 +145,7 @@ type Store = {
 }
 
 local FOLDER = "DrawerUI"
+Config.Folder = FOLDER
 Config.SoundFolder = `{FOLDER}/sounds`
 
 local function writeJson(path: string, value: any)
@@ -171,9 +172,13 @@ local function readOwn(path: string): any
 	return nil
 end
 
+local function fileName(name: string): string
+	return (string.gsub(name, '[<>:"/\\|?*%c]', "_")) -- what Windows doesn't allow in one
+end
+
 -- Where the Profiles tab exports to and imports from
 function Config.ExportPath(title: string): string
-	return `{FOLDER}/{string.gsub(title, "[^%w%-_ ]", "_")} settings.json`
+	return `{FOLDER}/{fileName(title)} settings.json`
 end
 Config.WriteJson = writeJson
 Config.ReadJson = readJson
@@ -200,7 +205,7 @@ Config.Storage = {
 -- Keeps everything as JSON in the executor's workspace folder: DrawerUI/<name>.json
 function Config.FileStore(name: string): Store
 	assert(readfile and writefile and isfile and isfolder and makefolder, "DrawerUI: this executor has no file functions, use another Store")
-	local path = `{FOLDER}/{string.gsub(name, '[<>:"/\\|?*%c]', "_")}.json` -- what Windows doesn't allow in a name
+	local path = `{FOLDER}/{fileName(name)}.json`
 	return {
 		Load = function(): any
 			return readOwn(path)
@@ -346,6 +351,7 @@ function Config.CleanBoolean(value: any): boolean?
 	return if type(value) == "boolean" then value else nil
 end
 
+-- step: 0 for any number in between
 function Config.CleanNumber(value: any, min: number, max: number, step: number): number?
 	if type(value) ~= "number" or value ~= value then
 		return nil
@@ -354,7 +360,7 @@ function Config.CleanNumber(value: any, min: number, max: number, step: number):
 	if max - clamped < step * 1e-6 then
 		return max -- also when the steps from min don't end there
 	end
-	local snapped = min + math.round((clamped - min) / step) * step
+	local snapped = if step == 0 then clamped else min + math.round((clamped - min) / step) * step
 	-- %.10g: 0.1 steps would otherwise show as 0.30000000000000004
 	return math.clamp(tonumber(string.format("%.10g", snapped)) :: number, min, max)
 end
@@ -674,9 +680,14 @@ function Sounds.Defaults(): Settings
 end
 
 local function isFile(name: string): boolean
+	if string.find(name, "^rbxasset") then
+		return false -- one that comes with Roblox
+	end
 	local ending = string.match(string.lower(name), "%.(%w+)$")
 	return ending == "mp3" or ending == "ogg" or ending == "wav"
 end
+
+local assets: { [string]: string } = {} -- of files, until a pack is loaded: asking the executor can be slow
 
 -- For Sound.SoundId: "" is silent, nil isn't a sound
 local function assetOf(value: any): string?
@@ -688,10 +699,12 @@ local function assetOf(value: any): string?
 	elseif string.find(text, "^rbxasset") then
 		return text
 	elseif isFile(text) then
-		local ok, asset = pcall(function()
-			return getcustomasset(`{Config.SoundFolder}/{text}`)
-		end)
-		return if ok then asset else nil -- it is gone, or this executor can't
+		if not assets[text] then
+			pcall(function() -- fails if it is gone, or this executor can't
+				assets[text] = getcustomasset(`{Config.SoundFolder}/{text}`)
+			end)
+		end
+		return assets[text]
 	end
 	local id = string.match(text, "%d%d%d%d%d+") -- also in a link
 	return if id then `rbxassetid://{id}` else nil
@@ -795,7 +808,11 @@ function Sounds.New(parent: Instance, settings: Settings, own: { [string]: strin
 	end
 	local pack: { [string]: string | number } = {} -- its sounds, by effect
 	local packVolumes: { [string]: number } = {}
+	if Sounds.Folder and settings.SoundPack ~= "" and not isfolder(`{Sounds.Folder}/{settings.SoundPack}`) then
+		settings.SoundPack = "" -- deleted since the last run
+	end
 	local function loadPack(): string?
+		table.clear(assets)
 		table.clear(pack)
 		table.clear(packVolumes)
 		local folder = settings.SoundPack
@@ -887,7 +904,7 @@ function Sounds.New(parent: Instance, settings: Settings, own: { [string]: strin
 		writefile(list, `\{\n{table.concat(lines, ",\n")}\n\}\n`)
 	end
 
-	local loudness: { [string]: number } = {} -- by SoundId; 0 while it is measured, and if that didn't work
+	local loudness: { [string]: number } = {} -- by SoundId; 0 while it is measured, nil again if it didn't load
 	-- Plays it once, too quiet to hear. Every sound is measured at the same volume, so it doesn't matter
 	-- whether PlaybackLoudness counts the volume in: Roblox doesn't say.
 	local function measure(id: string)
@@ -914,7 +931,7 @@ function Sounds.New(parent: Instance, settings: Settings, own: { [string]: strin
 					loudest = math.max(loudest, probe.PlaybackLoudness)
 				end
 			end
-			loudness[id] = loudest
+			loudness[id] = if probe.IsLoaded then loudest else nil :: any
 			probe:Destroy()
 		end)
 	end
@@ -3793,8 +3810,10 @@ local function field(target: any, defaults: any, key: string, apply: () -> (), o
 	options.Default = defaults[key]
 	options.Flag = `ui{key}`
 	options.Callback = function(value: any)
-		target[key] = value
-		apply()
+		if target[key] ~= value then -- else whoever set it has applied it
+			target[key] = value
+			apply()
+		end
 	end
 	return options
 end
@@ -3954,10 +3973,20 @@ function BuiltinTabs.Profiles(tab: any, profiles: Profiles.Profiles, toast: (mes
 	tab:AddLabel("Changes are saved to the current profile as you make them. The panel's own theme, size, sounds and layout are the same in every profile.")
 end
 
-function BuiltinTabs.Sounds(tab: any, settings: Sounds.Settings, defaults: Sounds.Settings, sounds: Sounds.Sounds, toast: (message: string, level: string?, seconds: number?) -> ())
+-- forget: makes a flag not saved any more
+function BuiltinTabs.Sounds(
+	tab: any,
+	settings: Sounds.Settings,
+	defaults: Sounds.Settings,
+	sounds: Sounds.Sounds,
+	forget: (flag: string) -> (),
+	toast: (message: string, level: string?, seconds: number?) -> ()
+)
 	local folder = Sounds.Folder
-	if folder and not isfolder(folder) then
-		makefolder(folder)
+	for _, path in if folder then { Config.Folder, folder } else {} do -- not every executor makes the outer one too
+		if not isfolder(path) then
+			makefolder(path)
+		end
 	end
 	local function isOff(): boolean
 		return not settings.Sounds
@@ -3969,6 +3998,12 @@ function BuiltinTabs.Sounds(tab: any, settings: Sounds.Settings, defaults: Sound
 	local function setQuietly(control: any, key: string, value: any)
 		settings[key] = value
 		control:Set(value)
+	end
+	-- A volume that is the pack's isn't the user's own: it changes with the pack.json
+	local function followPack(effect: string, volume: number)
+		if volume == sounds.PackVolume(effect) then
+			forget(`uiVolume{effect}`)
+		end
 	end
 	local choices = Sounds.Choices(settings.OwnSounds, settings.SoundPack)
 	local function optionsFor(effect: string): { any }
@@ -4003,6 +4038,7 @@ function BuiltinTabs.Sounds(tab: any, settings: Sounds.Settings, defaults: Sound
 			if slider:Get() == before[effect] then -- else the user changed it, and it stays like a picked sound does
 				setQuietly(slider, `Volume{effect}`, sounds.PackVolume(effect))
 			end
+			followPack(effect, slider:Get())
 		end
 		if problem then
 			toast(`Sound pack "{settings.SoundPack}": {problem}`, "Warn")
@@ -4046,6 +4082,7 @@ function BuiltinTabs.Sounds(tab: any, settings: Sounds.Settings, defaults: Sound
 				Live = false,
 				Flag = `ui{volumeKey}`,
 				Callback = function(value: number)
+					followPack(effect.key, value)
 					if settings[volumeKey] ~= value then
 						settings[volumeKey] = value
 						sounds.Play(effect.key, true)
@@ -4068,6 +4105,7 @@ function BuiltinTabs.Sounds(tab: any, settings: Sounds.Settings, defaults: Sound
 			end,
 		})
 		pickers[effect.key], volumes[effect.key] = picker, picker.Slider
+		setQuietly(picker.Slider, volumeKey, settings[volumeKey]) -- the pack's
 	end
 	local function pickNone()
 		for effect, picker in pickers do
@@ -4227,7 +4265,7 @@ type SliderOptions = {
 	Name: string,
 	Min: number,
 	Max: number,
-	Increment: number?,
+	Increment: number?, -- default 1; 0: no steps
 	Suffix: string?,
 	Format: ((value: number) -> string)?, -- the text to show, instead of the number and Suffix
 	Presets: { number }?, -- one-click values under the slider
@@ -4243,7 +4281,7 @@ type RangeOptions = {
 	Name: string,
 	Min: number,
 	Max: number,
-	Increment: number?,
+	Increment: number?, -- default 1; 0: no steps
 	Suffix: string?,
 	Format: ((value: number) -> string)?, -- gets one end at a time
 	Live: boolean?,
@@ -4650,6 +4688,12 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 	local gui, dim, handle, drawer, scroll = shell.Gui, shell.Dim, shell.Handle, shell.Drawer, shell.Scroll
 
 	local sounds = Sounds.New(gui, soundSettings, if type(options.Sounds) == "table" then options.Sounds else {})
+	for _, effect in Sounds.Effects do
+		local key = `Volume{effect.key}`
+		if saved.values[`ui{key}`] == nil then
+			soundSettings[key] = sounds.PackVolume(effect.key)
+		end
+	end
 
 	-- root: a control's slot, or the whole row it is in. text: what the search looks in.
 	type Slot = { root: Frame, text: string }
@@ -5142,7 +5186,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 
 		-- the tab bar takes one side of the drawer, the page the rest
 		local side = layout.Tabs
-		local upright = side == "Left" or side == "Right"
+		local upright = sideBar()
 		local bar = if #tabs < 2 then 0 elseif upright and layout.TabNames then size.NamedTab + size.TabBar - size.Tab.X else size.TabBar
 		local last = side == "Right" or side == "Bottom" -- the bar comes after the page
 		local along = if last then 1 else 0
@@ -5214,11 +5258,11 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 	local function setSize(key: string, value: number)
 		local limit = (Config.Limits :: any)[key]
 		local clean = Config.CleanNumber(value, limit.Min, limit.Max, 1) :: number
+		;(layout :: any)[key] = clean
 		local record = records[`ui{key}`]
 		if record then
 			record.set(clean) -- so the slider in the Layout tab follows
 		end
-		(layout :: any)[key] = clean
 		saved.values[`ui{key}`] = clean
 		queueSave()
 	end
@@ -5232,12 +5276,14 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 			end
 			local by = grow()
 			local function resize(newWidth: number, newHeight: number)
-				if by.X ~= 0 then
-					setSize("Width", newWidth)
-				end
-				if by.Y ~= 0 then
-					setSize("Height", newHeight)
-				end
+				together(function()
+					if by.X ~= 0 then
+						setSize("Width", newWidth)
+					end
+					if by.Y ~= 0 then
+						setSize("Height", newHeight)
+					end
+				end)
 				applyLayout()
 			end
 			if os.clock() - pressedAt < Theme.DoubleClick then
@@ -5756,6 +5802,11 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 				return if ok then tostring(text) else tostring(value)
 			end
 		end
+		-- How far one press on a gamepad moves a slider
+		local function padStep(o: { Min: number, Max: number, Increment: number? }): number
+			local increment = o.Increment or 1
+			return if increment == 0 then (o.Max - o.Min) / 100 else increment
+		end
 		-- Dragging along a slider's bar. move gets 0 to 1.
 		local function dragBar(bar: Builder.Bar, move: (alpha: number) -> (), finish: (() -> ())?)
 			local function moveTo(position: Vector3)
@@ -5860,7 +5911,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 			pad.Add({
 				object = if ownsRow then ui.Row else ui.Bar.Hit,
 				adjust = function(by)
-					moveTo((waiting or element:Get()) + by * increment)
+					moveTo((waiting or element:Get()) + by * padStep(o :: any))
 				end,
 				release = apply,
 			})
@@ -6002,7 +6053,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 						repaint()
 					end,
 					adjust = function(by)
-						moveEnd(active, clean(current()[active] + by * increment) :: number)
+						moveEnd(active, clean(current()[active] + by * padStep(o :: any)) :: number)
 					end,
 					release = apply,
 				})
@@ -6252,18 +6303,12 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 						light(index == current)
 					end
 				end)
-				local function setMenu(visible: boolean)
-					ui.Menu.Visible = visible
-					paintButton()
-				end
-				onPress(ui.Button, function()
-					setMenu(not ui.Menu.Visible)
-				end, function(by) -- left and right on a gamepad: the option before or after
-					sounds.Play("Slide")
-					element:Set(choices[(current - 1 + by) % #choices + 1].value)
-				end)
-				-- Buttons are reused, and the ones left over are hidden
+				local setMenu: (visible: boolean) -> ()
+				-- Only made once the menu is open: most never are. Buttons are reused, and the ones left over are hidden.
 				local function drawOptions()
+					if not ui.Menu.Visible then
+						return
+					end
 					for index = #buttons + 1, #choices do
 						local button = Builder.Option("")
 						button.LayoutOrder = index
@@ -6286,7 +6331,17 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 						lights[index](index == current)
 					end
 				end
-				drawOptions()
+				function setMenu(visible)
+					ui.Menu.Visible = visible
+					drawOptions()
+					paintButton()
+				end
+				onPress(ui.Button, function()
+					setMenu(not ui.Menu.Visible)
+				end, function(by) -- left and right on a gamepad: the option before or after
+					sounds.Play("Slide")
+					element:Set(choices[(current - 1 + by) % #choices + 1].value)
+				end)
 				hoverBox(ui.Button)
 				hoverRow(ui.Row)
 				return {
@@ -6565,7 +6620,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 			built.Button.Text = if showName then (if icon then `{icon} {name}` else name) else letter
 			built.Button.TextSize = if showName then Theme.TextSize.Small else Theme.TextSize.Icon
 			-- the mark is on the tab's edge that faces out of the drawer; on a top bar, the one that faces the page
-			local upright = side == "Left" or side == "Right"
+			local upright = sideBar()
 			local far = if side == "Right" or side == "Top" then 1 else 0
 			built.Mark.AnchorPoint = if upright then Vector2.new(far, 0) else Vector2.new(0, far)
 			built.Mark.Position = if upright then UDim2.fromScale(far, 0) else UDim2.fromScale(0, far)
@@ -6582,8 +6637,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 			search("")
 			light(name)
 			if not following then
-				local upright = layout.Tabs == "Left" or layout.Tabs == "Right"
-				reveal(shell.Tabs, built.Button, if upright then Vector2.yAxis else Vector2.xAxis)
+				reveal(shell.Tabs, built.Button, if sideBar() then Vector2.yAxis else Vector2.xAxis)
 			end
 			if columns() then
 				reveal(scroll, pane, Vector2.xAxis)
@@ -6756,7 +6810,12 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		BuiltinTabs.Profiles(addTab(nil, { Name = "Profiles", Icon = "👤" }), profiles, messages.Toast)
 	end
 	window.AddSoundsTab = function()
-		BuiltinTabs.Sounds(addTab(nil, { Name = "Sounds", Icon = "🔊" }), soundSettings, defaultSounds, sounds, messages.Toast)
+		BuiltinTabs.Sounds(addTab(nil, { Name = "Sounds", Icon = "🔊" }), soundSettings, defaultSounds, sounds, function(flag)
+			if saved.values[flag] ~= nil then
+				saved.values[flag] = nil
+				queueSave()
+			end
+		end, messages.Toast)
 	end
 	window.Refresh = refresh
 	window.Columns = columns
@@ -6801,6 +6860,11 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 				saved.minimized, saved.fade = false, false
 				table.clear(saved.sections)
 				resetPosition()
+				for key, value in defaultSounds do
+					if key ~= "SoundPack" and key ~= "OwnSounds" then -- these two have more to do
+						soundSettings[key] = value -- else the Sounds tab would play what changes
+					end
+				end
 				together(function()
 					for _, record in records do
 						record.set(record.default)

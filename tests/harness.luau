@@ -201,6 +201,15 @@ env = {
 local function run(file) luau.load(fs.readFile(file), { environment = env })() task.wait(0.05) end
 local function key(action, code) bound[action].fn(action, Enum.UserInputState.Begin, { KeyCode = code }) task.wait(0.05) end
 local function click(object) object.Activated:Fire() task.wait(0.05) end
+-- Opens a dropdown, as its options are only made then. What is heard of that doesn't count.
+local function open(row)
+	local menu, before = row and row:find("Menu"), #played
+	if menu and not menu.Visible then
+		click(row:find("Current"))
+		for index = #played, before + 1, -1 do played[index] = nil end
+	end
+	return row
+end
 local function is(actual, expected, what)
 	if actual ~= expected then
 		print(`FAIL {what}: expected {expected}, got {actual}`)
@@ -216,5 +225,5 @@ end
 
 return {
 	env = env, services = services, root = root, bound = bound, input = input, gui = gui, frame = run_.RenderStepped, files = files, printed = printed,
-	loudness = loudness, played = played, chat = chat, genv = genv, run = run, key = key, click = click, is = is, test = test,
+	loudness = loudness, played = played, chat = chat, genv = genv, run = run, key = key, click = click, open = open, is = is, test = test,
 }

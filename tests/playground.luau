@@ -50,7 +50,7 @@ h.test(function()
 
 	-- layout
 	local layoutTab, settings = pages:find("Layout"), pages:find("Settings")
-	local function pick(tab, name, option) click(tab:find(name):find(option)) end
+	local function pick(tab, name, option) click(h.open(tab:find(name)):find(option)) end
 	local viewport = screen.AbsoluteSize
 	press(Enum.KeyCode.Insert)
 	is(drawer.Visible, true, "opens with its key")

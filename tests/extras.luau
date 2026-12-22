@@ -13,7 +13,7 @@ h.test(function()
 	local drawer, scroll, tabs, pages, ring = screen:find("Drawer"), screen:find("Scroll"), screen:find("Tabs"), screen:find("Pages"), screen:find("Ring")
 	local ALIAS = "DrawerUI/drawer-ui playground/"
 	local Window = genv.DrawerUIWindows["drawer-ui playground"]
-	local function pick(tab, name, option) click(pages:find(tab):find(name):find(option)) end
+	local function pick(tab, name, option) click(h.open(pages:find(tab):find(name)):find(option)) end
 
 	-- toasts
 	local toasts = screen:find("Toasts")
