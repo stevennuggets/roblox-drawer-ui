@@ -3,7 +3,7 @@
 A slide-in settings drawer for Roblox scripts, ported from [userscript-drawer-ui](https://github.com/stevennuggets/userscript-drawer-ui). One file, loaded with `loadstring`.
 
 ```lua
-local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.23.0/dist/DrawerUI.lua"))()
+local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.23.1/dist/DrawerUI.lua"))()
 
 local Window = DrawerUI:CreateWindow({ Title = "My menu", Store = DrawerUI.FileStore("my-menu") })
 local Main = Window:AddTab({ Name = "Main", Icon = "🏠" })
@@ -154,7 +154,7 @@ Sounds = { Open = 123456789, Click = "Pop", Tab = "None" } -- an ID, a name from
 Sounds = false -- off until the user turns them on
 ```
 
-The effects are `Open`, `Close`, `Click`, `Tab`, `On`, `Off`, `Slide`, `Hover` (silent if left out), `Message` and `Error`.
+The effects are `Open`, `Close`, `Click`, `Tab`, `On`, `Off`, `Slide`, `Hover` (the mouse or the gamepad moves onto a control; silent if left out), `Message` and `Error`.
 
 ## Controls
 
@@ -297,7 +297,7 @@ My script:
 Every built-in tab, with one control as an example. Fill in the tabs in the middle.
 
 ```lua
-local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.23.0/dist/DrawerUI.lua"))()
+local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.23.1/dist/DrawerUI.lua"))()
 
 local Window = DrawerUI:CreateWindow({
 	Title = "My script", -- unique per script: running it again replaces the window with this title

@@ -3,7 +3,7 @@ local Config = (function()
 -- Theme tokens, saved-state types and value checks. Nothing in here touches the UI.
 local HttpService = game:GetService("HttpService")
 
-local Config = { Version = "1.23.0" }
+local Config = { Version = "1.23.1" }
 
 local function palette(hex: { [string]: string }): { [string]: Color3 }
 	local colors = {}
@@ -598,7 +598,7 @@ Sounds.Effects = {
 	{ key = "On", name = "Switch on", sound = "Bright click" },
 	{ key = "Off", name = "Switch off", sound = "Switch" },
 	{ key = "Slide", name = "Slider moves", sound = "Tick" },
-	{ key = "Hover", name = "Mouse over a control", sound = "None" },
+	{ key = "Hover", name = "Hovering over a control", sound = "None" },
 	{ key = "Message", name = "Message or question", sound = "Notification" },
 	{ key = "Error", name = "Warning or error", sound = "Low notification" },
 }

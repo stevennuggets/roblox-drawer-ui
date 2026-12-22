@@ -15,7 +15,7 @@ Sounds.Effects = {
 	{ key = "On", name = "Switch on", sound = "Bright click" },
 	{ key = "Off", name = "Switch off", sound = "Switch" },
 	{ key = "Slide", name = "Slider moves", sound = "Tick" },
-	{ key = "Hover", name = "Mouse over a control", sound = "None" },
+	{ key = "Hover", name = "Hovering over a control", sound = "None" },
 	{ key = "Message", name = "Message or question", sound = "Notification" },
 	{ key = "Error", name = "Warning or error", sound = "Low notification" },
 }
