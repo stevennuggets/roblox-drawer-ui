@@ -25,7 +25,7 @@ local function signal()
 	}
 end
 
-local EVENTS = { "Activated", "MouseEnter", "MouseLeave", "SelectionGained", "SelectionLost", "InputBegan", "FocusLost", "Destroying" }
+local EVENTS = { "Activated", "MouseEnter", "MouseLeave", "SelectionGained", "SelectionLost", "InputBegan", "Focused", "FocusLost", "Destroying" }
 local methods = {}
 function methods.IsA(self, class) return self.real:IsA(class) end
 function methods.GetPropertyChangedSignal(self, name)
@@ -52,7 +52,8 @@ function methods.IsDescendantOf(self, other)
 	return false
 end
 function methods.GetChildren(self) return table.clone(self.children) end
-function methods.CaptureFocus(self) self.fake.focused = true end
+function methods.CaptureFocus(self) self.fake.focused = true self.events.Focused:Fire() end
+function methods.ReleaseFocus(self) self.fake.focused = false self.events.FocusLost:Fire() end
 function methods.SetAttribute(self, name, value) self.attributes[name] = value end
 function methods.GetAttributes(self) return self.attributes end
 function methods.GetDescendants(self)

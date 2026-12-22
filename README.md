@@ -3,7 +3,7 @@
 A slide-in settings drawer for Roblox scripts, ported from [userscript-drawer-ui](https://github.com/stevennuggets/userscript-drawer-ui). One file, loaded with `loadstring`.
 
 ```lua
-local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/main/dist/DrawerUI.lua"))()
+local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.7.0/dist/DrawerUI.lua"))()
 
 local Window = DrawerUI:CreateWindow({ Title = "My menu", Store = DrawerUI.FileStore("my-menu") })
 local Main = Window:AddTab({ Name = "Main", Icon = "🏠" })
@@ -39,6 +39,7 @@ loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-
 | `Version` | your script's, shown above the log and in what its Copy button copies |
 | `OnChange(key, value)` | any control changed. `key` is its `Flag`, or its `Name` without one |
 | `OnToggle(open)` | the panel opened or closed |
+| `OnDestroy()` | the window goes away, or the script was run again: clean up here |
 | `Columns` | `true` / `false`: always / never show every section side by side |
 | `Gamepad`, `TabKeys`, `Hints`, `Handle` | `false` turns off the gamepad, Q / E, the bar with the keys, or the button that opens the panel |
 | `Parent` | see [Executor or Studio](#executor-or-studio) |
@@ -121,13 +122,13 @@ An overlay is a small window over the game. Its text function runs once a second
 | Method | Options, besides `Name` |
 |---|---|
 | `AddToggle` | `Default` |
-| `AddSlider` | `Min`, `Max`, `Default`, `Increment`, `Suffix`, `Format(value)` (returns the text to show), `Presets` (a list of one-click values), `Live` (`false`: applies when let go) |
+| `AddSlider` | `Min`, `Max`, `Default`, `Increment`, `Suffix`, `Format(value)` (returns the text to show; the plain number shows while it is edited), `Presets` (a list of one-click values), `Live` (`false`: applies when let go) |
 | `AddDropdown` | `Options`, `Default`, `Placeholder` (adds a first choice whose value is `""`) |
 | `AddMultiDropdown` | `Options`, `Default` (a list) |
 | `AddTextbox` | `Default`, `Placeholder`, `MaxLength`, `Rows` (several lines), `Live` (`false`: applies on Enter or when left) |
 | `AddColorPicker` | `Default` (a `Color3`) |
 | `AddPalette` | `Default` (a list of `Color3`), `Max` (12) |
-| `AddKeybind` | `Default` (an `Enum.KeyCode`, or text like `"Alt+Shift+T"` or `"None"`), `Pressed` (runs when the keys are pressed). Its value is the text. |
+| `AddKeybind` | `Default` (an `Enum.KeyCode`, or text like `"Alt+Shift+T"` or `"None"`), `Pressed` (runs when the keys are pressed). Its value is the text. A key without Shift, Ctrl or Alt also works while one of those is held. |
 | `AddButton` | `Callback` (may yield: shows a spinner, then ✓ or ✕), `Confirm` (a question to answer first) |
 | `AddBox` | `Text`: a dark box for longer text, or a function returning it |
 | `AddLabel(text, options)` | text, or a function returning it |
@@ -147,7 +148,7 @@ A dropdown's options can change later, for a player list for example: `Dropdown:
 
 ## Profiles
 
-`Window:AddProfilesTab()` lets the user keep several sets of settings and switch between them. A new profile starts as a copy of the current one. Every change is saved to the profile in use, so there is no save button. Switching runs the `Callback` of each control whose value changes.
+`Window:AddProfilesTab()` lets the user keep several sets of settings and switch between them. A new profile starts as a copy of the current one. Every change is saved to the profile in use, so there is no save button. Switching changes every control first, then runs the `Callback` of each one whose value changed.
 
 A profile holds every control with a `Flag`. The panel's own theme, size and layout, and the overlays, are the same in all of them. Reset works on the current profile, and on the panel's look. The one called Default is always there, and holds the settings from before you added profiles.
 
@@ -155,7 +156,7 @@ The tab also exports the current profile as a config, to the clipboard or to `Dr
 
 ## Saving
 
-A store is `{ Load = () -> saved?, Save = (saved) -> () }`, and both may yield. Two are included: `DrawerUI.FileStore(name)` writes `DrawerUI/<name>.json` in the executor's workspace folder, and `DrawerUI.AttributeStore(instance, attribute)` needs no executor.
+A store is `{ Load = () -> saved?, Save = (saved) -> () }`, and both may yield. `Load` also runs before each save: with two Roblox windows open, each adds its own changes to what the other saved. Two are included: `DrawerUI.FileStore(name)` writes `DrawerUI/<name>.json` in the executor's workspace folder, and `DrawerUI.AttributeStore(instance, attribute)` needs no executor.
 
 For your script's own data, `DrawerUI.Storage.Get(key, default)`, `.Set(key, value)` and `.Remove(key)` keep JSON values in `DrawerUI/storage.data.json`. Every script using this library shares that file, so start your keys with your script's name.
 
@@ -232,7 +233,7 @@ My script:
 Every built-in tab, with one control as an example. Fill in the tabs in the middle.
 
 ```lua
-local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/main/dist/DrawerUI.lua"))()
+local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.7.0/dist/DrawerUI.lua"))()
 
 local Window = DrawerUI:CreateWindow({
 	Title = "My script", -- unique per script: running it again replaces the window with this title
@@ -240,6 +241,9 @@ local Window = DrawerUI:CreateWindow({
 	ToggleKey = "F6", -- pick one no other script uses
 	Search = true,
 	Store = DrawerUI.FileStore("my-script"), -- unique per script
+	OnDestroy = function()
+		-- The window is gone, or the script was run again: stop loops, disconnect events, undo changes to the game
+	end,
 })
 
 local Enabled, Every
@@ -264,10 +268,6 @@ Window:AddOverlaysTab() -- show and pin the overlays
 Window:AddLogsTab()
 Window:AddProfilesTab() -- several sets of settings: switch, export, import
 Window:AddSettingsTab() -- theme, size, key, reset
-
-Window.Gui.Destroying:Connect(function()
-	-- The window is gone, or the script was run again: stop loops, disconnect events, undo changes to the game
-end)
 
 apply() -- once at the start
 ```
@@ -308,7 +308,8 @@ Mode:SetOptions({ "c", "d" }) -- change a dropdown's options later
 - Switching profiles, importing and reset run the `Callback` of every control that changes. So `apply()` must be safe to run many times: set things from the values, don't add to what is there, and don't start a second loop.
 - Read values with `:Get()` when you need them, so a profile switch reaches running loops too. Don't keep copies.
 - Saved and imported values are already checked against each control. Do check anything the script reads from the game.
-- Clean up in `Window.Gui.Destroying`: loops, connections, highlights, changed properties. The library only removes its own.
+- Clean up in the window's `OnDestroy`: loops, connections, highlights, changed properties. The library only removes its own. Don't use `Window.Gui.Destroying`: in many games it fires late, after the script's next run has started.
+- If a `Text` function errors, its label shows ⚠ and the error. If a `Disabled` function errors, its control is greyed out.
 - Keep `Text`, `Disabled` and `Format` functions quick and without waiting. They run after every change, and an overlay's text also once a second.
 - A button's `Callback` may wait or error: the button shows a spinner, and an error goes to a toast and the log.
 - Don't use a textbox for passwords or keys: values are saved as plain text.
@@ -333,14 +334,15 @@ Mode:SetOptions({ "c", "d" }) -- change a dropdown's options later
 | Config or save manager | `Store` and `AddProfilesTab`, which also exports and imports |
 | Theme manager, menu key | `AddSettingsTab` |
 | A flags or options table (`Flags.x.Value`) | the control's `:Get()`, or `Window:Get("x")` |
-| Unload, destroy | `Window:Destroy()`, and clean up in `Window.Gui.Destroying` |
+| Unload, destroy | `Window:Destroy()`, and clean up in `OnDestroy` |
 
 Settings saved by the other library aren't read. The user sets them once more, or you can pass them to `Window:ImportSettings({ flag = value })`.
 
 ### Changes that need edits
 
-The library loads its newest version, so these can affect a script written earlier:
+A script keeps the version in its loadstring line until you change that line. From 1.6 or older, that line has `main` in it and always loads the newest version: replace it with the template's. When you update, check these:
 
+- **1.7:** clean up in the `OnDestroy` option of `CreateWindow` instead of `Window.Gui.Destroying`. Switching profiles, importing and reset now change every control first and run the callbacks after, so a callback sees only new values.
 - **1.6:** export and import moved from the Settings tab to the Profiles tab: add `Window:AddProfilesTab()` if the script doesn't have it.
 - **1.5:** none. New: `AddProfilesTab`, `SetOptions`.
 - **1.4:** a button's `Confirm` is the question shown in a dialog, not the button's text for a second press. Change "Press again to reset" to "Really reset?". With `Pages = false`, sections start collapsed: add `Open = true` to a tab to start it expanded.
@@ -350,9 +352,14 @@ The library loads its newest version, so these can affect a script written earli
 
 - `src/Config.luau`: theme tokens, palettes, stores, value checks
 - `src/Builder.luau`: builds the instances
-- `src/BuiltinTabs.luau`: the Layout and Settings tabs
+- `src/BuiltinTabs.luau`: the Layout, Profiles and Settings tabs
 - `src/Gamepad.luau`: moving over the controls with a gamepad
 - `src/Overlays.luau`: the small windows over the game
+- `src/Messages.luau`: toasts and questions
+- `src/Logs.luau`: the log and its viewers
+- `src/Profiles.luau`: switching, export and import
 - `src/Controller.luau`: the API, tweens, input, saving, cleanup
 
-`node build.mjs` bundles them into `dist/DrawerUI.lua`. Test with `lune run tests/smoke`, and the same for `playground`, `layout`, `extras`, `controls`, `profiles` and `readme` (the code in this file). Type-check with `luau-lsp analyze --definitions=globalTypes.d.luau --definitions=executor.d.luau src` ([globalTypes.d.luau](https://github.com/JohnnyMorganz/luau-lsp/blob/main/scripts/globalTypes.d.luau)).
+`node check.mjs` bundles them into `dist/DrawerUI.lua`, then runs every test and type check. It needs [lune](https://github.com/lune-org/lune), [luau-lsp](https://github.com/JohnnyMorganz/luau-lsp) and `luau-compile` from [luau](https://github.com/luau-lang/luau) on the PATH. GitHub runs it on every push.
+
+To release: raise `Version` in `src/Config.luau`, run `node check.mjs` (it also puts the version in the download lines), commit, then push the commit together with a tag `v<version>`.

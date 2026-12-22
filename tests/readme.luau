@@ -12,6 +12,8 @@ h.test(function()
 		local _, at = string.find(readme, `### {heading}\n`, 1, true)
 		return string.match(readme, "```lua\n(.-)\n```", assert(at, heading))
 	end
+	local version = string.match(fs.readFile("src/Config.luau"), 'Version = "([%d.]+)"')
+	is(string.find(code("Starter template"), `/v{version}/dist/`, 1, true) ~= nil, true, "the template loads this version")
 	luau.load(`{code("Starter template")}\n{code("Every control in one line")}`, { environment = env })()
 	task.wait(0.05)
 	local screen, window = root:find("DrawerUI_My script"), genv.DrawerUIWindows["My script"]
@@ -29,11 +31,8 @@ h.test(function()
 	is(string.find(logs[#logs].Text, "On, every 1 s", 1, true) ~= nil, true, "apply() ran on the change")
 	is(window:Get("runKey"), "Alt+Shift+R", "key text as shown")
 	is(window:Get("mode"), "c", "SetOptions line ran")
-	local cleaned = false
-	window.Gui.Destroying:Connect(function() cleaned = true end)
 	window:Destroy()
 	is(#root.children, 0, "destroyed")
-	is(cleaned, true, "a script can clean up then")
 
 	-- every method the README names exists
 	luau.load(code("Starter template"), { environment = env })()

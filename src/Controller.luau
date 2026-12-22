@@ -10,7 +10,10 @@ local Builder = require("./Builder")
 local BuiltinTabs = require("./BuiltinTabs")
 local Config = require("./Config")
 local Gamepad = require("./Gamepad")
+local Logs = require("./Logs")
+local Messages = require("./Messages")
 local Overlays = require("./Overlays")
+local Profiles = require("./Profiles")
 
 local Theme = Config.Theme
 
@@ -187,6 +190,9 @@ export type WindowOptions = {
 	Version: string?, -- of your script, shown above the log
 	OnChange: ((key: string, value: any) -> ())?, -- any control changed. key: its Flag, or its Name without one
 	OnToggle: ((open: boolean) -> ())?,
+	-- The window goes away, or the script was run again: stop loops, disconnect, undo changes to the game.
+	-- On a second run it is done before the new window exists. Gui.Destroying can come after that.
+	OnDestroy: (() -> ())?,
 
 	-- First-run values of what the Layout and Settings tabs change
 	ToggleKey: (string | Enum.KeyCode)?, -- default RightControl; "Ctrl+Shift+M" works too
@@ -297,16 +303,18 @@ local function isCtrl(input: InputObject): boolean
 	return input.KeyCode == Enum.KeyCode.LeftControl or input.KeyCode == Enum.KeyCode.RightControl
 end
 
-local ESCAPES = { ["&"] = "&amp;", ["<"] = "&lt;", [">"] = "&gt;", ['"'] = "&quot;", ["'"] = "&apos;" }
 
-local function isOff(gate: Gate?): boolean
-	if type(gate) == "function" then
-		return gate()
+-- A Disabled function that errors counts as true: what it looks at isn't there. Also returns the error.
+local function isOff(gate: Gate?): (boolean, string?)
+	if type(gate) ~= "function" then
+		return gate == true, nil
 	end
-	return gate == true
+	local ok, off = pcall(gate)
+	if ok then
+		return off == true, nil
+	end
+	return true, tostring(off)
 end
-
-type LogEntry = { time: string, level: string, message: string }
 
 type Drag = { input: InputObject, move: (position: Vector3) -> (), finish: (() -> ())? }
 
@@ -367,28 +375,70 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 	end
 
 	-- --- saving ---
-	local saved = Config.CleanSaved(nil)
+	-- Flags of the Layout and Settings tabs. The rest are the script's own, and belong to a profile.
+	local function isPanels(flag: string): boolean
+		local key = string.match(flag, "^ui(.+)$")
+		return key ~= nil and ((layout :: any)[key] ~= nil or (look :: any)[key] ~= nil)
+	end
+	local function readSaved(raw: any): Config.Saved
+		local read = Config.CleanSaved(raw)
+		for flag, value in table.clone(read.values) do
+			if not isPanels(flag) then -- before 1.7 the current profile's values were here too
+				read.values[flag] = nil
+				read.profiles[read.profile][flag] = value
+			end
+		end
+		return read
+	end
+	local saved = readSaved(nil)
 	if store then
-		local ok, result = pcall(store.Load)
+		local ok, result = pcall(function()
+			return readSaved((store :: Config.Store).Load())
+		end)
 		if ok then
-			saved = Config.CleanSaved(result)
+			saved = result
 		else
 			warn(`DrawerUI: couldn't load settings, changes won't be saved this time: {result}`)
 			store = nil
 		end
 	end
+	-- Where a flag's value is saved
+	local function valuesFor(flag: string): { [string]: any }
+		return if isPanels(flag) then saved.values else saved.profiles[saved.profile]
+	end
 	-- Dragging resizes the drawer even in a script without a Layout tab, so its size is read here
 	for key, limit in Config.Limits :: { [string]: NumberRange } do
 		(layout :: any)[key] = Config.CleanNumber(saved.values[`ui{key}`], limit.Min, limit.Max, 1) or (layout :: any)[key]
 	end
+	local destroyed = false
 	local saving: thread? = nil
+	local profiles: Profiles.Profiles
+	local base = Config.Copy(saved) -- as of the last load or save, to tell what changed here since
 	local function saveNow()
 		saving = nil
-		if store then
-			local ok, err = pcall(store.Save, saved)
-			if not ok then
-				warn(`DrawerUI: couldn't save settings: {err}`)
+		local target = store
+		if not target then
+			return
+		end
+		local names = table.concat(profiles.List(), "\n")
+		local ok, err = pcall(function()
+			-- A second Roblox window may have saved to the same place: keep its changes, and add only what changed here
+			local read, raw = pcall(target.Load)
+			local merged = Config.Copy(saved)
+			if read and raw ~= nil then -- what can't be read any more is replaced by the good copy here
+				merged = Config.Merge(readSaved(raw), base, saved)
+				local current = saved.profiles[saved.profile]
+				saved.profiles = Config.Copy(merged.profiles) -- its new profiles show here too
+				saved.profiles[saved.profile] = current
 			end
+			local now = Config.Copy(saved)
+			target.Save(merged)
+			base = now
+		end)
+		if not ok then
+			warn(`DrawerUI: couldn't save settings: {err}`)
+		elseif profiles.Changed and not destroyed and table.concat(profiles.List(), "\n") ~= names then
+			profiles.Changed()
 		end
 	end
 	local function queueSave()
@@ -419,14 +469,13 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		card: Frame,
 		pane: ScrollingFrame,
 	}
-	type Record = { get: () -> any, set: (value: any) -> boolean, default: any }
-	local isOpen, destroyed, hovered = false, false, false
+	local isOpen, hovered = false, false
 	local tabs: { TabRecord } = {}
 	local sections: { Section } = {} -- the controls above the tabs, then each tab
 	local status = options.Status or ""
-	local dialog: ((answer: boolean) -> ())? = nil -- answers the question on screen
+	local messages: Messages.Messages
 	local currentTab: string? = nil
-	local records: { [string]: Record } = {} -- by flag, for export, import and reset
+	local records: { [string]: Profiles.Record } = {} -- by flag, for export, import and reset
 	local refreshers: { () -> () } = {} -- labels and Disabled functions, run after every change
 	local painters: { () -> () } = {} -- colors that depend on state, run when the theme changes
 	local drag: Drag? = nil
@@ -464,6 +513,22 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 			run()
 		end
 		overlays.Update()
+	end
+
+	-- Changes several controls, then runs their callbacks: a script must not see one new value next to an old one
+	local batch: { () -> () }? = nil
+	local function together(change: () -> ())
+		local queued: { () -> () } = {}
+		batch = queued
+		local ok, err = pcall(change)
+		batch = nil
+		for _, run in queued do
+			run()
+		end
+		refresh()
+		if not ok then
+			error(err, 0)
+		end
 	end
 
 	-- --- colors ---
@@ -766,6 +831,26 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		end,
 	})
 
+	messages = Messages.New({
+		gui = gui,
+		toasts = shell.Toasts,
+		pad = pad,
+		look = look,
+		skin = skin,
+		hoverBox = hoverBox,
+		onHover = onHover,
+		destroyed = function()
+			return destroyed
+		end,
+	})
+	local logs = Logs.New({
+		about = `{title}{if options.Version then ` v{options.Version}` else ""} · drawer-ui v{Config.Version}`,
+		pad = pad,
+		onPress = onPress,
+		hoverBox = hoverBox,
+		toast = messages.Toast,
+	})
+
 	-- --- layout ---
 	local slide: Tween? = nil
 
@@ -980,6 +1065,22 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 
 	local show: (open: boolean) -> ()
 	local pressed: { { get: () -> string, run: () -> () } } = {} -- keybinds
+	-- Whether a key press is this shortcut. A plain key also counts with Shift, Ctrl or Alt held, as games use those
+	-- to sprint or crouch, unless another shortcut is exactly that combination.
+	local function isPressed(shortcut: string, key: Enum.KeyCode): boolean
+		local combo = comboOf(key)
+		if shortcut == combo then
+			return true
+		elseif shortcut ~= key.Name or look.ToggleKey == combo then
+			return false
+		end
+		for _, keybind in pressed do
+			if keybind.get() == combo then
+				return false
+			end
+		end
+		return true
+	end
 
 	local function onPanelKey(_: string, state: Enum.UserInputState, input: InputObject): Enum.ContextActionResult
 		local key, begin = input.KeyCode, state == Enum.UserInputState.Begin
@@ -998,7 +1099,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 					return Enum.ContextActionResult.Pass -- the script uses this key itself
 				end
 			end
-			if begin and not dialog then
+			if begin and not messages.Asking() then
 				stepTab(if key == Enum.KeyCode.Q then -1 else 1)
 			end
 			return Enum.ContextActionResult.Sink -- the game must not act on these too
@@ -1016,12 +1117,10 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		elseif begin and key == Enum.KeyCode.ButtonA then
 			pad.Press()
 		elseif begin and key == Enum.KeyCode.ButtonB then
-			if dialog then
-				dialog(false)
-			else
+			if not messages.Cancel() then
 				show(false)
 			end
-		elseif begin and not dialog then
+		elseif begin and not messages.Asking() then
 			stepTab(if key == Enum.KeyCode.ButtonL1 then -1 else 1)
 			for _, tab in tabs do
 				if tab.name == currentTab then
@@ -1033,15 +1132,27 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 	end
 
 	-- Roblox's own gamepad navigation would move a second highlight behind the panel
-	local navigation: boolean? = nil
+	-- It is one switch for all windows: the first to open turns it off, the last to close puts it back.
+	local navigation: { open: number, was: boolean } = shared_.DrawerUINavigation or { open = 0, was = true }
+	shared_.DrawerUINavigation = navigation
+	local holding = false
 	local function holdNavigation(hold: boolean)
-		if hold and gamepad and navigation == nil then
-			navigation = GuiService.GuiNavigationEnabled
+		if not gamepad or hold == holding then
+			return
+		end
+		holding = hold
+		if hold then
+			if navigation.open == 0 then
+				navigation.was = GuiService.GuiNavigationEnabled
+			end
+			navigation.open += 1
 			GuiService.GuiNavigationEnabled = false
 			GuiService.SelectedObject = nil
-		elseif not hold and navigation ~= nil then
-			GuiService.GuiNavigationEnabled = navigation
-			navigation = nil
+		else
+			navigation.open -= 1
+			if navigation.open == 0 then
+				GuiService.GuiNavigationEnabled = navigation.was
+			end
 		end
 	end
 
@@ -1075,9 +1186,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 			endDrag()
 			stopRecording(nil)
 			hideTip()
-			if dialog then
-				dialog(false)
-			end
+			messages.Cancel()
 			pad.Stop()
 			holdNavigation(false)
 			overlays.Layout()
@@ -1128,7 +1237,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		local key = Config.KeyOf(look.ToggleKey)
 		if key and key ~= Enum.KeyCode.None then
 			ContextActionService:BindActionAtPriority(toggleAction, function(_: string, state: Enum.UserInputState)
-				if recording or comboOf(key) ~= look.ToggleKey then
+				if recording or not isPressed(look.ToggleKey, key) then
 					return Enum.ContextActionResult.Pass
 				end
 				if state == Enum.UserInputState.Begin then
@@ -1138,6 +1247,24 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 			end, false, Enum.ContextActionPriority.High.Value, key)
 		end
 		applyLayout()
+	end
+
+	-- At once, but at most once a frame: dragging a color bar asks for it on every mouse movement
+	local resting, again = false, false
+	local function applyLookSoon()
+		if resting then
+			again = true
+			return
+		end
+		resting = true
+		applyLook()
+		task.delay(0, function()
+			resting = false
+			if again and not destroyed then
+				again = false
+				applyLookSoon()
+			end
+		end)
 	end
 
 	-- --- input ---
@@ -1231,14 +1358,16 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 				pad.Stop() -- the mouse, a finger or the keyboard took over
 			end
 			if input.UserInputType ~= Enum.UserInputType.Keyboard then
+				if isPress(input) or string.find(input.UserInputType.Name, "^MouseButton") then
+					stopRecording(nil) -- clicked elsewhere: what is typed next is not the new shortcut
+				end
 				return
 			end
-			local combo = comboOf(input.KeyCode)
 			if recording then
-				recording.key, recording.combo = input.KeyCode, combo
+				recording.key, recording.combo = input.KeyCode, comboOf(input.KeyCode)
 			elseif not processed then
 				for _, keybind in pressed do
-					if keybind.get() == combo then
+					if isPressed(keybind.get(), input.KeyCode) then
 						keybind.run()
 					end
 				end
@@ -1272,8 +1401,8 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		UserInputService.TextBoxFocusReleased:Connect(paintFade),
 		-- Roblox keeps Escape for its own menu and scripts can't take it over, so close when that menu opens
 		GuiService.MenuOpened:Connect(function()
-			if dialog then
-				dialog(false)
+			if messages.Cancel() then
+				return
 			elseif aimed() then
 				show(false)
 			else
@@ -1289,8 +1418,9 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 			return
 		end
 		destroyed = true
-		if dialog then
-			dialog(false)
+		messages.Cancel()
+		if options.OnDestroy then
+			task.spawn(options.OnDestroy)
 		end
 		if saving then
 			task.cancel(saving)
@@ -1311,113 +1441,6 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		gui:Destroy() -- also disconnects everything connected to its descendants
 	end
 	gui.Destroying:Connect(destroy)
-
-	-- --- questions ---
-	-- Yields. B, Escape and a click outside answer no, and so does a second question.
-	local function confirm(question: string): boolean
-		if dialog then
-			dialog(false)
-		end
-		if destroyed then
-			return false
-		end
-		local ui = Builder.Dialog(question)
-		ui.Scale.Scale = look.Scale / 100
-		skin(ui.Root)
-		ui.Root.Parent = gui
-		local asker = coroutine.running()
-		local function answer(value: boolean)
-			dialog = nil
-			pad.SetModal(nil)
-			ui.Root:Destroy()
-			task.spawn(asker, value)
-		end
-		dialog = answer
-		local function no()
-			answer(false)
-		end
-		local function yes()
-			answer(true)
-		end
-		ui.Root.Activated:Connect(no)
-		ui.Cancel.Activated:Connect(no)
-		ui.Ok.Activated:Connect(yes)
-		pad.Add({ object = ui.Cancel, press = no }) -- first, so a gamepad starts on it: a double press must not confirm
-		pad.Add({ object = ui.Ok, press = yes })
-		hoverBox(ui.Cancel)
-		hoverBox(ui.Ok)
-		pad.SetModal(ui.Root)
-		return coroutine.yield()
-	end
-
-	-- --- toasts and logs ---
-	local toastCount = 0
-	local function toast(message: string, level: string?, seconds: number?)
-		local ui = Builder.Toast(message, Theme.Levels[level or "Info"] or Theme.Levels.Info)
-		skin(ui.Button)
-		local shown = shell.Toasts:GetChildren()
-		if #shown > Theme.ToastMax then -- the list layout is a child too
-			for _, child in shown do
-				if child:IsA("TextButton") then
-					child:Destroy() -- the oldest
-					break
-				end
-			end
-		end
-		toastCount += 1
-		ui.Button.LayoutOrder = toastCount
-		ui.Button.Parent = shell.Toasts
-		ui.Button.Activated:Connect(function()
-			ui.Button:Destroy()
-		end)
-		local time = seconds or Theme.ToastTime
-		ui.Bar.Visible = time > 0
-		if time > 0 then
-			-- The bar's shrinking is the timer, so it runs with reduced motion too, unseen. Hovering pauses it.
-			ui.Bar.BackgroundTransparency = if look.ReduceMotion or GuiService.ReducedMotionEnabled then 1 else 0
-			local timer = TweenService:Create(
-				ui.Bar,
-				TweenInfo.new(time, Enum.EasingStyle.Linear),
-				{ Size = UDim2.new(0, 0, 0, Theme.Size.TabMark) }
-			)
-			timer.Completed:Connect(function(state)
-				if state == Enum.PlaybackState.Completed then
-					ui.Button:Destroy()
-				end
-			end)
-			timer:Play()
-			onHover(ui.Button, function(hot)
-				if hot then
-					timer:Pause()
-				else
-					timer:Play()
-				end
-			end)
-		end
-	end
-
-	local logs: { LogEntry } = {}
-	local logViews: { { add: (entry: LogEntry) -> (), redraw: () -> () } } = {}
-	local function log(message: string, level: string?)
-		local entry = {
-			time = os.date("%H:%M:%S") :: string,
-			level = if level and Theme.Levels[level] then level else "Info",
-			message = message,
-		}
-		table.insert(logs, entry)
-		if #logs > Theme.LogMax then
-			table.remove(logs, 1)
-		end
-		for _, view in logViews do
-			view.add(entry)
-		end
-	end
-	local function clearLog()
-		table.clear(logs)
-		for _, view in logViews do
-			view.redraw()
-		end
-	end
 
 	-- --- tabs ---
 	local function applySearch()
@@ -1542,8 +1565,14 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 				table.insert(slots, entry)
 			end
 			local gate = o.Disabled
+			local warned = false
 			local function update()
-				slot.Cover.Visible = isOff(gate)
+				local off, problem = isOff(gate)
+				slot.Cover.Visible = off
+				if problem and not warned then
+					warned = true
+					warn(`DrawerUI: the Disabled function of "{row.Name}" failed: {problem}`)
+				end
 			end
 			update()
 			if type(gate) == "function" then
@@ -1576,34 +1605,41 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 			local value: T = first :: any
 			local function set(raw: any): boolean
 				local new = clean(raw)
-				if new ~= nil and new ~= value then
+				if new ~= nil and not Config.Same(new, value) then
 					value = new :: any
 					if flag then
-						saved.values[flag] = Config.Encode(new)
+						valuesFor(flag)[flag] = Config.Encode(new)
 						queueSave()
 					end
-					if callback then
-						task.spawn(callback, value)
+					local function announce()
+						if callback then
+							task.spawn(callback, Config.Copy(value))
+						end
+						if options.OnChange then
+							task.spawn(options.OnChange, flag or controlName, Config.Copy(value))
+						end
 					end
-					if options.OnChange then
-						task.spawn(options.OnChange, flag or controlName, value)
+					if batch then
+						table.insert(batch, announce)
+					else
+						announce()
+						refresh()
 					end
-					refresh()
 				end
 				paint(value) -- also when nothing changed: a text box may show something that was rejected
 				return new ~= nil
 			end
 			local function get(): T
-				return value
+				return Config.Copy(value) -- a script may change the list it gets
 			end
 			if flag then
 				assert(not records[flag], `DrawerUI: Flag "{flag}" is used twice`)
 				records[flag] = { get = get, set = set, default = first }
-				local restored = clean(saved.values[flag])
-				if restored ~= nil and restored ~= value then
+				local restored = clean(valuesFor(flag)[flag])
+				if restored ~= nil and not Config.Same(restored, value) then
 					value = restored :: any
 					if callback then
-						task.defer(callback, value)
+						task.defer(callback, get())
 					end
 				end
 			end
@@ -1613,7 +1649,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 			end)
 			return {
 				Get = function(_: any): T
-					return value
+					return get()
 				end,
 				Set = function(_: any, raw: T)
 					set(raw)
@@ -1701,7 +1737,10 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 				assert(o.Max > o.Min, `DrawerUI: "{o.Name}" needs Max above Min`)
 				local increment, suffix = o.Increment or 1, o.Suffix or ""
 				local function show_(value: number): string
-					return if o.Format then o.Format(value) else `{value}{suffix}`
+					local ok, text = pcall(o.Format or function()
+						return `{value}{suffix}`
+					end, value)
+					return if ok then tostring(text) else tostring(value)
 				end
 				local presets = o.Presets or {}
 				local texts: { string } = {}
@@ -1714,12 +1753,14 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 				for index, chip in ui.Presets do
 					lights[index] = hoverBox(chip)
 				end
+				local editing = false
 				local function clean(raw: any): number?
 					return Config.CleanNumber(raw, o.Min, o.Max, increment)
 				end
 				local function paint(value: number)
 					paintBar(ui.Bar, (value - o.Min) / (o.Max - o.Min))
-					ui.Value.Text = show_(value)
+					-- Plain while it is edited: "1.5k" or "50%" can't be read back
+					ui.Value.Text = if editing then tostring(value) else show_(value)
 					for index, light in lights do
 						light(presets[index] == value)
 					end
@@ -1759,7 +1800,12 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 						element:Set(presets[index])
 					end)
 				end
+				ui.Value.Focused:Connect(function()
+					editing = true
+					paint(element:Get())
+				end)
 				ui.Value.FocusLost:Connect(function()
+					editing = false
 					local typed = string.match(ui.Value.Text, "-?%d*%.?%d+")
 					element:Set(tonumber(typed) or element:Get())
 				end)
@@ -2056,7 +2102,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 						return
 					end
 					busy = true -- also while it asks: a second press must not ask again
-					if o.Confirm and not confirm(o.Confirm) then
+					if o.Confirm and not messages.Confirm(o.Confirm) then
 						busy = false
 						return
 					end
@@ -2084,8 +2130,8 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 					end
 					if not ok then
 						warn(`DrawerUI: "{o.Name}" failed: {err}`)
-						toast(tostring(err), "Error")
-						log(`{o.Name}: {err}`, "Error")
+						messages.Toast(tostring(err), "Error")
+						logs.Write(`{o.Name}: {err}`, "Error")
 					end
 					ui.Mark.Text = if ok then "✓" else "✕"
 					refresh()
@@ -2102,7 +2148,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 				local fixed = ""
 				if type(text) == "function" then
 					local function update()
-						label.Text = text()
+						label.Text = Config.TextOf(text)
 					end
 					table.insert(refreshers, update)
 					update()
@@ -2119,7 +2165,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 				local text = o.Text
 				if type(text) == "function" then
 					local function update()
-						ui.Text.Text = text()
+						ui.Text.Text = Config.TextOf(text)
 					end
 					table.insert(refreshers, update)
 					update()
@@ -2137,78 +2183,9 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 			end,
 
 			AddLog = function(_: any)
-				local about = `{title}{if options.Version then ` v{options.Version}` else ""} · drawer-ui v{Config.Version}`
-				local ui = Builder.Log(about)
+				local ui = Builder.Log(logs.About)
 				mount(ui.Row, {}, "logs")
-				local lines: { TextLabel } = {}
-				local filter = ""
-				local stick = true -- at the end: keep following new lines
-
-				local function plain(entry: LogEntry): string
-					return `[{entry.time}] {string.upper(entry.level)} {entry.message}`
-				end
-				local function add(entry: LogEntry)
-					if not string.find(string.lower(plain(entry)), filter, 1, true) then
-						return
-					end
-					local list = ui.List
-					stick = list.CanvasPosition.Y >= list.AbsoluteCanvasSize.Y - list.AbsoluteWindowSize.Y - Theme.Size.Control
-					local message = string.gsub(entry.message, "[&<>\"']", ESCAPES)
-					local levelColor = Theme.Levels[entry.level]:ToHex()
-					local line = Builder.LogLine(
-						`<font color="{Theme.Log.Time}">{entry.time}</font> <font color="#{levelColor}"><b>{string.upper(entry.level)}</b></font> {message}`
-					)
-					line.LayoutOrder = if #lines > 0 then lines[#lines].LayoutOrder + 1 else 1
-					line.Parent = list
-					table.insert(lines, line)
-					if #lines > Theme.LogMax then
-						(table.remove(lines, 1) :: TextLabel):Destroy()
-					end
-				end
-				local function redraw()
-					for _, line in lines do
-						line:Destroy()
-					end
-					table.clear(lines)
-					for _, entry in logs do
-						add(entry)
-					end
-					stick = true
-				end
-				ui.List:GetPropertyChangedSignal("AbsoluteCanvasSize"):Connect(function()
-					if stick then
-						ui.List.CanvasPosition = Vector2.new(0, ui.List.AbsoluteCanvasSize.Y)
-					end
-				end)
-				ui.Filter:GetPropertyChangedSignal("Text"):Connect(function()
-					filter = string.lower(ui.Filter.Text)
-					redraw()
-				end)
-				pad.Add({
-					object = ui.Filter,
-					press = function()
-						ui.Filter:CaptureFocus()
-					end,
-				})
-				onPress(ui.Copy, function() -- first, so that a quick press on a gamepad doesn't clear the log
-					if not setclipboard then
-						toast("This executor has no setclipboard", "Error")
-						return
-					end
-					local all = { about }
-					for _, entry in logs do
-						table.insert(all, plain(entry))
-					end
-					setclipboard(table.concat(all, "\n"))
-					toast("Copied to clipboard", "Success")
-				end)
-				onPress(ui.Clear, clearLog)
-				pad.Add({ object = ui.List, scroll = ui.List })
-				for _, box in { ui.Filter, ui.Copy, ui.Clear } :: { any } do
-					hoverBox(box)
-				end
-				table.insert(logViews, { add = add, redraw = redraw })
-				redraw()
+				logs.View(ui)
 			end,
 
 			AddRow = function(_: any, o: Common?): Controls
@@ -2429,20 +2406,20 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		addOverlay(overlays.AddPerformance(first))
 	end
 	window.Toast = function(_: any, message: string, level: string?, seconds: number?)
-		toast(tostring(message), level, seconds)
+		messages.Toast(tostring(message), level, seconds)
 	end
 	window.Log = function(_: any, message: string, level: string?)
-		log(tostring(message), level)
+		logs.Write(tostring(message), level)
 	end
-	window.ClearLog = clearLog
+	window.ClearLog = logs.Clear
 	window.Confirm = function(_: any, question: string): boolean
-		return confirm(question)
+		return messages.Confirm(question)
 	end
 	window.SetStatus = function(_: any, text: string?)
 		status = text or ""
 		applyLayout()
 	end
-	local function recordOf(flag: string): Record
+	local function recordOf(flag: string): Profiles.Record
 		return assert(records[flag], `DrawerUI: no control has the Flag "{flag}"`)
 	end
 	window.Get = function(_: any, flag: string): any
@@ -2451,126 +2428,17 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 	window.Set = function(_: any, flag: string, value: any)
 		recordOf(flag).set(value)
 	end
-	-- --- profiles ---
-	local function isPanels(flag: string): boolean
-		local key = string.match(flag, "^ui(.+)$")
-		return key ~= nil and ((layout :: any)[key] ~= nil or (look :: any)[key] ~= nil)
-	end
-	local function ownValues(): { [string]: any }
-		local values = {}
-		for flag, value in saved.values do
-			if not isPanels(flag) then
-				values[flag] = value
-			end
-		end
-		return values
-	end
-	local profiles: BuiltinTabs.Profiles
-	local function profilesChanged()
-		queueSave()
-		if profiles.Changed then
-			profiles.Changed()
-		end
-		refresh()
-	end
-	local function newName(raw: string): string
-		local name = string.match(raw, "^%s*(.-)%s*$") :: string
-		assert(name ~= "", "Type a name for the profile first")
-		assert(not saved.profiles[name], `There is already a profile called "{name}"`)
-		return name
-	end
-	profiles = {
-		ExportPath = Config.ExportPath(title),
-		Export = function()
-			local values = {}
-			for flag, record in records do
-				if not isPanels(flag) then
-					values[flag] = Config.Encode(record.get())
-				end
-			end
-			return { name = saved.profile, values = values }
+	profiles = Profiles.New({
+		title = title,
+		saved = saved,
+		records = records,
+		isPanels = isPanels,
+		together = together,
+		changed = function()
+			queueSave()
+			refresh()
 		end,
-		Import = function(data)
-			local raw = if type(data) == "table" then data.values else nil
-			assert(type(raw) == "table", "This is not an exported config")
-			local values, known = {}, false
-			for flag, value in raw do
-				if type(flag) == "string" and not isPanels(flag) then
-					values[flag] = value
-					known = known or records[flag] ~= nil
-				end
-			end
-			assert(known, "This config is for another script")
-			local wanted = Config.CleanText(data.name, 40) or "Imported"
-			local name, count = wanted, 1
-			while saved.profiles[name] do
-				count += 1
-				name = `{wanted} {count}`
-			end
-			saved.profiles[name] = values
-			profiles.Switch(name)
-		end,
-		Changed = nil :: (() -> ())?,
-		Current = function()
-			return saved.profile
-		end,
-		List = function()
-			local names: { string } = {}
-			for name in saved.profiles do
-				if name ~= Config.DefaultProfile then
-					table.insert(names, name)
-				end
-			end
-			table.sort(names)
-			table.insert(names, 1, Config.DefaultProfile)
-			return names
-		end,
-		Switch = function(name)
-			if name == saved.profile then
-				return
-			end
-			local values = assert(saved.profiles[name], `There is no profile called "{name}"`)
-			local old = ownValues()
-			saved.profiles[saved.profile] = old
-			saved.profile = name
-			for flag in old do
-				saved.values[flag] = nil
-			end
-			for flag, value in values do
-				saved.values[flag] = value -- also of controls that don't exist (yet)
-			end
-			for flag, record in records do
-				if not isPanels(flag) and (values[flag] == nil or not record.set(values[flag])) then
-					record.set(record.default)
-				end
-			end
-			profilesChanged()
-		end,
-		Create = function(raw)
-			local name = newName(raw)
-			saved.profiles[saved.profile] = ownValues()
-			saved.profiles[name] = {}
-			saved.profile = name
-			profilesChanged()
-		end,
-		Rename = function(raw)
-			assert(saved.profile ~= Config.DefaultProfile, "The default profile can't be renamed")
-			local name = newName(raw)
-			saved.profiles[saved.profile] = nil
-			saved.profiles[name] = {}
-			saved.profile = name
-			profilesChanged()
-		end,
-		Delete = function(name)
-			assert(name ~= Config.DefaultProfile, "The default profile can't be deleted")
-			assert(saved.profiles[name], `There is no profile called "{name}"`)
-			if name == saved.profile then
-				profiles.Switch(Config.DefaultProfile)
-			end
-			saved.profiles[name] = nil
-			profilesChanged()
-		end,
-	}
+	})
 	window.GetProfile = profiles.Current
 	window.GetProfiles = profiles.List
 	window.SetProfile = function(_: any, name: string)
@@ -2586,9 +2454,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		profiles.Delete(name)
 	end
 	window.AddProfilesTab = function()
-		BuiltinTabs.Profiles(addTab(nil, { Name = "Profiles", Icon = "👤" }), profiles, function(message, level)
-			toast(message, level)
-		end)
+		BuiltinTabs.Profiles(addTab(nil, { Name = "Profiles", Icon = "👤" }), profiles, messages.Toast)
 	end
 	window.Refresh = refresh
 	window.Columns = columns
@@ -2596,11 +2462,13 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		local values = if type(data) == "table" then data.values or data else nil
 		assert(type(values) == "table" and #values == 0, "not a settings export")
 		local applied = 0
-		for flag, record in records do
-			if values[flag] ~= nil and record.set(values[flag]) then -- anything that doesn't fit is ignored
-				applied += 1
+		together(function()
+			for flag, record in records do
+				if values[flag] ~= nil and record.set(values[flag]) then -- anything that doesn't fit is ignored
+					applied += 1
+				end
 			end
-		end
+		end)
 		return applied
 	end
 	window.ImportSettings = function(_: any, data: any): number
@@ -2620,14 +2488,22 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 	end
 	window.AddSettingsTab = function()
 		BuiltinTabs.Settings(addTab(nil, { Name = "Settings", Icon = "🛠️" }), look, defaultLook, {
-			Apply = applyLook,
+			Apply = function()
+				if drag then
+					applyLookSoon()
+				else
+					applyLook()
+				end
+			end,
 			Reset = function()
 				saved.minimized, saved.fade = false, false
 				table.clear(saved.sections)
 				resetPosition()
-				for _, record in records do
-					record.set(record.default)
-				end
+				together(function()
+					for _, record in records do
+						record.set(record.default)
+					end
+				end)
 				overlays.Reset()
 				queueSave()
 				applyLook()

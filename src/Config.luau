@@ -2,7 +2,7 @@
 -- Theme tokens, saved-state types and value checks. Nothing in here touches the UI.
 local HttpService = game:GetService("HttpService")
 
-local Config = { Version = "1.6.0" }
+local Config = { Version = "1.7.0" }
 
 local function palette(hex: { [string]: string }): { [string]: Color3 }
 	local colors = {}
@@ -117,7 +117,7 @@ export type Point = { x: number, y: number }
 export type OverlayState = { show: boolean?, pin: boolean?, x: number?, y: number? }
 -- window, handle: where the user dragged them
 export type Saved = {
-	values: { [string]: any },
+	values: { [string]: any }, -- of the Layout and Settings tabs, by flag
 	page: string?,
 	open: boolean?,
 	window: Point?,
@@ -127,8 +127,8 @@ export type Saved = {
 	fade: boolean,
 	overlays: { [string]: OverlayState }, -- by name
 	sections: { [string]: boolean }, -- open or collapsed, by tab name
-	profile: string, -- the one in use. Its values are in values; its entry in profiles is from when it was last left.
-	profiles: { [string]: { [string]: any } },
+	profile: string, -- the one in use
+	profiles: { [string]: { [string]: any } }, -- the values of the script's own controls, by flag
 }
 
 -- Both may yield. If Load errors, the window runs on defaults and never calls Save, so it can't overwrite good data.
@@ -260,6 +260,63 @@ end
 -- The width of each of count tabs or panes that fill a space together, but never get smaller than min
 function Config.Share(space: number, count: number, gap: number, min: number): number
 	return math.max(min, math.floor((space - gap * (count - 1)) / count))
+end
+
+-- A deep copy of plain data
+function Config.Copy(value: any): any
+	if type(value) ~= "table" then
+		return value
+	end
+	local copy = {}
+	for key, item in value do
+		copy[key] = Config.Copy(item)
+	end
+	return copy
+end
+
+-- Whether two values hold the same, also inside tables
+function Config.Same(a: any, b: any): boolean
+	if type(a) ~= "table" or type(b) ~= "table" then
+		return a == b
+	end
+	for key, item in a do
+		if not Config.Same(item, b[key]) then
+			return false
+		end
+	end
+	for key in b do
+		if a[key] == nil then
+			return false
+		end
+	end
+	return true
+end
+
+-- Puts what changed between base and mine into theirs, and returns it. Lists are replaced whole.
+function Config.Merge(theirs: any, base: any, mine: any): any
+	local keys = table.clone(base)
+	for key in mine do
+		keys[key] = true
+	end
+	for key in keys do
+		local old, new, other = base[key], mine[key], theirs[key]
+		local all = type(old) == "table" and type(new) == "table" and type(other) == "table"
+		if all and #old == 0 and #new == 0 and #other == 0 then
+			Config.Merge(other, old, new)
+		elseif not Config.Same(old, new) then
+			theirs[key] = Config.Copy(new)
+		end
+	end
+	return theirs
+end
+
+-- A script's text, or what its function returns. If that errors, the error: one broken text must not stop the rest.
+function Config.TextOf(source: string | () -> string): string
+	if type(source) == "string" then
+		return source
+	end
+	local ok, result = pcall(source)
+	return if ok then tostring(result) else `⚠ {result}`
 end
 
 -- Each Clean function returns a value the control can hold, or nil if the input doesn't fit it.

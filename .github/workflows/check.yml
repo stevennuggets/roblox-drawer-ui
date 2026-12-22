@@ -1,0 +1,23 @@
+name: check
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Get the tools
+        run: |
+          mkdir "$RUNNER_TEMP/bin" && cd "$RUNNER_TEMP/bin"
+          curl -fsSL --remote-name-all \
+            https://github.com/lune-org/lune/releases/download/v0.11.2/lune-0.11.2-linux-x86_64.zip \
+            https://github.com/JohnnyMorganz/luau-lsp/releases/download/1.71.0/luau-lsp-linux-x86_64.zip \
+            https://github.com/luau-lang/luau/releases/download/0.751/luau-ubuntu.zip
+          for zip in *.zip; do unzip -qo "$zip"; done
+          chmod +x lune luau-lsp luau-compile
+          echo "$PWD" >> "$GITHUB_PATH"
+      - run: node check.mjs
+      - name: The built files are up to date
+        run: git diff --exit-code

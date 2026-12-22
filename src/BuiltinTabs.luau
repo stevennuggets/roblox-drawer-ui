@@ -3,6 +3,7 @@
 local HttpService = game:GetService("HttpService")
 
 local Config = require("./Config")
+local Profiles = require("./Profiles")
 
 local BuiltinTabs = {}
 
@@ -35,19 +36,6 @@ export type Look = {
 export type Actions = {
 	Apply: () -> (),
 	Reset: () -> (),
-}
-
-export type Profiles = {
-	Current: () -> string,
-	List: () -> { string }, -- Default first
-	Switch: (name: string) -> (),
-	Create: (name: string) -> (), -- a copy of the current one, and switches to it
-	Rename: (name: string) -> (), -- the current one
-	Delete: (name: string) -> (),
-	Export: () -> any, -- the current one
-	Import: (data: any) -> (), -- adds it as a new one, and switches to it
-	ExportPath: string,
-	Changed: (() -> ())?, -- the tab follows
 }
 
 local SIDES = { "Right", "Left", "Top", "Bottom" }
@@ -134,7 +122,7 @@ function BuiltinTabs.Layout(tab: any, layout: Layout, defaults: Layout, apply: (
 	tab:AddLabel("Drag the drawer's inner edge, or a floating window's corner, to resize it. Double-click there for the default size. A floating window moves by its header: – minimizes it, ◐ fades it while the mouse is elsewhere.")
 end
 
-function BuiltinTabs.Profiles(tab: any, profiles: Profiles, toast: (message: string, level: string?) -> ())
+function BuiltinTabs.Profiles(tab: any, profiles: Profiles.Profiles, toast: (message: string, level: string?, seconds: number?) -> ())
 	local picker = tab:AddDropdown({
 		Name = "Profile", Options = profiles.List(), Default = profiles.Current(), Callback = profiles.Switch,
 	})

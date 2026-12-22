@@ -36,7 +36,7 @@ h.test(function()
 	local logs = pages:find("Logs"):find("Lines")
 	local function lines()
 		local n = 0
-		for _, child in logs.children do if child.Name == "Line" then n += 1 end end
+		for _, child in logs.children do if child.Name == "Line" and child.Visible then n += 1 end end
 		return n
 	end
 	is(lines(), 1, "logged at the start")

@@ -176,14 +176,7 @@ function Overlays.New(context: Context): Overlays
 			end,
 			update = function()
 				if visible() then
-					local source = options.Text
-					if type(source) == "function" then
-						-- one broken overlay must not stop the others
-						local ok, result = pcall(source)
-						ui.Text.Text = if ok then tostring(result) else `⚠ {result}`
-					else
-						ui.Text.Text = source
-					end
+					ui.Text.Text = Config.TextOf(options.Text)
 				end
 			end,
 			reset = function()

@@ -1,0 +1,211 @@
+-- Failing functions, several windows and clients, and what callbacks see: lune run tests/robust
+local h = require("./harness")
+local roblox = require("@lune/roblox")
+local task = require("@lune/task")
+local luau = require("@lune/luau")
+local env, services, root, bound, input, gui, files, genv = h.env, h.services, h.root, h.bound, h.input, h.gui, h.files, h.genv
+local Enum, is, click = roblox.Enum, h.is, h.click
+local function run(code)
+	return luau.load('local DrawerUI = loadstring(game:HttpGet("x"))() local G = getgenv() ' .. code, { environment = env })()
+end
+local function key(code)
+	return { UserInputType = Enum.UserInputType.Keyboard, KeyCode = code }
+end
+
+h.test(function()
+	-- a function that errors stops nothing else
+	local warnings = {}
+	local realWarn = env.warn
+	env.warn = function(text) table.insert(warnings, text) end
+	genv.bad = true
+	local W, S = run([[local W = DrawerUI:CreateWindow({ Title = "a" }) local T = W:AddTab({ Name = "t" })
+		local function broken() if G.bad then error("no character", 0) end return "fine" end
+		local S = T:AddToggle({ Name = "s" })
+		T:AddLabel(broken)
+		T:AddSlider({ Name = "f", Min = 0, Max = 9, Format = broken })
+		T:AddToggle({ Name = "gated", Disabled = function() broken() return false end })
+		return W, S]])
+	W:Open()
+	local screen = root:find("DrawerUI_a")
+	is(bound["DrawerUI/a/Panel"] ~= nil, true, "opened completely")
+	S:Set(true)
+	is(S:Get(), true, "and controls work")
+	local texts = {}
+	for _, object in screen:GetDescendants() do
+		if object.ClassName == "TextLabel" then texts[object.Text] = true end
+	end
+	is(texts["⚠ no character"], true, "the label shows the error")
+	is(screen:find("gated"):find("Disabled").Visible, true, "a broken Disabled greys out")
+	is(#warnings, 1, "with one warning, not one per change")
+	genv.bad = false
+	W:Refresh()
+	is(screen:find("gated"):find("Disabled").Visible, false, "and it recovers")
+	env.warn = realWarn
+	W:Destroy()
+
+	-- a slider's box can be left without changing a formatted value
+	local P, K
+	W, P, K = run([[local W = DrawerUI:CreateWindow({ Title = "b" }) local T = W:AddTab({ Name = "t" })
+		return W, T:AddSlider({ Name = "p", Min = 0, Max = 1, Increment = 0.05, Default = 0.5, Format = function(v) return math.round(v * 100) .. "%" end }),
+			T:AddSlider({ Name = "k", Min = 0, Max = 10000, Increment = 100, Default = 1500, Format = function(v) return v / 1000 .. "k" end })]])
+	screen = root:find("DrawerUI_b")
+	for _, name in { "p", "k" } do
+		local box = screen:find("Pages"):find(name):find("Value")
+		box:CaptureFocus()
+		box:ReleaseFocus()
+	end
+	is(P:Get(), 0.5, "percent kept")
+	is(K:Get(), 1500, "thousands kept")
+	local box = screen:find("Pages"):find("k"):find("Value")
+	box:CaptureFocus()
+	is(box.Text, "1500", "plain while edited")
+	box.Text = "2000"
+	box:ReleaseFocus()
+	is(K:Get(), 2000, "typed value taken")
+	is(box.Text, "2k", "formatted again")
+	W:Destroy()
+
+	-- Roblox's gamepad navigation comes back after the last window, in any order
+	gui.GuiNavigationEnabled = true
+	local A, B = run([[return DrawerUI:CreateWindow({ Title = "A" }), DrawerUI:CreateWindow({ Title = "B" })]])
+	A:Open() B:Open() A:Close()
+	is(gui.GuiNavigationEnabled, false, "off while one is open")
+	B:Destroy()
+	is(gui.GuiNavigationEnabled, true, "back after the last")
+	is(A:IsOpen(), false, "IsOpen")
+	A:Destroy()
+
+	-- shortcuts while sprinting
+	genv.ran = {}
+	W, K = run([[local W = DrawerUI:CreateWindow({ Title = "c", ToggleKey = "F6" }) local T = W:AddTab({ Name = "t" })
+		local K = T:AddKeybind({ Name = "plain", Default = "T", Pressed = function() table.insert(G.ran, "T") end })
+		T:AddKeybind({ Name = "exact", Default = "Ctrl+T", Pressed = function() table.insert(G.ran, "Ctrl+T") end })
+		T:AddTextbox({ Name = "x" })
+		return W, K]])
+	input.held = { [Enum.KeyCode.LeftShift] = true }
+	input.InputBegan:Fire(key(Enum.KeyCode.T), false)
+	bound["DrawerUI/c/Toggle"].fn("", Enum.UserInputState.Begin, { KeyCode = Enum.KeyCode.F6 })
+	is(W:IsOpen(), true, "the panel's key works with Shift held")
+	input.held = { [Enum.KeyCode.LeftControl] = true }
+	input.InputBegan:Fire(key(Enum.KeyCode.T), false)
+	input.held = {}
+	is(table.concat(genv.ran, " "), "T Ctrl+T", "plain with Shift held, but the exact one wins")
+	-- a click elsewhere ends recording
+	click(root:find("DrawerUI_c"):find("plain"):find("Key"))
+	input.InputBegan:Fire({ UserInputType = Enum.UserInputType.MouseButton1 }, true)
+	input.InputBegan:Fire(key(Enum.KeyCode.H), true)
+	input.InputEnded:Fire(key(Enum.KeyCode.H))
+	is(K:Get(), "T", "typing afterwards isn't recorded")
+	W:Destroy()
+
+	-- callbacks see all of a profile, and only for what changed
+	genv.seen, genv.lists = {}, 0
+	W = run([[local W = DrawerUI:CreateWindow({ Title = "d" }) local T = W:AddTab({ Name = "t" }) local a, b
+		local function apply() table.insert(G.seen, `{a:Get()}/{b:Get()}`) end
+		a = T:AddToggle({ Name = "on", Flag = "on", Callback = apply })
+		b = T:AddSlider({ Name = "sp", Min = 0, Max = 100, Default = 100, Flag = "sp", Callback = apply })
+		T:AddMultiDropdown({ Name = "m", Options = { "x", "y" }, Default = { "x" }, Flag = "m", Callback = function() G.lists += 1 end })
+		W:AddProfilesTab()
+		W:CreateProfile("P") a:Set(true) b:Set(16)
+		return W]])
+	genv.seen = {}
+	W:SetProfile("Default")
+	W:SetProfile("P")
+	W:ImportSettings({ on = false, sp = 3 })
+	is(table.concat(genv.seen, " "), "false/100 false/100 true/16 true/16 false/3 false/3", "never a mix")
+	is(genv.lists, 0, "an equal list isn't a change")
+	local list = W:Get("m")
+	table.insert(list, "y")
+	is(#W:Get("m"), 1, "changing the list a script got changes nothing")
+	W:RenameProfile("Q")
+	is(table.concat(W:GetProfiles(), " "), "Default Q", "renamed")
+	W:DeleteProfile("Q")
+	is(`{W:GetProfile()} {W:Get("on")} {W:Get("sp")}`, "Default false 100", "deleted, back on the default")
+	-- a config without a name
+	screen = root:find("DrawerUI_d")
+	screen:find("Import config"):find("Box").Text = '{"name":"  ","values":{"on":true}}'
+	task.wait(0.05)
+	click(screen:find("Import pasted config"):find("Action"))
+	is(W:GetProfile(), "Imported", "blank name replaced")
+	W:Destroy()
+
+	-- two clients, one file
+	local client = [[local W = DrawerUI:CreateWindow({ Title = "e", Store = DrawerUI.FileStore("e") }) local T = W:AddTab({ Name = "t" })
+		T:AddSlider({ Name = "v", Min = 0, Max = 9, Flag = "v" }) T:AddSlider({ Name = "w", Min = 0, Max = 9, Flag = "w" }) return W]]
+	A = run(client)
+	genv.DrawerUIWindows = nil -- a client of its own
+	B = run(client)
+	A:Set("v", 3)
+	task.wait(0.6)
+	B:Set("w", 5)
+	task.wait(0.6)
+	A:CreateProfile("FromA")
+	task.wait(0.6)
+	B:Set("w", 6)
+	task.wait(0.6)
+	is(table.concat(B:GetProfiles(), " "), "Default FromA", "the other client's profile shows up")
+	A:Destroy()
+	B:Destroy()
+	W = run(client)
+	is(W:GetProfile(), "FromA", "kept")
+	is(W:Get("v"), 3, "copied")
+	W:SetProfile("Default")
+	is(`{W:Get("v")} {W:Get("w")}`, "3 6", "both clients' changes to one profile")
+	W:Destroy()
+
+	-- a file from before 1.7, with the current profile's values next to the panel's
+	files["DrawerUI/e.json"] = '{"values":{"v":7,"uiWidth":400},"profile":"Old","profiles":{"Old":{"v":1},"Default":{"v":2}}}'
+	W = run(client)
+	is(W:Get("v"), 7, "current values, not the profile's old copy")
+	W:SetProfile("Default")
+	is(W:Get("v"), 2, "other profile")
+	W:SetProfile("Old")
+	is(W:Get("v"), 7, "and back")
+	W:Destroy()
+
+	-- without file functions
+	local json
+	genv.holder = { GetAttribute = function() return json end, SetAttribute = function(_, _, value) json = value end }
+	local attribute = [[local W = DrawerUI:CreateWindow({ Title = "h", Store = DrawerUI.AttributeStore(G.holder, "x") })
+		W:AddTab({ Name = "t" }):AddToggle({ Name = "s", Flag = "s" }) return W]]
+	W = run(attribute)
+	W:Set("s", true)
+	W:Destroy()
+	W = run(attribute)
+	is(W:Get("s"), true, "AttributeStore restores")
+	W:Destroy()
+
+	-- cleaning up comes before the new window
+	genv.order = {}
+	local again = [[table.insert(G.order, "run") return DrawerUI:CreateWindow({ Title = "i", OnDestroy = function() table.insert(G.order, "clean") end })]]
+	run(again)
+	W = run(again .. ', table.insert(G.order, "made")')
+	W:Destroy()
+	is(table.concat(genv.order, " "), "run run clean made clean", "OnDestroy runs at once, and once per window")
+
+	-- the log
+	W = run([[local W = DrawerUI:CreateWindow({ Title = "j" }) W:AddLogsTab() W:Log("one") return W]])
+	W:ClearLog()
+	is(root:find("DrawerUI_j"):find("Lines"):find("Line"), nil, "ClearLog")
+	W:Destroy()
+
+	-- dragging a bar that restyles the panel repaints once a frame, not once per movement
+	W = run([[local W = DrawerUI:CreateWindow({ Title = "k" }) W:AddSettingsTab() W:Open() return W]])
+	screen = root:find("DrawerUI_k")
+	local radius = screen:find("Corner radius"):find("Hit")
+	local count, create = 0, services.TweenService.Create
+	services.TweenService.Create = function(...) count += 1 return create(...) end
+	local mouse = Enum.UserInputType
+	radius.InputBegan:Fire({ UserInputType = mouse.MouseButton1, Position = { X = 1 } })
+	local first = count
+	for x = 1, 40 do
+		input.InputChanged:Fire({ UserInputType = mouse.MouseMovement, Position = { X = x * 5 } })
+	end
+	local during = count
+	task.wait(0.1)
+	input.InputEnded:Fire({ UserInputType = mouse.MouseButton1 })
+	services.TweenService.Create = create
+	is(during - first < first, true, "40 movements in one frame cost less than one repaint")
+	is(count > during, true, "and the last one is applied")
+	W:Destroy()
+end)
