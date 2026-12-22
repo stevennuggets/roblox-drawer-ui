@@ -27,7 +27,23 @@ loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-
 
 ## Window
 
-`CreateWindow` options: `Title`, `Store`, `Open` (open on the first run), `Parent`, `Search` (`true` adds a box that filters controls by name), `Gamepad` (`false` turns it off), and these, which the user can change in the built-in tabs:
+`CreateWindow` options:
+
+| Option | |
+|---|---|
+| `Title` | required |
+| `Store` | where settings are saved, see [Saving](#saving) |
+| `Open` | `true`: open on the first run |
+| `Search` | `true`: a box that filters controls by name |
+| `Status` | a grey line under the title; change it with `SetStatus` |
+| `Version` | your script's, shown above the log and in what its Copy button copies |
+| `OnChange(key, value)` | any control changed. `key` is its `Flag`, or its `Name` without one |
+| `OnToggle(open)` | the panel opened or closed |
+| `Columns` | `true` / `false`: always / never show every section side by side |
+| `Gamepad`, `TabKeys`, `Hints`, `Handle` | `false` turns off the gamepad, Q / E, the bar with the keys, or the button that opens the panel |
+| `Parent` | see [Executor or Studio](#executor-or-studio) |
+
+These are first-run values, which the user can change in the built-in tabs:
 
 | Option | Values, default first |
 |---|---|
@@ -35,17 +51,40 @@ loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-
 | `Mode` | `"Drawer"`, `"Floating"` |
 | `Edge` | `"Right"`, `"Left"`, `"Top"`, `"Bottom"`: where the drawer slides in from |
 | `Tabs` | `"Left"`, `"Right"`, `"Top"`, `"Bottom"`: where the tab bar is |
+| `TabSize` | `"Fill"`, `"Fixed"`: with `TabWidth` (48) on a top or bottom bar, `TabHeight` (38) on a side one |
+| `TabNames` | `false`; `true` shows names next to the icons where they fit |
+| `Pages` | `true`; `false` puts every section in one list, where each can be collapsed |
+| `PaneWidth`, `PaneMin`, `Follow` | 320, 280, `false`: side-by-side panes; `Follow` makes them as wide as their tabs |
+| `Width`, `Height` | 340, 480 |
 | `Theme` | `"Midnight"`, `"Dark"`, `"Light"` |
 | `Accent` | a `Color3` |
+| `Scale`, `Radius`, `Opacity` | 100 (%), 2, 35 (%, of a faded window) |
+| `ReduceMotion` | `false` |
+| `PadFocus`, `PadTabs` | `"Fill"` or `"Outline"`; `false` |
 
-Methods: `AddTab({ Name, Icon })`, `AddLogsTab()`, `AddOverlaysTab()`, `AddLayoutTab()`, `AddSettingsTab()`, `AddOverlay(…)`, `AddPerformanceOverlay()`, `Toast(…)`, `Log(…)`, `ClearLog()`, `Open()`, `Close()`, `Toggle()`, `IsOpen()`, `Destroy()`.
+Methods:
+
+- `AddTab({ Name, Icon, Open })`: `Open = true` starts the section expanded when `Pages` is off
+- `AddLayoutTab()`, `AddOverlaysTab()`, `AddLogsTab()`, `AddSettingsTab()`
+- every `Add…` from [Controls](#controls): on the window itself, the control goes above the tabs' own
+- `Open()`, `Close()`, `Toggle()`, `IsOpen()`, `Destroy()`
+- `Confirm(question)`: asks in the panel's style, waits, and returns `true` or `false`
+- `Toast(…)`, `Log(…)`, `ClearLog()`, `AddOverlay(…)`, `AddPerformanceOverlay()`: see [below](#messages-and-overlays)
+- `SetStatus(text)`
+- `Get(flag)`, `Set(flag, value)`: a control's value by its `Flag`
+- `ImportSettings(data)`: an export, or `{ flag = value }`. Returns how many fit.
+- `ResetPosition()`: everything back in its place and size
+- `Refresh()`: runs label, box, overlay and `Disabled` functions again now, after something else changed
+- `Columns()`: whether sections are side by side right now
+
+`Window.Gui` is the ScreenGui.
 
 Call the built-in tabs last, so they come after your own:
 
 - **Logs:** what `Window:Log` wrote, with a filter, copy and clear.
 - **Overlays:** switches to show and pin each overlay.
 - **Layout:** drawer or floating window, edge, tab bar side, tab sizes and names, one page per tab or one long list, pane sizes, width and height, faded opacity.
-- **Settings:** theme, accent color, size, corner radius, reduce motion, the open / close key, gamepad highlight, copy, import and reset.
+- **Settings:** theme, accent color, size, corner radius, reduce motion, the open / close key, gamepad highlight, export and import (a file or the clipboard) and reset.
 
 Opens with the key or the button at the top right. Closes with the key, ✕, a click outside, or Escape. Q / E switch tabs.
 Scripts can't take Escape over, so it opens the Roblox menu as well as closing the drawer.
@@ -54,13 +93,13 @@ Running a script again replaces its window (matched by `Title`). The window stay
 
 Drag the drawer's inner edge, or a floating window's corner, to resize it; double-click there for the default size. ⛶ is fullscreen. A floating window moves by its header, – minimizes it, and ◐ fades it while the mouse is elsewhere. The open button can be dragged too.
 
-A top or bottom drawer, and fullscreen, show every section side by side, each scrolling on its own.
+A top or bottom drawer, and fullscreen, show every section side by side, each scrolling on its own. Ctrl + wheel scrolls them sideways.
 
 Over a floating window, Q / E, B and Escape only count while the mouse is on it, so the game keeps its keys.
 
 ### Gamepad
 
-View opens and closes the panel, the D-pad or left stick moves, A selects, B closes, and LB / RB switch tabs. Left and right change a slider or dropdown. Roblox's own gamepad navigation is off while the panel is open.
+View opens and closes the panel, the D-pad or left stick moves, A selects, B closes, and LB / RB switch tabs. B also cancels a question. Left and right change a slider or dropdown. Roblox's own gamepad navigation is off while the panel is open.
 
 A floating window that was opened with the mouse leaves the gamepad to the game. Open it with View to control it.
 
@@ -80,17 +119,22 @@ An overlay is a small window over the game. Its text function runs once a second
 | Method | Options, besides `Name` |
 |---|---|
 | `AddToggle` | `Default` |
-| `AddSlider` | `Min`, `Max`, `Default`, `Increment`, `Suffix`, `Live` (`false`: applies when let go) |
-| `AddDropdown` | `Options`, `Default` |
+| `AddSlider` | `Min`, `Max`, `Default`, `Increment`, `Suffix`, `Format(value)` (returns the text to show), `Presets` (a list of one-click values), `Live` (`false`: applies when let go) |
+| `AddDropdown` | `Options`, `Default`, `Placeholder` (adds a first choice whose value is `""`) |
 | `AddMultiDropdown` | `Options`, `Default` (a list) |
-| `AddTextbox` | `Default`, `Placeholder`, `MaxLength` |
+| `AddTextbox` | `Default`, `Placeholder`, `MaxLength`, `Rows` (several lines), `Live` (`false`: applies on Enter or when left) |
 | `AddColorPicker` | `Default` (a `Color3`) |
 | `AddPalette` | `Default` (a list of `Color3`), `Max` (12) |
 | `AddKeybind` | `Default` (an `Enum.KeyCode`, or text like `"Alt+Shift+T"` or `"None"`), `Pressed` (runs when the keys are pressed). Its value is the text. |
-| `AddButton` | `Callback` (may yield: shows … then ✓ or ✕), `Confirm` (text to show until a second press) |
-| `AddLabel(text)` | text, or a function returning it |
+| `AddButton` | `Callback` (may yield: shows a spinner, then ✓ or ✕), `Confirm` (a question to answer first) |
+| `AddBox` | `Text`: a dark box for longer text, or a function returning it |
+| `AddLabel(text, options)` | text, or a function returning it |
+| `AddLog()` | the log viewer, if you want it outside its own tab |
+| `AddRow(options)` | returns a row; controls added to it go side by side, and wrap when it is too narrow |
 
-All but the label also take `Disabled`, a function that greys the control out while it returns true. The ones with a value take:
+`Options` are values (text or numbers), or `{ value, text }` pairs: `Options = { { "a", "Option A" }, { "b", "Option B" } }`.
+
+Everything but the log takes `Info` (an ⓘ tooltip) and `Disabled` (`true`, or a function that greys the control out while it returns true). The ones with a value take:
 
 - `Callback(value)`: runs on every change, and once at the start if a saved value replaced the default.
 - `Flag`: the name to save the value under. Without it the value isn't saved.
@@ -100,6 +144,8 @@ They return an object with `:Get()` and `:Set(value)`.
 ## Saving
 
 A store is `{ Load = () -> saved?, Save = (saved) -> () }`, and both may yield. Two are included: `DrawerUI.FileStore(name)` writes `DrawerUI/<name>.json` in the executor's workspace folder, and `DrawerUI.AttributeStore(instance, attribute)` needs no executor.
+
+For your script's own data, `DrawerUI.Storage.Get(key, default)`, `.Set(key, value)` and `.Remove(key)` keep JSON values in `DrawerUI/storage.data.json`. Every script using this library shares that file, so start your keys with your script's name.
 
 ## Executor or Studio
 
@@ -114,4 +160,4 @@ The window goes in `gethui()`, or `CoreGui` if the executor has no `gethui`. Nei
 - `src/Overlays.luau`: the small windows over the game
 - `src/Controller.luau`: the API, tweens, input, saving, cleanup
 
-`node build.mjs` bundles them into `dist/DrawerUI.lua`. Test with `lune run tests/smoke`, and the same for `playground`, `layout` and `extras`. Type-check with `luau-lsp analyze --definitions=globalTypes.d.luau --definitions=executor.d.luau src` ([globalTypes.d.luau](https://github.com/JohnnyMorganz/luau-lsp/blob/main/scripts/globalTypes.d.luau)).
+`node build.mjs` bundles them into `dist/DrawerUI.lua`. Test with `lune run tests/smoke`, and the same for `playground`, `layout`, `extras` and `controls`. Type-check with `luau-lsp analyze --definitions=globalTypes.d.luau --definitions=executor.d.luau src` ([globalTypes.d.luau](https://github.com/JohnnyMorganz/luau-lsp/blob/main/scripts/globalTypes.d.luau)).

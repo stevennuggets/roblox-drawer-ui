@@ -35,8 +35,10 @@ export type Look = {
 export type Actions = {
 	Apply: () -> (),
 	Export: () -> { [string]: any },
-	Import: (values: { [string]: any }) -> (),
+	Import: (data: any) -> number, -- how many settings it applied
 	Reset: () -> (),
+	Toast: (message: string, level: string?) -> (),
+	ExportPath: string,
 }
 
 local SIDES = { "Right", "Left", "Top", "Bottom" }
@@ -58,9 +60,10 @@ function BuiltinTabs.Layout(tab: any, layout: Layout, defaults: Layout, apply: (
 		tab[method](tab, field(layout, defaults, key, apply, options))
 	end
 	-- Applied when let go, because these move or resize the slider itself
-	local function addSize(key: string, name: string, min: number, max: number, increment: number, disabled: () -> boolean)
+	local function addSize(key: string, name: string, min: number, max: number, increment: number, disabled: () -> boolean, presets: { number }?, info: string?)
 		add("AddSlider", key, {
 			Name = name, Min = min, Max = max, Increment = increment, Suffix = "px", Live = false, Disabled = disabled,
+			Presets = presets, Info = info,
 		})
 	end
 	local function floating(): boolean
@@ -72,31 +75,40 @@ function BuiltinTabs.Layout(tab: any, layout: Layout, defaults: Layout, apply: (
 	local function sideEdge(): boolean
 		return layout.Edge == "Left" or layout.Edge == "Right"
 	end
-	add("AddDropdown", "Mode", { Name = "Panel", Options = { "Drawer", "Floating" } })
+	add("AddDropdown", "Mode", { Name = "Panel", Options = { { "Floating", "Floating window" }, { "Drawer", "Slide-in drawer" } } })
 	add("AddDropdown", "Edge", { Name = "Drawer slides in from", Options = SIDES, Disabled = floating })
 	add("AddDropdown", "Tabs", { Name = "Tab bar", Options = SIDES })
-	add("AddDropdown", "TabSize", { Name = "Tab size", Options = { "Fill", "Fixed" } })
+	add("AddDropdown", "TabSize", {
+		Name = "Tab size", Options = { { "Fill", "Fill the bar" }, "Fixed" },
+		Info = "Fill: tabs share the tab bar's width (or height on the side). Fixed: same size each. Tabs that don't fit scroll.",
+	})
 	addSize("TabWidth", "Fixed tab width (top / bottom bar)", 32, 480, 8, function()
 		return layout.TabSize ~= "Fixed" or sideBar()
-	end)
+	end, { 48, 160, 320 })
 	addSize("TabHeight", "Fixed tab height (left / right bar)", 24, 240, 2, function()
 		return layout.TabSize ~= "Fixed" or not sideBar()
-	end)
-	add("AddToggle", "TabNames", { Name = "Show tab names when they fit" })
-	add("AddToggle", "Pages", { Name = "One page per tab", Disabled = columns })
+	end, { 38, 60, 100 })
+	add("AddToggle", "TabNames", {
+		Name = "Show tab names when they fit", Info = "Tabs wide enough for it show their section's name next to the icon",
+	})
+	add("AddToggle", "Pages", {
+		Name = "One page per tab", Disabled = columns,
+		Info = "Off: all sections in one scrolling list, and tabs scroll to them. Side-by-side panes always show every page.",
+	})
 	tab:AddLabel("A top or bottom drawer, and fullscreen, show every section side by side:")
 	add("AddToggle", "Follow", {
 		Name = "Panes follow the tab size (top / bottom bar)",
+		Info = "Each pane is as wide as its tab and sits right under it. Needs the tab bar on top or bottom.",
 		Disabled = function()
 			return not columns() or sideBar()
 		end,
 	})
 	addSize("PaneWidth", "Pane size (fixed tabs)", 120, 1200, 20, function()
 		return not columns() or layout.TabSize ~= "Fixed" or (layout.Follow and not sideBar())
-	end)
+	end, { 320, 480, 640 }, "Width of each side-by-side pane while tabs are fixed and panes don't follow them")
 	addSize("PaneMin", "Minimum pane size", 120, 1200, 20, function()
 		return not columns()
-	end)
+	end, { 200, 280, 400 }, "Side-by-side panes are never narrower than this. Ones that don't fit scroll sideways (Ctrl + wheel, or the scrollbar).")
 	local width, height = Config.Limits.Width, Config.Limits.Height
 	addSize("Width", "Width", width.Min, width.Max, 1, function()
 		return not floating() and not sideEdge()
@@ -117,37 +129,60 @@ function BuiltinTabs.Settings(tab: any, look: Look, defaults: Look, actions: Act
 	local function add(method: string, key: string, options: { [string]: any })
 		tab[method](tab, field(look, defaults, key, actions.Apply, options))
 	end
-	add("AddDropdown", "Theme", { Name = "Theme", Options = { "Midnight", "Dark", "Light" } })
+	add("AddDropdown", "Theme", { Name = "Theme", Options = { "Dark", "Light", { "Midnight", "Midnight (OLED)" } } })
 	add("AddColorPicker", "Accent", { Name = "Accent color" })
-	add("AddSlider", "Scale", { Name = "Size", Min = 50, Max = 200, Increment = 5, Suffix = "%", Live = false })
-	add("AddSlider", "Radius", { Name = "Corner radius", Min = 0, Max = 12, Suffix = "px" })
-	add("AddToggle", "ReduceMotion", { Name = "Reduce motion" })
+	add("AddSlider", "Scale", { Name = "Size", Min = 50, Max = 200, Increment = 5, Suffix = "%", Live = false, Presets = { 100, 125, 150 }, Info = "Makes the whole panel bigger or smaller, like a display scaling setting" })
+	add("AddSlider", "Radius", { Name = "Corner radius", Min = 0, Max = 12, Suffix = "px", Presets = { 0, 2, 6 }, Info = "0 is square; the window, cards and controls round together" })
+	add("AddToggle", "ReduceMotion", { Name = "Reduce motion", Info = "Turns off every animation in the panel. Always so when your system asks for reduced motion." })
 	add("AddKeybind", "ToggleKey", { Name = "Open / close" })
 	if gamepad then
-		add("AddDropdown", "PadFocus", { Name = "Gamepad highlight", Options = { "Fill", "Outline" } })
-		add("AddToggle", "PadTabs", { Name = "Gamepad can move onto the tabs" })
+		add("AddDropdown", "PadFocus", { Name = "Gamepad highlight", Options = { { "Outline", "White outline" }, { "Fill", "Filled with the accent color" } } })
+		add("AddToggle", "PadTabs", { Name = "Gamepad can move onto the tabs", Info = "Off: the D-pad and stick skip the tab bar. LB / RB always switch tabs." })
 	end
 
+	if writefile then
+		tab:AddButton({
+			Name = "Export settings (.json)",
+			Info = `Writes {actions.ExportPath} in the executor's workspace folder`,
+			Callback = function()
+				Config.WriteJson(actions.ExportPath, { values = actions.Export() })
+				actions.Toast(`Saved to {actions.ExportPath}`, "Success")
+			end,
+		})
+	end
 	tab:AddButton({
 		Name = "Copy settings to clipboard",
 		Callback = function()
 			assert(setclipboard, "this executor has no setclipboard")
 			setclipboard(HttpService:JSONEncode({ values = actions.Export() }))
+			actions.Toast("Copied to clipboard", "Success")
 		end,
 	})
+	local function import(data: any)
+		actions.Toast(`Imported {actions.Import(data)} settings`, "Success")
+	end
+	if readfile then
+		tab:AddButton({
+			Name = "Import settings (.json)",
+			Info = `Reads {actions.ExportPath}`,
+			Callback = function()
+				local data = Config.ReadJson(actions.ExportPath)
+				assert(data, `there is no {actions.ExportPath}`)
+				import(data)
+			end,
+		})
+	end
 	local pasted = tab:AddTextbox({ Name = "Import settings", Placeholder = "Paste copied settings here", Default = "" })
 	tab:AddButton({
-		Name = "Import",
+		Name = "Import pasted settings",
 		Callback = function()
-			local data: any = HttpService:JSONDecode(pasted:Get())
-			assert(type(data) == "table" and type(data.values) == "table", "not a settings export")
-			actions.Import(data.values)
+			import(HttpService:JSONDecode(pasted:Get()))
 			pasted:Set("")
 		end,
 	})
 	tab:AddButton({
 		Name = "Reset everything to defaults",
-		Confirm = "Press again to reset everything",
+		Confirm = "Reset every setting, and the panel layout, to defaults?",
 		Callback = actions.Reset,
 	})
 	tab:AddLabel(`drawer-ui v{Config.Version}`)

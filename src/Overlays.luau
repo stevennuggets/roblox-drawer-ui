@@ -37,6 +37,7 @@ export type Overlays = {
 	Layout: () -> (), -- the panel opened, closed or moved
 	Update: () -> (), -- texts
 	Reset: () -> (),
+	ResetPositions: () -> (),
 	Destroy: () -> (),
 }
 
@@ -214,6 +215,12 @@ function Overlays.New(context: Context): Overlays
 		Reset = function()
 			for _, entry in entries do
 				entry.reset()
+			end
+			layoutAll()
+		end,
+		ResetPositions = function()
+			for name in context.saved do
+				context.saved[name].x, context.saved[name].y = nil, nil
 			end
 			layoutAll()
 		end,

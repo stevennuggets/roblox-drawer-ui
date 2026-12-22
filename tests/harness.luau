@@ -36,6 +36,13 @@ function methods.FindFirstChildOfClass(self, class)
 	for _, child in self.children do if child.real.ClassName == class then return child end end
 	return nil
 end
+function methods.FindFirstChild(self, name, deep)
+	for _, child in self.children do
+		local found = if child.Name == name then child elseif deep then child:FindFirstChild(name, true) else nil
+		if found then return found end
+	end
+	return nil
+end
 function methods.IsDescendantOf(self, other)
 	local at = self.parent
 	while at do
@@ -133,6 +140,7 @@ local services = {
 		Create = function(_, target, _, goal)
 			local completed = signal()
 			return { Completed = completed, Cancel = function() end, Pause = function() end, Play = function()
+				if goal.Rotation then return end -- a spinner never completes
 				if target.Name == "Bar" and target.Parent and target.Parent.Name == "Toast" then return end -- a toast's timer: tests end it by hand
 				for key, value in goal do target[key] = value end
 				task.defer(function() completed:Fire(Enum.PlaybackState.Completed) end)
@@ -151,7 +159,7 @@ env = {
 	workspace = { CurrentCamera = { FieldOfView = 70 } },
 	loadstring = function(source) return luau.load(source, { environment = env }) end,
 	Instance = { new = newInstance },
-	Enum = Enum, UDim = roblox.UDim, UDim2 = roblox.UDim2, Vector2 = roblox.Vector2, Color3 = roblox.Color3, NumberRange = roblox.NumberRange,
+	Enum = Enum, UDim = roblox.UDim, UDim2 = roblox.UDim2, Vector2 = roblox.Vector2, Color3 = roblox.Color3, NumberRange = roblox.NumberRange, NumberSequence = roblox.NumberSequence,
 	typeof = roblox.typeof or typeof,
 	-- Lune has no TweenInfo
 	TweenInfo = { new = function(...) return { ... } end },
@@ -179,7 +187,7 @@ local function is(actual, expected, what)
 end
 -- Runs a test and exits: Lune 0.11 otherwise stays running after the end, or after an error
 local function test(body)
-	local ok, err = xpcall(body, debug.traceback)
+	local ok, err = xpcall(body, function(problem) return `{problem}\n{debug.traceback()}` end)
 	print(if ok then "ok" else err)
 	process.exit(if ok then 0 else 1)
 end

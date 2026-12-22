@@ -2,7 +2,7 @@
 -- Theme tokens, saved-state types and value checks. Nothing in here touches the UI.
 local HttpService = game:GetService("HttpService")
 
-local Config = { Version = "1.3.0" }
+local Config = { Version = "1.4.0" }
 
 local function palette(hex: { [string]: string }): { [string]: Color3 }
 	local colors = {}
@@ -52,6 +52,11 @@ Config.Theme = {
 		Width = 340,
 		Height = 480, -- of a floating window or a top / bottom drawer
 		Header = 48,
+		StatusHeader = 58, -- with a status line under the title
+		RowItem = 110, -- controls side by side wrap below this width
+		Tip = 260,
+		Dialog = 300,
+		TextLine = 18, -- of a text box with several lines
 		Hints = 28,
 		Search = 50,
 		Log = 300,
@@ -99,7 +104,8 @@ Config.Theme = {
 	ToastTime = 4,
 	ToastMax = 5,
 	LogMax = 500, -- lines, in memory only
-	ConfirmTime = 3, -- how long a button with Confirm waits for the second press
+	TipDelay = 0.4,
+	WheelStep = 120, -- pixels per notch when Ctrl + wheel scrolls panes sideways
 }
 
 -- Smallest and largest drawer, in pixels before scaling
@@ -118,6 +124,7 @@ export type Saved = {
 	minimized: boolean, -- this and fade: only while floating
 	fade: boolean,
 	overlays: { [string]: OverlayState }, -- by name
+	sections: { [string]: boolean }, -- open or collapsed, by tab name
 }
 
 -- Both may yield. If Load errors, the window runs on defaults and never calls Save, so it can't overwrite good data.
@@ -126,20 +133,55 @@ export type Store = {
 	Save: (saved: Saved) -> (),
 }
 
+local FOLDER = "DrawerUI"
+
+local function writeJson(path: string, value: any)
+	if not isfolder(FOLDER) then
+		makefolder(FOLDER)
+	end
+	writefile(path, HttpService:JSONEncode(value))
+end
+
+local function readJson(path: string): any
+	return if isfile(path) then HttpService:JSONDecode(readfile(path)) else nil
+end
+
+-- Where the Settings tab exports to and imports from
+function Config.ExportPath(title: string): string
+	return `{FOLDER}/{string.gsub(title, "[^%w%-_ ]", "_")} settings.json`
+end
+Config.WriteJson = writeJson
+Config.ReadJson = readJson
+
+-- For a script's own data, shared by every script that uses this library
+local STORAGE = `{FOLDER}/storage.data.json`
+Config.Storage = {
+	Get = function(key: string, default: any): any
+		local value = (readJson(STORAGE) or {})[key]
+		return if value == nil then default else value
+	end,
+	Set = function(key: string, value: any)
+		local all = readJson(STORAGE) or {}
+		all[key] = value
+		writeJson(STORAGE, all)
+	end,
+	Remove = function(key: string)
+		local all = readJson(STORAGE) or {}
+		all[key] = nil
+		writeJson(STORAGE, all)
+	end,
+}
+
 -- Keeps everything as JSON in the executor's workspace folder: DrawerUI/<name>.json
 function Config.FileStore(name: string): Store
 	assert(readfile and writefile and isfile and isfolder and makefolder, "DrawerUI: this executor has no file functions, use another Store")
-	local folder = "DrawerUI"
-	local path = `{folder}/{name}.json`
+	local path = `{FOLDER}/{name}.json`
 	return {
 		Load = function(): any
-			return if isfile(path) then HttpService:JSONDecode(readfile(path)) else nil
+			return readJson(path)
 		end,
 		Save = function(saved: Saved)
-			if not isfolder(folder) then
-				makefolder(folder)
-			end
-			writefile(path, HttpService:JSONEncode(saved))
+			writeJson(path, saved)
 		end,
 	}
 end
@@ -179,6 +221,12 @@ function Config.CleanSaved(raw: any): Saved
 			}
 		end
 	end
+	local sections: { [string]: boolean } = {}
+	for name, open in if type(saved.sections) == "table" then saved.sections else {} do
+		if type(name) == "string" and type(open) == "boolean" then
+			sections[name] = open
+		end
+	end
 	return {
 		values = if type(saved.values) == "table" then table.clone(saved.values) else {},
 		page = if type(saved.page) == "string" then saved.page else nil,
@@ -189,6 +237,7 @@ function Config.CleanSaved(raw: any): Saved
 		minimized = saved.minimized == true,
 		fade = saved.fade == true,
 		overlays = overlays,
+		sections = sections,
 	}
 end
 
@@ -213,18 +262,38 @@ function Config.CleanNumber(value: any, min: number, max: number, step: number):
 	return math.clamp(tonumber(string.format("%.10g", snapped)) :: number, min, max)
 end
 
-function Config.CleanChoice(value: any, options: { string }): string?
-	return if type(value) == "string" and table.find(options, value) then value else nil
+export type Choice = { value: any, text: string }
+
+-- Options are values ("a", 5), or pairs of a value and the text to show ({ "a", "Option A" })
+function Config.Choices(options: { any }, placeholder: string?): { Choice }
+	local choices: { Choice } = {}
+	if placeholder then
+		table.insert(choices, { value = "", text = placeholder })
+	end
+	for _, option in options do
+		local pair = if type(option) == "table" then option else { option, option }
+		table.insert(choices, { value = pair[1], text = tostring(pair[2]) })
+	end
+	return choices
 end
 
-function Config.CleanChoices(value: any, options: { string }): { string }?
+function Config.CleanChoice(value: any, choices: { Choice }): any
+	for _, choice in choices do
+		if choice.value == value then
+			return value
+		end
+	end
+	return nil
+end
+
+function Config.CleanChoices(value: any, choices: { Choice }): { any }?
 	if type(value) ~= "table" then
 		return nil
 	end
-	local picked: { string } = {}
-	for _, option in options do
-		if table.find(value, option) then
-			table.insert(picked, option)
+	local picked: { any } = {}
+	for _, choice in choices do
+		if table.find(value, choice.value) then
+			table.insert(picked, choice.value)
 		end
 	end
 	return picked

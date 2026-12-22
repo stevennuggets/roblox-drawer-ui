@@ -118,6 +118,8 @@ export type Shell = {
 	Drawer: Frame,
 	Scale: UIScale,
 	Header: Frame,
+	Status: TextLabel,
+	Tip: TextLabel,
 	Minimize: TextButton,
 	Fade: TextButton,
 	Full: TextButton,
@@ -209,6 +211,15 @@ function Builder.Shell(title: string, showHints: boolean, showSearch: boolean): 
 	})
 	local buttonsWidth = Size.CloseButton * 4 + Space.Tiny * 3
 
+	local status = label({
+		Name = "Status",
+		Position = UDim2.fromOffset(Space.Row, Size.Header - Theme.TextSize.Small),
+		Size = UDim2.new(1, -Space.Row * 2, 0, Theme.TextSize.Small + 2),
+		TextSize = Theme.TextSize.Small,
+		TextColor3 = "Muted",
+		TextTruncate = Enum.TextTruncate.AtEnd,
+		Text = "",
+	})
 	local header = frame({
 		Name = "Header",
 		Size = UDim2.new(1, 0, 0, Size.Header),
@@ -218,7 +229,7 @@ function Builder.Shell(title: string, showHints: boolean, showSearch: boolean): 
 		label({
 			Name = "Title",
 			Position = UDim2.fromOffset(Space.Row, 0),
-			Size = UDim2.new(1, -(buttonsWidth + Space.Page + Space.Row * 2), 1, 0),
+			Size = UDim2.new(1, -(buttonsWidth + Space.Page + Space.Row * 2), 0, Size.Header),
 			Font = Theme.FontBold,
 			TextSize = Theme.TextSize.Title,
 			TextTruncate = Enum.TextTruncate.AtEnd,
@@ -228,8 +239,9 @@ function Builder.Shell(title: string, showHints: boolean, showSearch: boolean): 
 			Name = "Buttons",
 			AnchorPoint = Vector2.new(1, 0),
 			Position = UDim2.new(1, -Space.Page, 0, 0),
-			Size = UDim2.new(0, buttonsWidth, 1, 0),
+			Size = UDim2.new(0, buttonsWidth, 0, Size.Header),
 		}, { buttons, minimize, fade, full, close }),
+		status,
 		line(UDim2.new(1, 0, 0, 1), UDim2.new(0, 0, 1, -1)),
 	})
 
@@ -237,7 +249,7 @@ function Builder.Shell(title: string, showHints: boolean, showSearch: boolean): 
 	local barPadding = (Size.TabBar - Size.Tab.X) / 2
 	local tabPadding = padding(barPadding, barPadding)
 	local tabs = scroller("Tabs", { tabList, tabPadding })
-	tabs.ScrollBarThickness = 0
+	tabs.ScrollBarThickness = 2
 	local pageList = list(Space.Small)
 	local scroll = scroller("Scroll", { padding(Space.Page, Space.Page), pageList })
 
@@ -271,6 +283,7 @@ function Builder.Shell(title: string, showHints: boolean, showSearch: boolean): 
 		TextSize = Theme.TextSize.Small,
 		TextXAlignment = Enum.TextXAlignment.Right,
 		TextTruncate = Enum.TextTruncate.AtEnd,
+		RichText = true,
 		Visible = showHints,
 	}, { padding(0, Space.Row) })
 
@@ -278,8 +291,7 @@ function Builder.Shell(title: string, showHints: boolean, showSearch: boolean): 
 	local searchHeight = if showSearch then Size.Search else 0
 	local search = frame({
 		Name = "Search",
-		Position = UDim2.fromOffset(0, Size.Header),
-		Size = UDim2.new(1, 0, 0, searchHeight),
+		Size = UDim2.new(1, 0, 0, searchHeight), -- its place and Main's: applyLayout
 		Visible = showSearch,
 	}, {
 		frame({ Name = "Inset", Size = UDim2.fromScale(1, 1) }, { padding(Space.Small, Space.Page), query }),
@@ -287,8 +299,6 @@ function Builder.Shell(title: string, showHints: boolean, showSearch: boolean): 
 	})
 	local main = frame({
 		Name = "Main",
-		Position = UDim2.fromOffset(0, Size.Header + searchHeight),
-		Size = UDim2.new(1, 0, 1, -(Size.Header + searchHeight + hintHeight)),
 	}, { tabs, divider, pages })
 
 	-- What resizes it: a drawer's inner edge, a floating window's bottom right corner
@@ -354,13 +364,29 @@ function Builder.Shell(title: string, showHints: boolean, showSearch: boolean): 
 		ZIndex = 2,
 	}, { overlayList })
 
+	local tip = label({
+		Name = "Tip",
+		AutomaticSize = Enum.AutomaticSize.XY,
+		BackgroundTransparency = 0,
+		BackgroundColor3 = "Background",
+		TextSize = Theme.TextSize.Small,
+		TextWrapped = true,
+		Visible = false,
+		ZIndex = 8,
+	}, {
+		corner(),
+		border(),
+		padding(Space.Tiny, Space.Small),
+		build(Instance.new("UISizeConstraint"), { MaxSize = Vector2.new(Size.Tip, math.huge) }),
+	})
+
 	local gui = build(Instance.new("ScreenGui"), {
 		Name = `DrawerUI_{title}`,
 		ResetOnSpawn = false,
 		ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
 		ClipToDeviceSafeArea = false, -- lets the dimming reach under a phone's notch
 		DisplayOrder = 100,
-	}, { dim, overlays, handle, fader, drawer, toasts })
+	}, { dim, overlays, handle, fader, drawer, toasts, tip })
 
 	return {
 		Gui = gui,
@@ -369,6 +395,8 @@ function Builder.Shell(title: string, showHints: boolean, showSearch: boolean): 
 		Drawer = drawer,
 		Scale = scale,
 		Header = header,
+		Status = status,
+		Tip = tip,
 		Minimize = minimize,
 		Fade = fade,
 		Full = full,
@@ -399,7 +427,39 @@ function Builder.Shell(title: string, showHints: boolean, showSearch: boolean): 
 end
 
 -- Pane: holds the card while sections are side by side, each scrolling on its own
-export type Tab = { Button: TextButton, Mark: Frame, Card: Frame, Stroke: UIStroke, Pane: ScrollingFrame }
+export type Card = { Card: Frame, Stroke: UIStroke, Pane: ScrollingFrame, Heading: TextButton, Arrow: TextLabel }
+
+-- One section. heading: "" for the one above the tabs
+function Builder.Card(name: string, heading: string): Card
+	local arrow = label({
+		Name = "Arrow",
+		Size = UDim2.fromScale(1, 1),
+		TextColor3 = "Muted",
+		TextXAlignment = Enum.TextXAlignment.Right,
+		Text = "",
+	})
+	local head = button({
+		Name = "Heading",
+		Size = UDim2.new(1, 0, 0, Size.Control),
+		Font = Theme.FontBold,
+		TextSize = Theme.TextSize.Small,
+		TextColor3 = "Muted",
+		Text = heading,
+		Visible = heading ~= "",
+	}, { padding(0, Space.Row), arrow })
+	local stroke = border()
+	local card = frame({
+		Name = name,
+		Size = UDim2.fromScale(1, 0),
+		AutomaticSize = Enum.AutomaticSize.Y,
+		BackgroundTransparency = 0,
+		BackgroundColor3 = "Card",
+	}, { corner(1.5), stroke, list(0), head })
+	local pane = scroller(`{name} pane`, { padding(1, 1) }) -- 1: room for the card's border
+	return { Card = card, Stroke = stroke, Pane = pane, Heading = head, Arrow = arrow }
+end
+
+export type Tab = { Button: TextButton, Mark: Frame, Section: Card }
 
 function Builder.Tab(name: string, icon: string?): Tab
 	local mark = frame({ Name = "Mark", BackgroundColor3 = "Accent" })
@@ -412,34 +472,15 @@ function Builder.Tab(name: string, icon: string?): Tab
 		TextTruncate = Enum.TextTruncate.AtEnd,
 	}, { corner(), mark })
 
-	local stroke = border()
-	local card = frame({
-		Name = name,
-		Size = UDim2.fromScale(1, 0),
-		AutomaticSize = Enum.AutomaticSize.Y,
-		BackgroundTransparency = 0,
-		BackgroundColor3 = "Card",
-	}, {
-		corner(1.5),
-		stroke,
-		list(0),
-		label({
-			Name = "Heading",
-			Size = UDim2.new(1, 0, 0, Size.Control),
-			Font = Theme.FontBold,
-			TextSize = Theme.TextSize.Small,
-			TextColor3 = "Muted",
-			Text = if icon then `{icon}  {string.upper(name)}` else string.upper(name),
-		}, { padding(0, Space.Row) }),
-	})
-	local pane = scroller(`{name} pane`, { padding(1, 1) }) -- 1: room for the card's border
-	return { Button = tabButton, Mark = mark, Card = card, Stroke = stroke, Pane = pane }
+	local heading = if icon then `{icon}  {string.upper(name)}` else string.upper(name)
+	return { Button = tabButton, Mark = mark, Section = Builder.Card(name, heading) }
 end
 
 -- One control's slot in a card: a divider, the row itself, and a cover that greys it out while it's disabled
 export type Slot = { Root: Frame, Cover: TextButton }
 
-function Builder.Slot(row: GuiObject): Slot
+-- side: it sits in a row next to others, where all but the first have the divider on their left
+function Builder.Slot(row: GuiObject, side: boolean, first: boolean): Slot
 	local cover = button({ -- a button, so clicks stop here
 		Name = "Disabled",
 		Size = UDim2.fromScale(1, 1),
@@ -449,11 +490,13 @@ function Builder.Slot(row: GuiObject): Slot
 		Visible = false,
 		ZIndex = 2,
 	})
+	local divider = line(if side then UDim2.new(0, 1, 1, 0) else UDim2.new(1, 0, 0, 1))
+	divider.Visible = not (side and first)
 	local root = frame({
 		Name = row.Name,
-		Size = UDim2.fromScale(1, 0),
+		Size = if side then UDim2.fromOffset(Size.RowItem, 0) else UDim2.fromScale(1, 0),
 		AutomaticSize = Enum.AutomaticSize.Y,
-	}, { row, line(UDim2.new(1, 0, 0, 1)), cover })
+	}, { row, divider, cover })
 	return { Root = root, Cover = cover }
 end
 
@@ -489,6 +532,22 @@ local function sideBySide(): UIListLayout
 	return list(Space.Small, {
 		FillDirection = Enum.FillDirection.Horizontal,
 		VerticalAlignment = Enum.VerticalAlignment.Center,
+	})
+end
+
+-- Controls side by side; they share the width, and wrap when it is too narrow
+function Builder.Row(): Frame
+	return frame({
+		Name = "Row",
+		Size = UDim2.fromScale(1, 0),
+		AutomaticSize = Enum.AutomaticSize.Y,
+	}, {
+		list(0, {
+			FillDirection = Enum.FillDirection.Horizontal,
+			Wraps = true,
+			HorizontalFlex = Enum.UIFlexAlignment.Fill,
+			ItemLineAlignment = Enum.ItemLineAlignment.Stretch,
+		}),
 	})
 end
 
@@ -542,6 +601,28 @@ local function optionButton(option: string): TextButton
 	)
 end
 
+local function chipRow(texts: { string }): (Frame, { TextButton })
+	local buttons: { TextButton } = {}
+	local children: { Instance } = {
+		list(Space.Tiny, { FillDirection = Enum.FillDirection.Horizontal, Wraps = true }),
+	}
+	for _, text in texts do
+		local chip = optionButton(text)
+		chip.Size = UDim2.fromOffset(0, Size.CloseButton)
+		chip.AutomaticSize = Enum.AutomaticSize.X
+		chip.TextTruncate = Enum.TextTruncate.None
+		table.insert(buttons, chip)
+		table.insert(children, chip)
+	end
+	local chips = frame({
+		Name = "Chips",
+		Size = UDim2.fromScale(1, 0),
+		AutomaticSize = Enum.AutomaticSize.Y,
+		Visible = #texts > 0,
+	}, children)
+	return chips, buttons
+end
+
 export type Bar = { Hit: TextButton, Fill: Frame, Thumb: Frame }
 
 local function bar(): Bar
@@ -577,12 +658,13 @@ local function lineOf(children: { Instance }): Frame
 	return frame({ Name = "Top", Size = UDim2.fromScale(1, 0), AutomaticSize = Enum.AutomaticSize.Y }, children)
 end
 
-export type Slider = { Row: Frame, Value: TextBox, Bar: Bar }
+export type Slider = { Row: Frame, Value: TextBox, Bar: Bar, Presets: { TextButton } }
 
-function Builder.Slider(name: string): Slider
+function Builder.Slider(name: string, presets: { string }): Slider
 	local value, slider = valueBox(), bar()
 	local top = lineOf({ caption(name, Size.ValueBox.X + Space.Small), value })
-	return { Row = column(name, { top, slider.Hit }), Value = value, Bar = slider }
+	local chips, buttons = chipRow(presets)
+	return { Row = column(name, { top, slider.Hit, chips }), Value = value, Bar = slider, Presets = buttons }
 end
 
 local function colorPicker(): (Frame, { Bar })
@@ -593,7 +675,7 @@ local function colorPicker(): (Frame, { Bar })
 		slider.Hit.Name = part
 		table.insert(bars, slider)
 		table.insert(children, label({
-			Name = "Label",
+			Name = "Part",
 			Size = UDim2.new(1, 0, 0, Theme.TextSize.Small),
 			TextSize = Theme.TextSize.Small,
 			TextColor3 = "Muted",
@@ -639,7 +721,26 @@ export type Palette = {
 	Remove: TextButton,
 }
 
-Builder.Swatch = swatchButton
+-- Delete shows while the mouse is on it
+function Builder.Swatch(): (TextButton, TextButton)
+	local swatch = swatchButton()
+	local delete = button({
+		Name = "Delete",
+		AnchorPoint = Vector2.new(1, 0),
+		Position = UDim2.fromScale(1, 0),
+		Size = UDim2.fromOffset(Size.Corner, Size.Corner),
+		BackgroundTransparency = 0,
+		BackgroundColor3 = "Background",
+		TextSize = Theme.TextSize.Small,
+		TextXAlignment = Enum.TextXAlignment.Center,
+		Text = "×",
+		Selectable = false,
+		Visible = false,
+		ZIndex = 2,
+	}, { corner() })
+	delete.Parent = swatch
+	return swatch, delete
+end
 
 function Builder.Palette(name: string): Palette
 	local add = optionButton("+")
@@ -702,36 +803,49 @@ end
 export type Chips = { Row: Frame, Options: { TextButton } }
 
 function Builder.Chips(name: string, options: { string }): Chips
-	local buttons: { TextButton } = {}
-	local children: { Instance } = {
-		list(Space.Tiny, { FillDirection = Enum.FillDirection.Horizontal, Wraps = true }),
-	}
-	for _, option in options do
-		local chip = optionButton(option)
-		chip.Size = UDim2.fromOffset(0, Size.CloseButton)
-		chip.AutomaticSize = Enum.AutomaticSize.X
-		chip.TextTruncate = Enum.TextTruncate.None
-		table.insert(buttons, chip)
-		table.insert(children, chip)
-	end
-	local chips = frame({
-		Name = "Chips",
-		Size = UDim2.fromScale(1, 0),
-		AutomaticSize = Enum.AutomaticSize.Y,
-	}, children)
+	local chips, buttons = chipRow(options)
 	return { Row = column(name, { caption(name), chips }), Options = buttons }
 end
 
 export type Textbox = { Row: Frame, Box: TextBox }
 
-function Builder.Textbox(name: string, placeholder: string?): Textbox
+-- rows: more than one makes it that tall; it grows with longer text
+function Builder.Textbox(name: string, placeholder: string?, rows: number): Textbox
 	local box = textBox({ Name = "Box", PlaceholderText = placeholder or "" })
+	if rows > 1 then
+		box.MultiLine = true
+		box.TextWrapped = true
+		box.TextYAlignment = Enum.TextYAlignment.Top
+		box.Size = UDim2.new(1, 0, 0, rows * Size.TextLine + Space.Small * 2)
+		box.AutomaticSize = Enum.AutomaticSize.Y
+		local inset = box:FindFirstChildOfClass("UIPadding") :: UIPadding
+		inset.PaddingTop, inset.PaddingBottom = UDim.new(0, Space.Small), UDim.new(0, Space.Small)
+	end
 	return { Row = column(name, { caption(name), box }), Box = box }
+end
+
+local function dark(name: string, children: { Instance }): ScrollingFrame
+	local lines = scroller(name, children)
+	lines.Size = UDim2.new(1, 0, 0, Size.Log)
+	lines.BackgroundTransparency = 0
+	lines.BackgroundColor3 = Theme.Log.Background
+	return lines
+end
+
+-- A dark box like the log, for any text. The controller sets its height.
+export type Box = { Row: Frame, List: ScrollingFrame, Text: TextLabel }
+
+function Builder.Box(name: string): Box
+	local text = Builder.LogLine("")
+	text.RichText = false
+	text.Name = "Content"
+	local lines = dark("Lines", { padding(Space.Small, Space.Page), text })
+	return { Row = column(name, { caption(name), lines }), List = lines, Text = text }
 end
 
 export type Log = { Row: Frame, Filter: TextBox, Copy: TextButton, Clear: TextButton, List: ScrollingFrame }
 
-function Builder.Log(): Log
+function Builder.Log(version: string): Log
 	local filter = textBox({ Name = "Filter", PlaceholderText = "Filter logs…" })
 	local copy, clear = optionButton("Copy"), optionButton("Clear")
 	for _, action in { copy, clear } do
@@ -739,12 +853,17 @@ function Builder.Log(): Log
 		action.AutomaticSize = Enum.AutomaticSize.X
 		action.TextTruncate = Enum.TextTruncate.None
 	end
-	local lines = scroller("Lines", { padding(Space.Small, Space.Page), list(0) })
-	lines.Size = UDim2.new(1, 0, 0, Size.Log)
-	lines.BackgroundTransparency = 0
-	lines.BackgroundColor3 = Theme.Log.Background
+	local lines = dark("Lines", { padding(Space.Small, Space.Page), list(0) })
+	local about = label({
+		Name = "Version",
+		Size = UDim2.new(1, 0, 0, Size.TextLine),
+		TextSize = Theme.TextSize.Small,
+		TextColor3 = "Muted",
+		TextTruncate = Enum.TextTruncate.AtEnd,
+		Text = version,
+	})
 	return {
-		Row = column("Logs", { filter, lineOf({ copy, clear }), lines }),
+		Row = column("Logs", { about, filter, lineOf({ copy, clear }), lines }),
 		Filter = filter,
 		Copy = copy,
 		Clear = clear,
@@ -838,7 +957,56 @@ function Builder.Overlay(name: string): Overlay
 	return { Frame = overlay, Head = head, Pin = pin, Close = close, Text = text }
 end
 
-export type Button = { Row: Frame, Button: TextButton, Mark: TextLabel }
+-- A question over the whole screen
+export type Dialog = { Root: TextButton, Scale: UIScale, Cancel: TextButton, Ok: TextButton }
+
+function Builder.Dialog(question: string): Dialog
+	local cancel, ok = optionButton("Cancel"), optionButton("OK")
+	for _, answer in { cancel, ok } do
+		answer.Size = UDim2.fromOffset(Size.ValueBox.X, Size.Control)
+		answer.TextXAlignment = Enum.TextXAlignment.Center
+	end
+	local actions = lineOf({ cancel, ok })
+	local layout = actions:FindFirstChildOfClass("UIListLayout") :: UIListLayout
+	layout.HorizontalAlignment = Enum.HorizontalAlignment.Right
+	local scale = Instance.new("UIScale")
+	local root = button({
+		Name = "Dialog",
+		Size = UDim2.fromScale(1, 1),
+		BackgroundTransparency = Theme.DimTransparency,
+		BackgroundColor3 = "Dim",
+		Selectable = false,
+		ZIndex = 10,
+	}, {
+		frame({
+			Name = "Box",
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			Position = UDim2.fromScale(0.5, 0.5),
+			Size = UDim2.fromOffset(Size.Dialog, 0),
+			AutomaticSize = Enum.AutomaticSize.Y,
+			BackgroundTransparency = 0,
+			BackgroundColor3 = "Card",
+			Active = true, -- a click on the box is not a click outside it
+		}, {
+			scale,
+			corner(2),
+			border(),
+			padding(Space.Row, Space.Row),
+			list(Space.Row),
+			label({
+				Name = "Question",
+				Size = UDim2.fromScale(1, 0),
+				AutomaticSize = Enum.AutomaticSize.Y,
+				TextWrapped = true,
+				Text = question,
+			}),
+			actions,
+		}),
+	})
+	return { Root = root, Scale = scale, Cancel = cancel, Ok = ok }
+end
+
+export type Button = { Row: Frame, Button: TextButton, Mark: TextLabel, Spinner: Frame, Spin: UIGradient }
 
 function Builder.Button(name: string): Button
 	local mark = label({
@@ -847,11 +1015,21 @@ function Builder.Button(name: string): Button
 		TextXAlignment = Enum.TextXAlignment.Right,
 		Text = "",
 	})
+	-- a ring that fades out along its length, turned by the controller
+	local spin = build(Instance.new("UIGradient"), { Transparency = NumberSequence.new(0, 1) })
+	local ring = build(Instance.new("UIStroke"), { Color = "Text", Thickness = 2 }, { spin })
+	local spinner = frame({
+		Name = "Spinner",
+		AnchorPoint = Vector2.new(1, 0.5),
+		Position = UDim2.fromScale(1, 0.5),
+		Size = UDim2.fromOffset(Size.Corner, Size.Corner),
+		Visible = false,
+	}, { build(Instance.new("UICorner"), { CornerRadius = UDim.new(0.5, 0) }), ring })
 	local action = button(
 		boxed({ Name = "Action", Font = Theme.FontBold, Text = name }),
-		{ corner(), border(), padding(0, Space.Page), mark }
+		{ corner(), border(), padding(0, Space.Page), mark, spinner }
 	)
-	return { Row = column(name, { action }), Button = action, Mark = mark }
+	return { Row = column(name, { action }), Button = action, Mark = mark, Spinner = spinner, Spin = spin }
 end
 
 return Builder

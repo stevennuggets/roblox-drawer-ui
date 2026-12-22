@@ -62,7 +62,7 @@ h.test(function()
 	task.wait(0.05)
 	is(pages:find("Controls").Visible, true, "section with a match shows")
 	is(pages:find("Dropdown").Visible, true, "matching control shows")
-	is(pages:find("A switch").Visible, false, "others don't")
+	is(pages:find("Row").Visible, false, "others don't")
 	is(pages:find("Settings").Visible, false, "nor sections without a match")
 	query.Text = "settings"
 	task.wait(0.05)
@@ -72,7 +72,7 @@ h.test(function()
 	is(screen:find("NoMatches").Visible, true, "no matches")
 	click(tabs:find("Text"))
 	is(query.Text, "", "picking a tab ends the search")
-	is(pages:find("A switch").Visible and not pages:find("Controls").Visible, true, "back to one page")
+	is(pages:find("Row").Visible and not pages:find("Controls").Visible, true, "back to one page")
 
 	-- overlays
 	local mine, fps = screen:find("My overlay"), screen:find("Performance")
@@ -82,7 +82,10 @@ h.test(function()
 	task.wait(0.05)
 	is(mine:find("Text").Text, "New\nCounted to 0", "follows a change at once")
 	click(mine:find("Pin"))
-	local pinSwitch = pages:find("Overlays"):find("My overlay: pinned")
+	local pinSwitch
+	for _, slot in pages:find("Overlays").children do -- one row for each overlay
+		if slot:find("My overlay") then pinSwitch = slot:find("Pinned") end
+	end
 	is(pinSwitch:find("Knob").Position.X.Offset > 10, true, "the switch in the Overlays tab follows")
 	click(screen:find("Close"))
 	is(mine.Visible, true, "pinned: stays when the panel closes")
@@ -106,7 +109,7 @@ h.test(function()
 	is(h.frame.Count(), 0, "and not measured any more")
 
 	-- palette
-	local palette = pages:find("Palette")
+	local palette = pages:find("Palette (click a swatch to edit, × removes, + adds)")
 	local function swatches()
 		local list = {}
 		for _, child in palette:find("Swatches").children do if child.Name == "Swatch" then table.insert(list, child) end end
@@ -130,7 +133,7 @@ h.test(function()
 	run("playground.lua")
 	screen = root:find("DrawerUI_drawer-ui playground")
 	drawer, scroll, tabs, pages, ring = screen:find("Drawer"), screen:find("Scroll"), screen:find("Tabs"), screen:find("Pages"), screen:find("Ring")
-	palette = pages:find("Palette")
+	palette = pages:find("Palette (click a swatch to edit, × removes, + adds)")
 	is(#swatches(), 3, "palette restored")
 	local restored
 	for _, child in screen.children do if child.Name == "My overlay" then restored = child end end
@@ -165,7 +168,11 @@ h.test(function()
 	spot(slider, 720, 240, 260, 60)
 	spot(dropdown, 720, 320, 260, 34)
 	for index, name in { "X", "Y", "Z" } do spot(controls:find("Multi-select (also needs the switch)"):find(name), 720 + index * 40, 400, 30, 28) end
-	spot(controls:find("Shortcut"):find("Key"), 860, 460, 116, 28)
+	spot(controls:find("Next to it"):find("Action"), 880, 200, 100, 34)
+	local presets = controls:find("Slider with presets")
+	spot(presets:find("Hit"), 720, 500, 260, 20)
+	for index, name in { "1x", "1.5x", "2x" } do spot(presets:find(name), 720 + index * 40, 530, 30, 28) end
+	spot(controls:find("Shortcut (click to rebind)"):find("Key"), 860, 460, 116, 28)
 	for index, name in { "Minimize", "Fade", "Full", "Close" } do spot(screen:find(name), 840 + index * 32, 10, 28, 28) end
 	spot(screen:find("Query"), 670, 56, 320, 34)
 	for index, button in tabs.children do if button.ClassName == "TextButton" then spot(button, 666, 60 + index * 40, 40, 38) end end
@@ -220,7 +227,7 @@ h.test(function()
 	click(pages:find("Settings"):find("Gamepad can move onto the tabs"):find("Gamepad can move onto the tabs"))
 	tap(Enum.KeyCode.DPadLeft)
 	is(ring.Position.X.Offset, 6, "but does with the setting on")
-	pick("Settings", "Gamepad highlight", "Outline")
+	pick("Settings", "Gamepad highlight", "White outline")
 	is(ring.BackgroundTransparency, 1, "outline highlight")
 	input.InputBegan:Fire({ UserInputType = Enum.UserInputType.MouseButton1, KeyCode = Enum.KeyCode.None }, false)
 	is(ring.Visible, false, "the mouse takes over")
@@ -229,7 +236,7 @@ h.test(function()
 	is(gui.GuiNavigationEnabled, true, "Roblox's navigation back on")
 
 	-- over a floating window the buttons are the game's, unless the gamepad opened it
-	pick("Layout", "Panel", "Floating")
+	pick("Layout", "Panel", "Floating window")
 	click(screen:find("Handle"))
 	is(pad("Panel", Enum.KeyCode.ButtonA), Enum.ContextActionResult.Pass, "opened with the mouse: A is the game's")
 	click(screen:find("Close"))

@@ -85,12 +85,13 @@ h.test(function()
 	is(utf8.len(box.Text), 20, "text cut at MaxLength characters")
 	local action = pages:find("Main"):find("Action")
 	click(action)
-	is(action:find("Mark").Text, "…", "button busy")
+	is(action:find("Spinner").Visible, true, "button busy")
 	local before = #printed
 	click(action)
 	task.wait(0.6)
 	is(#printed, before + 1, "a busy button ignores presses")
 	is(action:find("Mark").Text, "✓", "button done")
+	is(action:find("Spinner").Visible, false, "spinner gone")
 
 	-- running it again: the old window goes, settings and state come back
 	local oldConnections = input.InputChanged.Count()

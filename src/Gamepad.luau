@@ -15,6 +15,7 @@ export type Item = {
 	adjust: ((by: number) -> ())?, -- left and right change the value instead of moving
 	release: (() -> ())?, -- after adjusting, when the direction is let go
 	scroll: ScrollingFrame?, -- up and down scroll this first
+	enabled: (() -> boolean)?,
 }
 export type Context = {
 	drawer: Frame,
@@ -25,6 +26,7 @@ export type Context = {
 	tabsAllowed: () -> boolean,
 	covered: { [Instance]: GuiObject }, -- a control's slot -> the cover that shows while it is disabled
 	changed: () -> (), -- started or stopped
+	moved: () -> (), -- onto another control
 }
 export type Gamepad = {
 	Add: (item: Item) -> (),
@@ -32,6 +34,7 @@ export type Gamepad = {
 	Start: () -> (),
 	Stop: () -> (),
 	Focus: (within: Instance?) -> (),
+	SetModal: (root: GuiObject?) -> (), -- while set, only the controls in it can be reached
 	Press: () -> (),
 	Input: (key: Enum.KeyCode, held: boolean, position: Vector3) -> (),
 }
@@ -39,6 +42,8 @@ export type Gamepad = {
 function Gamepad.New(context: Context): Gamepad
 	local items: { Item } = {}
 	local focus: Item? = nil
+	local modal: GuiObject? = nil
+	local beneath: Item? = nil -- the focus to return to after a modal
 	local focusAt = 1 -- its place in items, to find a neighbor once it is gone
 	local connection: RBXScriptConnection? = nil
 	local pad: { [string]: boolean } = {}
@@ -51,10 +56,17 @@ function Gamepad.New(context: Context): Gamepad
 		if context.region(item.object) == "Tabs" and not context.tabsAllowed() then
 			return false
 		end
+		if item.enabled and not item.enabled() then
+			return false
+		end
 		local at: Instance? = item.object
-		while at and at ~= context.drawer do
+		local root = modal or context.drawer
+		while at and at ~= root do
 			local cover = context.covered[at]
-			if not (at :: GuiObject).Visible or (cover and cover.Visible) then
+			if not at:IsA("GuiObject") then
+				return false -- outside root: the panel while a modal is up, or the other way around
+			end
+			if not at.Visible or (cover and cover.Visible) then
 				return false
 			end
 			at = at.Parent
@@ -66,6 +78,7 @@ function Gamepad.New(context: Context): Gamepad
 		focus = item
 		focusAt = table.find(items, item) or 1
 		context.reveal(item.object)
+		context.moved()
 	end
 
 	-- The first usable control in the page, or inside an instance
@@ -196,8 +209,10 @@ function Gamepad.New(context: Context): Gamepad
 		local item = current()
 		context.ring.Visible = item ~= nil
 		if item then
-			local scale = context.drawer.AbsoluteSize.X / math.max(1, context.drawer.Size.X.Offset)
-			local at, size = item.object.AbsolutePosition - context.drawer.AbsolutePosition, item.object.AbsoluteSize
+			local root = modal or context.drawer
+			-- a modal covers the screen, unscaled
+			local scale = if modal then 1 else root.AbsoluteSize.X / math.max(1, root.Size.X.Offset)
+			local at, size = item.object.AbsolutePosition - root.AbsolutePosition, item.object.AbsoluteSize
 			context.ring.Position = UDim2.fromOffset(at.X / scale, at.Y / scale)
 			context.ring.Size = UDim2.fromOffset(size.X / scale, size.Y / scale)
 		end
@@ -237,6 +252,19 @@ function Gamepad.New(context: Context): Gamepad
 			local item = first(within)
 			if item then
 				setFocus(item)
+			end
+		end,
+		SetModal = function(root)
+			if root and not modal then
+				beneath = focus
+			end
+			modal = root
+			context.ring.Parent = root or context.drawer
+			if connection then
+				focus = if root then first() else beneath
+			end
+			if not root then
+				beneath = nil
 			end
 		end,
 		Press = function()

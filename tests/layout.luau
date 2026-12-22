@@ -50,7 +50,7 @@ h.test(function()
 
 	-- tab sizes
 	local button = tabs:find("Controls")
-	is(button.Size.Y.Offset, math.floor((700 - 48 - 50 - 28 - 12 - 4 * (count - 1)) / count), "tabs share a side bar's height")
+	is(button.Size.Y.Offset, math.floor((700 - 58 - 50 - 28 - 12 - 4 * (count - 1)) / count), "tabs share a side bar's height")
 	pick("Tab size", "Fixed")
 	is(button.Size.Y.Offset, 38, "fixed tab height")
 	is(greyed("Fixed tab height (left / right bar)"), false, "height usable")
@@ -68,7 +68,7 @@ h.test(function()
 	is(pane.Size.X.Offset, 320, "fixed tabs: own pane size")
 	type_("Pane size (fixed tabs)", "500")
 	is(pane.Size.X.Offset, 500, "pane size changed")
-	pick("Tab size", "Fill")
+	pick("Tab size", "Fill the bar")
 	is(pane.Size.X.Offset, 280, "sharing the width, but not below the minimum")
 	type_("Minimum pane size", "120")
 	is(pane.Size.X.Offset, 120, "a smaller minimum")
@@ -98,16 +98,16 @@ h.test(function()
 
 	-- picking a tab brings its pane into view; the lit tabs are the panes in sight
 	scroll.fake.AbsolutePosition, scroll.fake.AbsoluteSize = roblox.Vector2.new(0, 0), roblox.Vector2.new(1000, 400)
-	for index, name in { "Controls", "Text", "Colors", "Buttons", "Overlay demo", "Logs", "Overlays", "Layout", "Settings" } do
+	for index, name in { "Controls", "Text", "Overlay demo", "Colors", "Feedback", "Layout", "Overlays", "Logs", "Settings" } do
 		local each = scroll:find(name .. " pane")
 		each.fake.AbsolutePosition, each.fake.AbsoluteSize = roblox.Vector2.new((index - 1) * 370, 0), roblox.Vector2.new(360, 400)
 	end
 	scroll.CanvasPosition = roblox.Vector2.new(0, 0)
 	task.wait(0.05)
 	local function lit(name) return tabs:find(name):find("Mark").BackgroundTransparency == 0 end
-	is(lit("Controls") and lit("Text") and lit("Colors"), true, "panes in sight are lit")
-	is(lit("Buttons"), false, "others aren't")
-	click(tabs:find("Buttons"))
+	is(lit("Controls") and lit("Text") and lit("Overlay demo"), true, "panes in sight are lit")
+	is(lit("Colors"), false, "others aren't")
+	click(tabs:find("Colors"))
 	is(scroll.CanvasPosition.X, 470, "scrolled just far enough")
 
 	-- fullscreen
@@ -123,14 +123,14 @@ h.test(function()
 	is(screen:find("Minimize").Visible, false, "only a floating window minimizes")
 
 	-- floating: corner, minimize, fade
-	pick("Panel", "Floating")
+	pick("Panel", "Floating window")
 	is(corner.Visible and not grip.Visible, true, "a window has a corner to drag")
 	local at = drawer.Position
 	drag(corner, 990, 600, 900, 500)
 	is(drawer.Size, roblox.UDim2.fromOffset(350, 480), "corner changes both sizes")
 	is(drawer.Position, at, "without moving the window")
 	click(screen:find("Minimize"))
-	is(drawer.Size.Y.Offset, 48, "minimized to its header")
+	is(drawer.Size.Y.Offset, 58, "minimized to its header")
 	is(screen:find("Main").Visible, false, "content hidden")
 	click(screen:find("Minimize"))
 	is(drawer.Size.Y.Offset, 480, "restored")
@@ -159,7 +159,7 @@ h.test(function()
 	is(drawer.Position, at, "position restored")
 	local reset = screen:find("Reset everything to defaults"):find("Action")
 	click(reset)
-	click(reset)
+	click(screen:find("Dialog"):find("OK"))
 	is(drawer.Size, roblox.UDim2.fromOffset(340, 700), "reset: a side drawer at the default size")
 	is(drawer.Parent, screen, "reset: not faded")
 
