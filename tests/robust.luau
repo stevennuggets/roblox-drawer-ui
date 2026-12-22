@@ -99,6 +99,68 @@ h.test(function()
 	is(cursor(), "false crosshair LockCenter", "and when destroyed while open")
 	input.MouseIconEnabled, input.MouseIcon, input.MouseBehavior = true, "", Lock.Default
 
+	-- a game's menu has the gamepad: something is selected, and scripts get no button events at all
+	local function hold(...)
+		input.held = {}
+		for _, code in { ... } do input.held[code] = true end
+		h.frame:Fire(0.016)
+	end
+	local item = { IsDescendantOf = function() return true end }
+	W = run([[local W = DrawerUI:CreateWindow({ Title = "nav", ToggleKey = "F6" }) local T = W:AddTab({ Name = "t" })
+		T:AddToggle({ Name = "s", Flag = "s" }) T:AddKeybind({ Name = "k", Flag = "k" }) T:AddKeybind({ Name = "x", Default = "Ctrl+F6" }) return W]])
+	B = run([[return DrawerUI:CreateWindow({ Title = "nav2", ToggleKey = "F7", PadToggle = "ButtonL3" })]])
+	gui.SelectedObject = item
+	hold(Enum.KeyCode.DPadDown)
+	is(W:IsOpen(), false, "one button isn't enough")
+	hold(Enum.KeyCode.DPadDown, Enum.KeyCode.ButtonR3)
+	hold(Enum.KeyCode.DPadDown, Enum.KeyCode.ButtonR3)
+	is(`{W:IsOpen()} {B:IsOpen()}`, "true false", "opened, once, and only the right window")
+	is(`{gui.SelectedObject} {gui.GuiNavigationEnabled}`, "nil false", "the game's selection is cleared")
+	gui.SelectedObject, gui.GuiNavigationEnabled = item, true -- a game that insists
+	hold()
+	is(gui.GuiNavigationEnabled, false, "kept off")
+	hold(Enum.KeyCode.ButtonA)
+	hold(Enum.KeyCode.ButtonA)
+	is(W:Get("s"), true, "A presses once, though never sent")
+	bound["DrawerUI/nav/Panel"].fn("", Enum.UserInputState.Begin, { KeyCode = Enum.KeyCode.ButtonA, UserInputType = Enum.UserInputType.Gamepad1, Position = roblox.Vector3.new(0, 0, 0) })
+	is(W:Get("s"), true, "and not again if it is sent late")
+	hold()
+	click(root:find("DrawerUI_nav"):find("k"):find("Key"))
+	hold(Enum.KeyCode.ButtonL1)
+	hold(Enum.KeyCode.ButtonL1, Enum.KeyCode.ButtonX)
+	hold()
+	is(W:Get("k.pad"), "ButtonL1+ButtonX", "buttons can be recorded too")
+	B:Open()
+	bound["DrawerUI/nav2/Panel"].fn("", Enum.UserInputState.Begin, { KeyCode = Enum.KeyCode.ButtonB, UserInputType = Enum.UserInputType.Gamepad1, Position = roblox.Vector3.new(0, 0, 0) })
+	hold(Enum.KeyCode.ButtonB)
+	is(`{W:IsOpen()} {B:IsOpen()}`, "true false", "with two open, one press is for one")
+	hold()
+	hold(Enum.KeyCode.ButtonB)
+	is(W:IsOpen(), false, "B closes")
+	is(gui.SelectedObject, item, "the game's menu goes on where it was")
+	is(gui.GuiNavigationEnabled, true, "with its navigation")
+	hold()
+	hold(Enum.KeyCode.F6)
+	is(W:IsOpen(), true, "the key opens too")
+	hold(Enum.KeyCode.F6)
+	bound["DrawerUI/nav/Toggle"].fn("", Enum.UserInputState.Begin, { KeyCode = Enum.KeyCode.F6 })
+	is(W:IsOpen(), true, "once")
+	hold()
+	hold(Enum.KeyCode.F6)
+	is(W:IsOpen(), false, "and closes")
+	hold()
+	hold(Enum.KeyCode.LeftControl, Enum.KeyCode.F6)
+	hold(Enum.KeyCode.F6)
+	is(W:IsOpen(), false, "Ctrl let go first doesn't make it F6")
+	hold()
+	gui.MenuIsOpen = true
+	hold(Enum.KeyCode.F6)
+	is(W:IsOpen(), false, "not over Roblox's own menu")
+	gui.MenuIsOpen, gui.SelectedObject = nil, nil
+	hold()
+	W:Destroy()
+	B:Destroy()
+
 	-- shortcuts while sprinting
 	genv.ran = {}
 	W, K = run([[local W = DrawerUI:CreateWindow({ Title = "c", ToggleKey = "F6" }) local T = W:AddTab({ Name = "t" })

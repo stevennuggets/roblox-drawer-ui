@@ -91,9 +91,9 @@ h.test(function()
 	is(mine.Visible, true, "pinned: stays when the panel closes")
 	is(mine:find("Top").Visible or mine.Active, false, "without buttons, and clicks go through")
 	is(fps.Visible, false, "unpinned: goes")
-	is(h.frame.Count(), 0, "nothing measured while hidden")
+	is(h.frame.Count(), 1, "nothing measured while hidden")
 	click(screen:find("Handle"))
-	is(h.frame.Count(), 1, "measuring while shown")
+	is(h.frame.Count(), 2, "measuring while shown")
 	for _ = 1, 9 do h.frame:Fire(0.01) end
 	h.frame:Fire(0.11)
 	task.wait(1.1)
@@ -111,7 +111,7 @@ h.test(function()
 	is(drawer.Visible, true, "nor does a click on one")
 	click(fps:find("Hide"))
 	is(fps.Visible, false, "hidden with its own button")
-	is(h.frame.Count(), 0, "and not measured any more")
+	is(h.frame.Count(), 1, "and not measured any more")
 
 	-- palette
 	local palette = pages:find("Palette (click a swatch to edit, × removes, + adds)")
@@ -150,6 +150,7 @@ h.test(function()
 	is(gui.GuiNavigationEnabled, true, "Roblox's navigation left alone while closed")
 	local function pad(action, code, state, x, y)
 		local on = bound[ALIAS .. action]
+		if action == "Panel" then input.held[code] = state ~= Enum.UserInputState.End end
 		return on and on.fn("", state or Enum.UserInputState.Begin, { KeyCode = code, Position = roblox.Vector3.new(x or 0, y or 0, 0), UserInputType = Enum.UserInputType.Gamepad1 })
 	end
 	local function tap(code)

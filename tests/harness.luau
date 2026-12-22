@@ -119,6 +119,8 @@ local bound = {}
 local root = newInstance("Folder")
 local input = { InputBegan = signal(), InputChanged = signal(), InputEnded = signal(), TextBoxFocusReleased = signal(), WindowFocusReleased = signal(), GamepadDisconnected = signal(), KeyboardEnabled = true, GetFocusedTextBox = function() return nil end,
 	held = {}, IsKeyDown = function(self, code) return self.held[code] == true end,
+	GetConnectedGamepads = function() return { Enum.UserInputType.Gamepad1 } end,
+	GetGamepadState = function(self) return self.stick or {} end,
 	IsGamepadButtonDown = function(self, _, code) return self.held[code] == true end }
 do -- properties that tell when they change
 	local values = { MouseIconEnabled = true, MouseIcon = "", MouseBehavior = Enum.MouseBehavior.Default }
@@ -172,7 +174,7 @@ env = {
 	workspace = { CurrentCamera = { FieldOfView = 70 } },
 	loadstring = function(source) return luau.load(source, { environment = env }) end,
 	Instance = { new = newInstance },
-	Enum = Enum, UDim = roblox.UDim, UDim2 = roblox.UDim2, Vector2 = roblox.Vector2, Color3 = roblox.Color3, NumberRange = roblox.NumberRange, NumberSequence = roblox.NumberSequence,
+	Enum = Enum, UDim = roblox.UDim, UDim2 = roblox.UDim2, Vector2 = roblox.Vector2, Vector3 = roblox.Vector3, Color3 = roblox.Color3, NumberRange = roblox.NumberRange, NumberSequence = roblox.NumberSequence,
 	typeof = roblox.typeof or typeof,
 	-- Lune has no TweenInfo
 	TweenInfo = { new = function(...) return { ... } end },

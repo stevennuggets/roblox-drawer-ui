@@ -3,7 +3,7 @@ local Config = (function()
 -- Theme tokens, saved-state types and value checks. Nothing in here touches the UI.
 local HttpService = game:GetService("HttpService")
 
-local Config = { Version = "1.12.0" }
+local Config = { Version = "1.13.0" }
 
 local function palette(hex: { [string]: string }): { [string]: Color3 }
 	local colors = {}
@@ -2851,6 +2851,7 @@ local Controller = (function()
 local ContextActionService = game:GetService("ContextActionService")
 local CoreGui = game:GetService("CoreGui")
 local GuiService = game:GetService("GuiService")
+local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
 local UserInputService = game:GetService("UserInputService")
 
@@ -3118,6 +3119,8 @@ local function isPress(input: InputObject): boolean
 	return input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch
 end
 
+-- Above whatever a game binds. Roblox's own actions still come first, see poll.
+local PRIORITY = 1e9
 local PAD_KEYS = {
 	Enum.KeyCode.ButtonA,
 	Enum.KeyCode.ButtonB,
@@ -3921,13 +3924,42 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		end
 	end
 
+	local recordKey: ((state: Enum.UserInputState, input: InputObject) -> ())? = nil
 	local function stopRecording(combo: string?)
 		local stopped = recording
 		if stopped then
 			recording = nil
+			recordKey = nil
 			ContextActionService:UnbindAction(recordAction)
 			stopped.finish(combo)
 		end
+	end
+	-- While Roblox's navigation has something selected in the game, it can keep the buttons from every script.
+	-- So poll also looks at what is held down. seen: what the panel knows of; polled: what it only knows from there.
+	local seen: { [Enum.KeyCode]: boolean }, polled: { [Enum.KeyCode]: boolean } = {}, {}
+	local function isDown(key: Enum.KeyCode): boolean
+		for _, id in UserInputService:GetConnectedGamepads() do
+			if UserInputService:IsGamepadButtonDown(id, key) then
+				return true
+			end
+		end
+		return false
+	end
+	local function seeButtons()
+		for _, key in Config.PadButtons do
+			seen[key], polled[key] = isDown(key), false -- held already: not a new press
+		end
+	end
+	-- Whether poll already passed this one on
+	local function isRepeat(state: Enum.UserInputState, input: InputObject): boolean
+		local key, begin = input.KeyCode, state == Enum.UserInputState.Begin
+		if begin and polled[key] then
+			return true
+		end
+		if state ~= Enum.UserInputState.Change then
+			seen[key], polled[key] = begin, false
+		end
+		return false
 	end
 	-- A button press that a panel acts on isn't also a script's shortcut. Shared, as it can be another window's.
 	local function take(input: InputObject)
@@ -3936,7 +3968,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 	-- Takes every button, so that neither the panel nor the game acts on them. Done when the first one is let go.
 	local function recordPad()
 		local names: { string } = {}
-		ContextActionService:BindActionAtPriority(recordAction, function(_: string, state: Enum.UserInputState, input: InputObject)
+		local function onKey(state: Enum.UserInputState, input: InputObject)
 			local name = input.KeyCode.Name
 			if state == Enum.UserInputState.Begin and not table.find(names, name) then
 				take(input)
@@ -3944,8 +3976,15 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 			elseif state == Enum.UserInputState.End and table.find(names, name) then -- not the A that started this
 				stopRecording(table.concat(names, "+"))
 			end
+		end
+		seeButtons()
+		recordKey = onKey
+		ContextActionService:BindActionAtPriority(recordAction, function(_: string, state: Enum.UserInputState, input: InputObject)
+			if not isRepeat(state, input) then
+				onKey(state, input)
+			end
 			return Enum.ContextActionResult.Sink
-		end, false, Enum.ContextActionPriority.High.Value + 2, table.unpack(Config.PadButtons))
+		end, false, PRIORITY + 2, table.unpack(Config.PadButtons))
 	end
 
 	local show: (open: boolean) -> ()
@@ -4002,7 +4041,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		end
 	end
 
-	local function onPanelKey(_: string, state: Enum.UserInputState, input: InputObject): Enum.ContextActionResult
+	local function panelKey(state: Enum.UserInputState, input: InputObject): Enum.ContextActionResult
 		local key, begin = input.KeyCode, state == Enum.UserInputState.Begin
 		if recording then
 			if begin and key == Enum.KeyCode.ButtonB then
@@ -4054,11 +4093,30 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		return Enum.ContextActionResult.Sink
 	end
 
+	local function onPanelKey(_: string, state: Enum.UserInputState, input: InputObject): Enum.ContextActionResult
+		return if isRepeat(state, input) then Enum.ContextActionResult.Sink else panelKey(state, input)
+	end
+
 	-- Roblox's own gamepad navigation would move a second highlight behind the panel
 	-- It is one switch for all windows: the first to open turns it off, the last to close puts it back.
-	local navigation: { open: number, was: boolean } = shared_.DrawerUINavigation or { open = 0, was = true }
+	local navigation: { open: number, was: boolean, selected: GuiObject? } = shared_.DrawerUINavigation or { open = 0, was = true }
 	shared_.DrawerUINavigation = navigation
 	local holding = false
+	local cleared: GuiObject? = nil
+	-- Every frame, as some games turn it back on or select something again
+	local function keepNavigation()
+		if GuiService.GuiNavigationEnabled then
+			navigation.was = true
+			GuiService.GuiNavigationEnabled = false
+		end
+		local selected = GuiService.SelectedObject
+		if not selected then
+			cleared = nil
+		elseif selected ~= cleared then -- once: with a game that insists, this would go on every frame
+			cleared, navigation.selected = selected, selected
+			GuiService.SelectedObject = nil
+		end
+	end
 	local function holdNavigation(hold: boolean)
 		if not gamepad or hold == holding then
 			return
@@ -4066,15 +4124,20 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		holding = hold
 		if hold then
 			if navigation.open == 0 then
-				navigation.was = GuiService.GuiNavigationEnabled
+				navigation.was, navigation.selected = false, nil
 			end
 			navigation.open += 1
-			GuiService.GuiNavigationEnabled = false
-			GuiService.SelectedObject = nil
+			keepNavigation()
 		else
 			navigation.open -= 1
+			cleared = nil
 			if navigation.open == 0 then
 				GuiService.GuiNavigationEnabled = navigation.was
+				local selected = navigation.selected
+				if selected and not GuiService.SelectedObject and selected:IsDescendantOf(game) then
+					GuiService.SelectedObject = selected -- the game's own menu goes on where it was
+				end
+				navigation.selected = nil
 			end
 		end
 	end
@@ -4098,14 +4161,14 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		if open then
 			applyLayout() -- the screen may have changed size
 			holdNavigation(true)
+			seeButtons()
 			setScrolling(true)
 			local keys: { Enum.KeyCode } = if options.TabKeys == false then {} else { Enum.KeyCode.Q, Enum.KeyCode.E }
 			if gamepad then
 				table.move(PAD_KEYS, 1, #PAD_KEYS, #keys + 1, keys)
 			end
 			if #keys > 0 then
-				local priority = Enum.ContextActionPriority.High.Value
-				ContextActionService:BindActionAtPriority(panelAction, onPanelKey, false, priority, table.unpack(keys))
+				ContextActionService:BindActionAtPriority(panelAction, onPanelKey, false, PRIORITY, table.unpack(keys))
 			end
 		else
 			endDrag()
@@ -4148,16 +4211,124 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		end)
 	end
 
-	-- --- settings ---
+	-- --- opening ---
 	-- With several windows only the newest one gets the press
+	type Rank = { order: number, key: string, pad: string }
+	local ranks: { [string]: Rank } = shared_.DrawerUIRanks or {}
+	shared_.DrawerUIRanks = ranks
+	local rank: Rank = { order = os.clock(), key = "None", pad = "None" }
+	ranks[title] = rank
+	-- Combinations that are held down and have done their work, for all windows. "poll": the press itself may still come
+	local claims: { [string]: string } = shared_.DrawerUIClaims or {}
+	shared_.DrawerUIClaims = claims
+
+	local openKey: Enum.KeyCode? = nil
+	local openButtons: { Enum.KeyCode } = {}
+	local keyWasDown = false
+
+	local function togglePad()
+		if isOpen then
+			show(false)
+			return
+		end
+		show(true)
+		pad.Start()
+		for _, tab in tabs do
+			if tab.name == currentTab then
+				pad.Focus(tab.card)
+			end
+		end
+	end
+	local function toggleKeys()
+		show(not isOpen)
+	end
+	local function pollToggle(kind: "key" | "pad", combo: string, down: boolean, run: () -> ())
+		if not down then
+			claims[combo] = nil
+			return
+		elseif claims[combo] then
+			return
+		end
+		for _, other in ranks do
+			if other.order > rank.order and (other :: any)[kind] == combo then
+				return
+			end
+		end
+		claims[combo] = "poll"
+		if not recording and not GuiService.MenuIsOpen then
+			run()
+		end
+	end
+	local function poll()
+		local taken = shared_.DrawerUITaken
+		if taken and not isDown(taken) then
+			shared_.DrawerUITaken = nil
+		end
+		local key = openKey
+		if key then
+			local down = UserInputService:IsKeyDown(key)
+			-- Only as the key goes down: letting go of Ctrl later must not turn Ctrl+T into T
+			if not down or (not keyWasDown and isPressed(rank.key, key) and not UserInputService:GetFocusedTextBox()) then
+				pollToggle("key", rank.key, down, toggleKeys)
+			end
+			keyWasDown = down
+		end
+		if not gamepad then
+			return
+		end
+		if #openButtons > 0 then
+			local down = true
+			for _, button in openButtons do
+				down = down and isDown(button)
+			end
+			pollToggle("pad", rank.pad, down, togglePad)
+		end
+		if not isOpen or GuiService.MenuIsOpen then
+			return
+		end
+		keepNavigation()
+		local onKey: (state: Enum.UserInputState, input: InputObject) -> () = recordKey or function(state, input)
+			panelKey(state, input)
+		end
+		for _, button in if recordKey then Config.PadButtons else PAD_KEYS do
+			local down = button ~= Enum.KeyCode.Thumbstick1 and isDown(button)
+			if down and shared_.DrawerUITaken == button then
+				seen[button] = true -- a panel has it, maybe another window's
+			elseif down ~= (seen[button] == true) then
+				seen[button], polled[button] = down, down
+				local state = if down then Enum.UserInputState.Begin else Enum.UserInputState.End
+				onKey(state, { KeyCode = button, Position = Vector3.zero, UserInputType = Enum.UserInputType.Gamepad1 } :: any)
+			end
+			if not isOpen then
+				return
+			end
+		end
+		if not recording and GuiService.SelectedObject then -- else the stick's own events arrive
+			local stick: InputObject? = nil
+			for _, id in UserInputService:GetConnectedGamepads() do
+				for _, input in UserInputService:GetGamepadState(id) do
+					if input.KeyCode == Enum.KeyCode.Thumbstick1 and (not stick or input.Position.Magnitude > stick.Position.Magnitude) then
+						stick = input
+					end
+				end
+			end
+			if stick then
+				panelKey(Enum.UserInputState.Change, stick)
+			end
+		end
+	end
+
+	-- --- settings ---
 	local boundPad = "None"
 	local function bindPad()
 		if not gamepad or boundPad == look.PadToggle then
 			return
 		end
 		boundPad = look.PadToggle
+		rank.pad = boundPad
 		ContextActionService:UnbindAction(padAction)
 		local buttons = Config.PadButtonsOf(boundPad)
+		openButtons = buttons
 		if #buttons == 0 then
 			return
 		end
@@ -4167,19 +4338,12 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 				return Enum.ContextActionResult.Pass
 			end
 			take(input)
-			if isOpen then
-				show(false)
-			else
-				show(true)
-				pad.Start()
-				for _, tab in tabs do
-					if tab.name == currentTab then
-						pad.Focus(tab.card)
-					end
-				end
+			if claims[boundPad] ~= "poll" then
+				claims[boundPad] = "event"
+				togglePad()
 			end
 			return Enum.ContextActionResult.Sink
-		end, false, Enum.ContextActionPriority.High.Value + 1, table.unpack(buttons))
+		end, false, PRIORITY + 1, table.unpack(buttons))
 	end
 	local function applyLook()
 		color = table.clone(Config.Palettes[look.Theme])
@@ -4191,17 +4355,20 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		shell.Ring.BackgroundTransparency = if look.PadFocus == "Fill" then Theme.PadTransparency else 1
 		shell.RingStroke.Color = if look.PadFocus == "Fill" then color.Accent else color.Text
 		ContextActionService:UnbindAction(toggleAction)
+		rank.key = look.ToggleKey
 		local key = Config.KeyOf(look.ToggleKey)
+		openKey = if key ~= Enum.KeyCode.None then key else nil
 		if key and key ~= Enum.KeyCode.None then
 			ContextActionService:BindActionAtPriority(toggleAction, function(_: string, state: Enum.UserInputState)
 				if recording or not isPressed(look.ToggleKey, key) then
 					return Enum.ContextActionResult.Pass
 				end
-				if state == Enum.UserInputState.Begin then
-					show(not isOpen)
+				if state == Enum.UserInputState.Begin and claims[look.ToggleKey] ~= "poll" then
+					claims[look.ToggleKey] = "event"
+					toggleKeys()
 				end
 				return Enum.ContextActionResult.Sink
-			end, false, Enum.ContextActionPriority.High.Value, key)
+			end, false, PRIORITY, key)
 		end
 		bindPad()
 		applyLayout()
@@ -4292,6 +4459,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 	gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(applyLayout)
 
 	local connections = {
+		RunService.RenderStepped:Connect(poll),
 		UserInputService.InputBegan:Connect(function(input, processed)
 			if isGamepad(input) then
 				-- Not by whether it was processed: games often use these buttons themselves
@@ -4400,6 +4568,9 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		holdNavigation(false)
 		holdCursor(false)
 		overlays.Destroy()
+		if ranks[title] == rank then
+			ranks[title] = nil
+		end
 		if windows[title] == window then
 			windows[title] = nil :: any
 		end
