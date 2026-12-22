@@ -42,7 +42,7 @@ Methods: `AddTab({ Name, Icon })`, `AddLayoutTab()`, `AddSettingsTab()`, `Open()
 
 Call the two built-in tabs last, so they come after your own:
 
-- **Layout:** drawer or floating window, edge, tab bar side, tab names, one page per tab or one long list, width and height.
+- **Layout:** drawer or floating window, edge, tab bar side, tab sizes and names, one page per tab or one long list, pane sizes, width and height, faded opacity.
 - **Settings:** theme, accent color, size, corner radius, reduce motion, the open / close key, copy, import and reset.
 
 Opens with the key or the button at the top right. Closes with the key, ✕, a click outside, gamepad B, or Escape. Q / E and LB / RB switch tabs.
@@ -50,7 +50,11 @@ Scripts can't take Escape over, so it opens the Roblox menu as well as closing t
 
 Running a script again replaces its window (matched by `Title`). The window stays through respawns.
 
-Drag a floating window by its header. The open button can be dragged too. Over a floating window, Q / E, B and Escape only count while the mouse is on it, so the game keeps its keys.
+Drag the drawer's inner edge, or a floating window's corner, to resize it; double-click there for the default size. ⛶ is fullscreen. A floating window moves by its header, – minimizes it, and ◐ fades it while the mouse is elsewhere. The open button can be dragged too.
+
+A top or bottom drawer, and fullscreen, show every section side by side, each scrolling on its own.
+
+Over a floating window, Q / E, B and Escape only count while the mouse is on it, so the game keeps its keys.
 
 ## Controls
 
@@ -88,4 +92,4 @@ The window goes in `gethui()`, or `CoreGui` if the executor has no `gethui`. Nei
 - `src/BuiltinTabs.luau`: the Layout and Settings tabs
 - `src/Controller.luau`: the API, tweens, input, saving, cleanup
 
-`node build.mjs` bundles them into `dist/DrawerUI.lua`. Test with `lune run tests/smoke` and `lune run tests/playground`. Type-check with `luau-lsp analyze --definitions=globalTypes.d.luau --definitions=executor.d.luau src` ([globalTypes.d.luau](https://github.com/JohnnyMorganz/luau-lsp/blob/main/scripts/globalTypes.d.luau)).
+`node build.mjs` bundles them into `dist/DrawerUI.lua`. Test with `lune run tests/smoke`, `lune run tests/playground` and `lune run tests/layout`. Type-check with `luau-lsp analyze --definitions=globalTypes.d.luau --definitions=executor.d.luau src` ([globalTypes.d.luau](https://github.com/JohnnyMorganz/luau-lsp/blob/main/scripts/globalTypes.d.luau)).

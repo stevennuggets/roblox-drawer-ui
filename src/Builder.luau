@@ -108,15 +108,52 @@ export type Shell = {
 	Drawer: Frame,
 	Scale: UIScale,
 	Header: Frame,
+	Minimize: TextButton,
+	Fade: TextButton,
+	Full: TextButton,
 	Close: TextButton,
+	Main: Frame,
 	Hints: TextLabel,
+	Fader: CanvasGroup,
+	Grip: TextButton,
+	GripLine: Frame,
+	Corner: TextButton,
 	Tabs: ScrollingFrame,
 	TabList: UIListLayout,
+	TabPadding: UIPadding,
 	Divider: Frame,
 	Pages: Frame,
 	Scroll: ScrollingFrame,
+	List: UIListLayout,
 	Cover: Frame,
 }
+
+local function scroller(name: string, children: { Instance }): ScrollingFrame
+	return build(Instance.new("ScrollingFrame"), {
+		Name = name,
+		Size = UDim2.fromScale(1, 1),
+		BackgroundTransparency = 1,
+		BorderSizePixel = 0,
+		CanvasSize = UDim2.new(),
+		AutomaticCanvasSize = Enum.AutomaticSize.Y,
+		ScrollingDirection = Enum.ScrollingDirection.Y,
+		ScrollBarThickness = Size.Scrollbar,
+		ScrollBarImageColor3 = "Track",
+		Selectable = false,
+	}, children)
+end
+
+local function windowButton(name: string, icon: string): TextButton
+	return button({
+		Name = name,
+		Size = UDim2.fromOffset(Size.CloseButton, Size.CloseButton),
+		BackgroundTransparency = 0,
+		BackgroundColor3 = "Card",
+		TextColor3 = "Muted",
+		TextXAlignment = Enum.TextXAlignment.Center,
+		Text = icon,
+	}, { corner() })
+end
 
 -- Sizes and positions that depend on the layout (which edge, where the tabs go) are the controller's: see applyLayout
 function Builder.Shell(title: string, showHints: boolean): Shell
@@ -144,18 +181,15 @@ function Builder.Shell(title: string, showHints: boolean): Shell
 		ZIndex = 2,
 	}), { corner(), border(), padding(0, Space.Row) })
 
-	local close = button({
-		Name = "Close",
-		AnchorPoint = Vector2.new(1, 0.5),
-		Position = UDim2.new(1, -Space.Page, 0.5, 0),
-		Size = UDim2.fromOffset(Size.CloseButton, Size.CloseButton),
-		BackgroundTransparency = 0,
-		BackgroundColor3 = "Card",
-		TextColor3 = "Muted",
-		TextXAlignment = Enum.TextXAlignment.Center,
-		Text = "✕",
-		Modal = true, -- frees the mouse in first person and shift lock while the drawer is open
-	}, { corner() })
+	local minimize, fade, full = windowButton("Minimize", "–"), windowButton("Fade", "◐"), windowButton("Full", "⛶")
+	local close = windowButton("Close", "✕")
+	close.Modal = true -- frees the mouse in first person and shift lock while the drawer is open
+	local buttons = list(Space.Tiny, {
+		FillDirection = Enum.FillDirection.Horizontal,
+		HorizontalAlignment = Enum.HorizontalAlignment.Right,
+		VerticalAlignment = Enum.VerticalAlignment.Center,
+	})
+	local buttonsWidth = Size.CloseButton * 4 + Space.Tiny * 3
 
 	local header = frame({
 		Name = "Header",
@@ -166,36 +200,28 @@ function Builder.Shell(title: string, showHints: boolean): Shell
 		label({
 			Name = "Title",
 			Position = UDim2.fromOffset(Space.Row, 0),
-			Size = UDim2.new(1, -(Size.CloseButton + Space.Page + Space.Row * 2), 1, 0),
+			Size = UDim2.new(1, -(buttonsWidth + Space.Page + Space.Row * 2), 1, 0),
 			Font = Theme.FontBold,
 			TextSize = Theme.TextSize.Title,
 			TextTruncate = Enum.TextTruncate.AtEnd,
 			Text = title,
 		}),
-		close,
+		frame({
+			Name = "Buttons",
+			AnchorPoint = Vector2.new(1, 0),
+			Position = UDim2.new(1, -Space.Page, 0, 0),
+			Size = UDim2.new(0, buttonsWidth, 1, 0),
+		}, { buttons, minimize, fade, full, close }),
 		line(UDim2.new(1, 0, 0, 1), UDim2.new(0, 0, 1, -1)),
 	})
 
-	local function scroller(name: string, children: { Instance }): ScrollingFrame
-		return build(Instance.new("ScrollingFrame"), {
-			Name = name,
-			Size = UDim2.fromScale(1, 1),
-			BackgroundTransparency = 1,
-			BorderSizePixel = 0,
-			CanvasSize = UDim2.new(),
-			AutomaticCanvasSize = Enum.AutomaticSize.Y,
-			ScrollingDirection = Enum.ScrollingDirection.Y,
-			ScrollBarThickness = 0,
-			Selectable = false,
-		}, children)
-	end
-
 	local tabList = list(Space.Tiny)
 	local barPadding = (Size.TabBar - Size.Tab.X) / 2
-	local tabs = scroller("Tabs", { tabList, padding(barPadding, barPadding) })
-	local scroll = scroller("Scroll", { padding(Space.Page, Space.Page), list(Space.Small) })
-	scroll.ScrollBarThickness = Size.Scrollbar
-	scroll:SetAttribute("ScrollBarImageColor3", "Track")
+	local tabPadding = padding(barPadding, barPadding)
+	local tabs = scroller("Tabs", { tabList, tabPadding })
+	tabs.ScrollBarThickness = 0
+	local pageList = list(Space.Small)
+	local scroll = scroller("Scroll", { padding(Space.Page, Space.Page), pageList })
 
 	-- Fading this out over the page is the page's fade-in. A CanvasGroup would do it too, but it blurs text on low graphics settings.
 	local cover = frame({
@@ -222,6 +248,28 @@ function Builder.Shell(title: string, showHints: boolean): Shell
 		Visible = showHints,
 	}, { padding(0, Space.Row) })
 
+	local main = frame({
+		Name = "Main",
+		Position = UDim2.fromOffset(0, Size.Header),
+		Size = UDim2.new(1, 0, 1, -(Size.Header + hintHeight)),
+	}, { tabs, divider, pages })
+
+	-- What resizes it: a drawer's inner edge, a floating window's bottom right corner
+	local gripLine = frame({ Name = "Line", BackgroundColor3 = "Accent" })
+	local grip = button({ Name = "Grip", Selectable = false, ZIndex = 5 }, { gripLine })
+	local resizeCorner = button({
+		Name = "Corner",
+		AnchorPoint = Vector2.new(1, 1),
+		Position = UDim2.fromScale(1, 1),
+		Size = UDim2.fromOffset(Size.Corner, Size.Corner),
+		TextColor3 = "Muted",
+		TextSize = Theme.TextSize.Small,
+		TextXAlignment = Enum.TextXAlignment.Center,
+		Text = "◢",
+		Selectable = false,
+		ZIndex = 5,
+	})
+
 	local scale = Instance.new("UIScale")
 	local drawer = frame({
 		Name = "Drawer",
@@ -234,12 +282,17 @@ function Builder.Shell(title: string, showHints: boolean): Shell
 		scale,
 		border(),
 		header,
-		frame({
-			Name = "Main",
-			Position = UDim2.fromOffset(0, Size.Header),
-			Size = UDim2.new(1, 0, 1, -(Size.Header + hintHeight)),
-		}, { tabs, divider, pages }),
+		main,
 		hints,
+		grip,
+		resizeCorner,
+	})
+	-- Holds the drawer only while fading is on, because a CanvasGroup can blur text on low graphics settings
+	local fader = build(Instance.new("CanvasGroup"), {
+		Name = "Fader",
+		Size = UDim2.fromScale(1, 1),
+		BackgroundTransparency = 1,
+		ZIndex = 3,
 	})
 
 	local gui = build(Instance.new("ScreenGui"), {
@@ -248,7 +301,7 @@ function Builder.Shell(title: string, showHints: boolean): Shell
 		ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
 		ClipToDeviceSafeArea = false, -- lets the dimming reach under a phone's notch
 		DisplayOrder = 100,
-	}, { dim, handle, drawer })
+	}, { dim, handle, fader, drawer })
 
 	return {
 		Gui = gui,
@@ -257,18 +310,29 @@ function Builder.Shell(title: string, showHints: boolean): Shell
 		Drawer = drawer,
 		Scale = scale,
 		Header = header,
+		Minimize = minimize,
+		Fade = fade,
+		Full = full,
 		Close = close,
+		Main = main,
 		Hints = hints,
+		Fader = fader,
+		Grip = grip,
+		GripLine = gripLine,
+		Corner = resizeCorner,
 		Tabs = tabs,
 		TabList = tabList,
+		TabPadding = tabPadding,
 		Divider = divider,
 		Pages = pages,
 		Scroll = scroll,
+		List = pageList,
 		Cover = cover,
 	}
 end
 
-export type Tab = { Button: TextButton, Mark: Frame, Card: Frame }
+-- Pane: holds the card while sections are side by side, each scrolling on its own
+export type Tab = { Button: TextButton, Mark: Frame, Card: Frame, Stroke: UIStroke, Pane: ScrollingFrame }
 
 function Builder.Tab(name: string, icon: string?): Tab
 	local mark = frame({ Name = "Mark", BackgroundColor3 = "Accent" })
@@ -281,6 +345,7 @@ function Builder.Tab(name: string, icon: string?): Tab
 		TextTruncate = Enum.TextTruncate.AtEnd,
 	}, { corner(), mark })
 
+	local stroke = border()
 	local card = frame({
 		Name = name,
 		Size = UDim2.fromScale(1, 0),
@@ -289,7 +354,7 @@ function Builder.Tab(name: string, icon: string?): Tab
 		BackgroundColor3 = "Card",
 	}, {
 		corner(1.5),
-		border(),
+		stroke,
 		list(0),
 		label({
 			Name = "Heading",
@@ -300,7 +365,8 @@ function Builder.Tab(name: string, icon: string?): Tab
 			Text = if icon then `{icon}  {string.upper(name)}` else string.upper(name),
 		}, { padding(0, Space.Row) }),
 	})
-	return { Button = tabButton, Mark = mark, Card = card }
+	local pane = scroller(`{name} pane`, { padding(1, 1) }) -- 1: room for the card's border
+	return { Button = tabButton, Mark = mark, Card = card, Stroke = stroke, Pane = pane }
 end
 
 -- One control's slot in a card: a divider, the row itself, and a cover that greys it out while it's disabled

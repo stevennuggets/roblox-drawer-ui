@@ -2,7 +2,7 @@
 -- Theme tokens, saved-state types and value checks. Nothing in here touches the UI.
 local HttpService = game:GetService("HttpService")
 
-local Config = { Version = "1.1.0" }
+local Config = { Version = "1.2.0" }
 
 local function palette(hex: { [string]: string }): { [string]: Color3 }
 	local colors = {}
@@ -43,7 +43,11 @@ Config.Theme = {
 		Header = 48,
 		Hints = 28,
 		TabBar = 52,
-		NamedTab = 116, -- a tab's width while names are shown
+		NamedTab = 116, -- a tab's width on a side bar while names are shown
+		NameFits = 96, -- a tab on a top or bottom bar shows its name from this width
+		Grip = 10,
+		GripLine = 2,
+		Corner = 14, -- fits beside the hints, inside their margin
 		Tab = Vector2.new(40, 38),
 		TabMark = 2,
 		CloseButton = 28,
@@ -66,16 +70,30 @@ Config.Theme = {
 	Tween = {
 		Slide = TweenInfo.new(0.22, Enum.EasingStyle.Quart, Enum.EasingDirection.Out),
 		Fade = TweenInfo.new(0.2, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
+		Flash = TweenInfo.new(0.7, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
 		Hover = TweenInfo.new(0.12, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
 	},
 	SaveDelay = 0.5, -- changes within this many seconds are saved together
 	ResultTime = 1.2, -- how long a button shows ✓ or ✕
+	DoubleClick = 0.35,
 	ConfirmTime = 3, -- how long a button with Confirm waits for the second press
 }
 
+-- Smallest and largest drawer, in pixels before scaling
+Config.Limits = { Width = NumberRange.new(240, 1600), Height = NumberRange.new(160, 1600) }
+
 export type Point = { x: number, y: number }
 -- window, handle: where the user dragged them
-export type Saved = { values: { [string]: any }, page: string?, open: boolean?, window: Point?, handle: Point? }
+export type Saved = {
+	values: { [string]: any },
+	page: string?,
+	open: boolean?,
+	window: Point?,
+	handle: Point?,
+	full: boolean,
+	minimized: boolean, -- this and fade: only while floating
+	fade: boolean,
+}
 
 -- Both may yield. If Load errors, the window runs on defaults and never calls Save, so it can't overwrite good data.
 export type Store = {
@@ -130,7 +148,15 @@ function Config.CleanSaved(raw: any): Saved
 		open = if type(saved.open) == "boolean" then saved.open else nil,
 		window = cleanPoint(saved.window),
 		handle = cleanPoint(saved.handle),
+		full = saved.full == true,
+		minimized = saved.minimized == true,
+		fade = saved.fade == true,
 	}
+end
+
+-- The width of each of count tabs or panes that fill a space together, but never get smaller than min
+function Config.Share(space: number, count: number, gap: number, min: number): number
+	return math.max(min, math.floor((space - gap * (count - 1)) / count))
 end
 
 -- Each Clean function returns a value the control can hold, or nil if the input doesn't fit it.

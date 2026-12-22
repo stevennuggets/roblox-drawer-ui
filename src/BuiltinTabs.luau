@@ -14,6 +14,13 @@ export type Layout = {
 	Pages: boolean, -- one tab at a time; false: every section in one scrolling list
 	Width: number,
 	Height: number,
+	TabSize: string, -- "Fill" | "Fixed"
+	TabWidth: number, -- fixed size on a top or bottom bar
+	TabHeight: number, -- and on a left or right one
+	Follow: boolean, -- side-by-side panes sit under their tabs, as wide as them
+	PaneWidth: number, -- with fixed tabs, unless panes follow them
+	PaneMin: number,
+	Opacity: number, -- percent, of a faded floating window
 }
 export type Look = {
 	Theme: string, -- a key of Config.Palettes
@@ -33,8 +40,8 @@ export type Actions = {
 local SIDES = { "Right", "Left", "Top", "Bottom" }
 
 -- options for a control that edits target[key]
-local function field(target: any, key: string, apply: () -> (), options: { [string]: any }): any
-	options.Default = target[key]
+local function field(target: any, defaults: any, key: string, apply: () -> (), options: { [string]: any }): any
+	options.Default = defaults[key]
 	options.Flag = `ui{key}`
 	options.Callback = function(value: any)
 		target[key] = value
@@ -43,37 +50,70 @@ local function field(target: any, key: string, apply: () -> (), options: { [stri
 	return options
 end
 
-function BuiltinTabs.Layout(tab: any, layout: Layout, apply: () -> ())
+-- columns: whether sections are side by side right now
+function BuiltinTabs.Layout(tab: any, layout: Layout, defaults: Layout, apply: () -> (), columns: () -> boolean)
 	local function add(method: string, key: string, options: { [string]: any })
-		tab[method](tab, field(layout, key, apply, options))
+		tab[method](tab, field(layout, defaults, key, apply, options))
+	end
+	-- Applied when let go, because these move or resize the slider itself
+	local function addSize(key: string, name: string, min: number, max: number, increment: number, disabled: () -> boolean)
+		add("AddSlider", key, {
+			Name = name, Min = min, Max = max, Increment = increment, Suffix = "px", Live = false, Disabled = disabled,
+		})
 	end
 	local function floating(): boolean
 		return layout.Mode == "Floating"
 	end
+	local function sideBar(): boolean
+		return layout.Tabs == "Left" or layout.Tabs == "Right"
+	end
+	local function sideEdge(): boolean
+		return layout.Edge == "Left" or layout.Edge == "Right"
+	end
 	add("AddDropdown", "Mode", { Name = "Panel", Options = { "Drawer", "Floating" } })
 	add("AddDropdown", "Edge", { Name = "Drawer slides in from", Options = SIDES, Disabled = floating })
 	add("AddDropdown", "Tabs", { Name = "Tab bar", Options = SIDES })
-	add("AddToggle", "TabNames", { Name = "Show tab names" })
-	add("AddToggle", "Pages", { Name = "One page per tab" })
-	-- Live = false: these move the slider itself, so they apply when it is let go
-	add("AddSlider", "Width", {
-		Name = "Width", Min = 240, Max = 1000, Increment = 20, Suffix = "px", Live = false,
+	add("AddDropdown", "TabSize", { Name = "Tab size", Options = { "Fill", "Fixed" } })
+	addSize("TabWidth", "Fixed tab width (top / bottom bar)", 32, 480, 8, function()
+		return layout.TabSize ~= "Fixed" or sideBar()
+	end)
+	addSize("TabHeight", "Fixed tab height (left / right bar)", 24, 240, 2, function()
+		return layout.TabSize ~= "Fixed" or not sideBar()
+	end)
+	add("AddToggle", "TabNames", { Name = "Show tab names when they fit" })
+	add("AddToggle", "Pages", { Name = "One page per tab", Disabled = columns })
+	tab:AddLabel("A top or bottom drawer, and fullscreen, show every section side by side:")
+	add("AddToggle", "Follow", {
+		Name = "Panes follow the tab size (top / bottom bar)",
 		Disabled = function()
-			return not floating() and (layout.Edge == "Top" or layout.Edge == "Bottom")
+			return not columns() or sideBar()
 		end,
 	})
-	add("AddSlider", "Height", {
-		Name = "Height", Min = 200, Max = 1000, Increment = 20, Suffix = "px", Live = false,
+	addSize("PaneWidth", "Pane size (fixed tabs)", 120, 1200, 20, function()
+		return not columns() or layout.TabSize ~= "Fixed" or (layout.Follow and not sideBar())
+	end)
+	addSize("PaneMin", "Minimum pane size", 120, 1200, 20, function()
+		return not columns()
+	end)
+	local width, height = Config.Limits.Width, Config.Limits.Height
+	addSize("Width", "Width", width.Min, width.Max, 1, function()
+		return not floating() and not sideEdge()
+	end)
+	addSize("Height", "Height", height.Min, height.Max, 1, function()
+		return not floating() and sideEdge()
+	end)
+	add("AddSlider", "Opacity", {
+		Name = "Faded opacity (◐)", Min = 10, Max = 100, Increment = 5, Suffix = "%",
 		Disabled = function()
-			return not floating() and (layout.Edge == "Left" or layout.Edge == "Right")
+			return not floating()
 		end,
 	})
-	tab:AddLabel("Drag a floating window by its header. The open button can be dragged too.")
+	tab:AddLabel("Drag the drawer's inner edge, or a floating window's corner, to resize it. Double-click there for the default size. A floating window moves by its header: – minimizes it, ◐ fades it while the mouse is elsewhere.")
 end
 
-function BuiltinTabs.Settings(tab: any, look: Look, actions: Actions)
+function BuiltinTabs.Settings(tab: any, look: Look, defaults: Look, actions: Actions)
 	local function add(method: string, key: string, options: { [string]: any })
-		tab[method](tab, field(look, key, actions.Apply, options))
+		tab[method](tab, field(look, defaults, key, actions.Apply, options))
 	end
 	add("AddDropdown", "Theme", { Name = "Theme", Options = { "Midnight", "Dark", "Light" } })
 	add("AddColorPicker", "Accent", { Name = "Accent color" })

@@ -86,8 +86,9 @@ local function newInstance(class)
 				if value then table.insert(states[value].children, state.proxy) end
 				return
 			end
+			local before = if state.changed[key] then state.real[key] else nil
 			state.real[key] = value
-			if state.changed[key] then task.defer(function() state.changed[key]:Fire() end) end
+			if state.changed[key] and before ~= state.real[key] then task.defer(function() state.changed[key]:Fire() end) end
 		end,
 	})
 	states[state.proxy] = state
@@ -97,7 +98,7 @@ end
 local Enum = roblox.Enum
 local bound = {}
 local root = newInstance("Folder")
-local input = { InputBegan = signal(), InputChanged = signal(), InputEnded = signal(), KeyboardEnabled = true, GetFocusedTextBox = function() return nil end }
+local input = { InputBegan = signal(), InputChanged = signal(), InputEnded = signal(), TextBoxFocusReleased = signal(), KeyboardEnabled = true, GetFocusedTextBox = function() return nil end }
 local gui = { MenuOpened = signal(), ReducedMotionEnabled = false }
 local services = {
 	CoreGui = root,
@@ -134,7 +135,7 @@ env = {
 	workspace = { CurrentCamera = { FieldOfView = 70 } },
 	loadstring = function(source) return luau.load(source, { environment = env }) end,
 	Instance = { new = newInstance },
-	Enum = Enum, UDim = roblox.UDim, UDim2 = roblox.UDim2, Vector2 = roblox.Vector2, Color3 = roblox.Color3,
+	Enum = Enum, UDim = roblox.UDim, UDim2 = roblox.UDim2, Vector2 = roblox.Vector2, Color3 = roblox.Color3, NumberRange = roblox.NumberRange,
 	typeof = roblox.typeof or typeof,
 	-- Lune has no TweenInfo
 	TweenInfo = { new = function(...) return { ... } end },

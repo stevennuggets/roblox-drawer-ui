@@ -115,13 +115,39 @@ export type WindowOptions = {
 	Tabs: string?, -- "Left" (default) | "Right" | "Top" | "Bottom"
 }
 
--- Where the drawer sits on each edge, and which AnchorPoint puts it just off screen or fully in, at any size
-local EDGES = {
-	Right = { at = UDim2.fromScale(1, 0), closed = Vector2.new(0, 0), open = Vector2.new(1, 0) },
-	Left = { at = UDim2.fromScale(0, 0), closed = Vector2.new(1, 0), open = Vector2.new(0, 0) },
-	Top = { at = UDim2.fromScale(0, 0), closed = Vector2.new(0, 1), open = Vector2.new(0, 0) },
-	Bottom = { at = UDim2.fromScale(0, 1), closed = Vector2.new(0, 0), open = Vector2.new(0, 1) },
-} :: { [string]: { at: UDim2, closed: Vector2, open: Vector2 } }
+-- Where the drawer sits on each edge, and which AnchorPoint puts it just off screen or fully in, at any size.
+-- inner: the side of the drawer (0 or 1) that faces the screen. grow: which way dragging that side makes it bigger.
+type Edge = { at: UDim2, closed: Vector2, open: Vector2, inner: number, grow: Vector2 }
+local EDGES: { [string]: Edge } = {
+	Right = {
+		at = UDim2.fromScale(1, 0),
+		closed = Vector2.new(0, 0),
+		open = Vector2.new(1, 0),
+		inner = 0,
+		grow = Vector2.new(-1, 0),
+	},
+	Left = {
+		at = UDim2.fromScale(0, 0),
+		closed = Vector2.new(1, 0),
+		open = Vector2.new(0, 0),
+		inner = 1,
+		grow = Vector2.new(1, 0),
+	},
+	Top = {
+		at = UDim2.fromScale(0, 0),
+		closed = Vector2.new(0, 1),
+		open = Vector2.new(0, 0),
+		inner = 1,
+		grow = Vector2.new(0, 1),
+	},
+	Bottom = {
+		at = UDim2.fromScale(0, 1),
+		closed = Vector2.new(0, 0),
+		open = Vector2.new(0, 1),
+		inner = 0,
+		grow = Vector2.new(0, -1),
+	},
+}
 
 local function onHover(object: GuiObject, paint: (hot: boolean) -> ())
 	local function on()
@@ -155,6 +181,13 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		Pages = true,
 		Width = Theme.Size.Width,
 		Height = Theme.Size.Height,
+		TabSize = "Fill",
+		TabWidth = 48,
+		TabHeight = 38,
+		Follow = false,
+		PaneWidth = 320,
+		PaneMin = 280,
+		Opacity = 35,
 	}
 	local look: BuiltinTabs.Look = {
 		Theme = options.Theme or "Midnight",
@@ -164,6 +197,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		ReduceMotion = false,
 		ToggleKey = options.ToggleKey or Enum.KeyCode.RightControl,
 	}
+	local defaultLayout, defaultLook = table.clone(layout), table.clone(look)
 	assert(EDGES[layout.Edge] and EDGES[layout.Tabs], "DrawerUI: Edge and Tabs are Right, Left, Top or Bottom")
 	assert(layout.Mode == "Drawer" or layout.Mode == "Floating", "DrawerUI: Mode is Drawer or Floating")
 	assert(Config.Palettes[look.Theme], "DrawerUI: Theme is Midnight, Dark or Light")
@@ -187,6 +221,10 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 			store = nil
 		end
 	end
+	-- Dragging resizes the drawer even in a script without a Layout tab, so its size is read here
+	for key, limit in Config.Limits :: { [string]: NumberRange } do
+		(layout :: any)[key] = Config.CleanNumber(saved.values[`ui{key}`], limit.Min, limit.Max, 1) or (layout :: any)[key]
+	end
 	local saving: thread? = nil
 	local function saveNow()
 		saving = nil
@@ -207,7 +245,14 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 	local shell = Builder.Shell(title, UserInputService.KeyboardEnabled)
 	local gui, dim, handle, drawer, scroll = shell.Gui, shell.Dim, shell.Handle, shell.Drawer, shell.Scroll
 
-	type TabRecord = { name: string, select: () -> (), paint: () -> (), layout: () -> (), card: Frame }
+	type TabRecord = {
+		name: string,
+		select: () -> (),
+		paint: () -> (),
+		layout: (size: Vector2, showName: boolean, paneWidth: number) -> (),
+		card: Frame,
+		pane: ScrollingFrame,
+	}
 	type Record = { get: () -> any, set: (value: any) -> (), default: any }
 	local isOpen, destroyed, hovered = false, false, false
 	local tabs: { TabRecord } = {}
@@ -219,6 +264,23 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 	local recording: { key: Enum.KeyCode?, finish: (key: Enum.KeyCode?) -> () }? = nil
 	local toggleAction, panelAction = `DrawerUI/{title}/Toggle`, `DrawerUI/{title}/Panel`
 	local color: { [string]: Color3 } = {}
+
+	local following = false -- the tab bar and the panes scroll as one
+
+	-- Every section side by side, each in its own pane
+	local function columns(): boolean
+		return saved.full or (layout.Mode == "Drawer" and (layout.Edge == "Top" or layout.Edge == "Bottom"))
+	end
+	-- A floating window can stay open over the game, so keys are its own only while the mouse is on it
+	local function aimed(): boolean
+		return layout.Mode ~= "Floating" or saved.full or hovered
+	end
+	-- At least half of it is on screen
+	local function inView(pane: ScrollingFrame): boolean
+		local left, width = pane.AbsolutePosition.X, pane.AbsoluteSize.X
+		local from, to = scroll.AbsolutePosition.X, scroll.AbsolutePosition.X + scroll.AbsoluteSize.X
+		return math.min(left + width, to) - math.max(left, from) >= width / 2
+	end
 
 	local function refresh()
 		for _, run in refreshers do
@@ -283,19 +345,42 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		end
 	end
 
+	local function paintFade()
+		local typing = UserInputService:GetFocusedTextBox()
+		local inUse = hovered or saved.full or drag ~= nil or (typing ~= nil and typing:IsDescendantOf(drawer))
+		tween(shell.Fader, Theme.Tween.Fade, { GroupTransparency = if inUse then 0 else 1 - layout.Opacity / 100 })
+	end
+
+	-- Scrolls just far enough to show all of an object
+	local function reveal(frame: ScrollingFrame, object: GuiObject, axis: Vector2)
+		local low = (object.AbsolutePosition - frame.AbsolutePosition):Dot(axis)
+		local past = low + (object.AbsoluteSize - frame.AbsoluteSize):Dot(axis)
+		local by = if low < 0 then low else math.max(past, 0)
+		if by ~= 0 then
+			tween(frame, Theme.Tween.Slide, { CanvasPosition = frame.CanvasPosition + axis * by })
+		end
+	end
+
 	-- --- dragging: sliders, the floating window, the open button ---
+	local function setScrolling(enabled: boolean)
+		scroll.ScrollingEnabled = enabled
+		for _, tab in tabs do
+			tab.pane.ScrollingEnabled = enabled
+		end
+	end
 	local function startDrag(input: InputObject, move: (position: Vector3) -> (), finish: (() -> ())?)
 		drag = { input = input, move = move, finish = finish }
-		scroll.ScrollingEnabled = false -- a finger on a slider must not scroll the page too
+		setScrolling(false) -- a finger on a slider must not scroll the page too
 	end
 	local function endDrag()
 		local ended = drag
 		if ended then
 			drag = nil
-			scroll.ScrollingEnabled = true
+			setScrolling(true)
 			if ended.finish then
 				ended.finish()
 			end
+			paintFade()
 		end
 	end
 	local function isDragInput(input: InputObject, mouseType: Enum.UserInputType): boolean
@@ -351,19 +436,32 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		if slide then
 			slide:Cancel() -- it may be heading for the old edge
 		end
-		local floating = layout.Mode == "Floating"
-		local scale, screen, size = look.Scale / 100, gui.AbsoluteSize, Theme.Size
-		local across = layout.Edge == "Top" or layout.Edge == "Bottom"
+		local size, space = Theme.Size, Theme.Space
+		local full, floating = saved.full, layout.Mode == "Floating"
+		local minimized = floating and saved.minimized and not full
+		local edge = EDGES[layout.Edge]
+		local across = edge.grow.X == 0
+
+		-- the drawer, sized before scaling so that the scaled one fits the screen
+		local scale, screen = look.Scale / 100, gui.AbsoluteSize
+		local width, height = screen.X / scale, screen.Y / scale
+		if not full and (floating or not across) then
+			width = math.min(width, layout.Width)
+		end
+		if minimized then
+			height = size.Header
+		elseif not full and (floating or across) then
+			height = math.min(height, layout.Height)
+		end
 		shell.Scale.Scale = scale
-		-- Before scaling, so that the scaled drawer fits the screen
-		drawer.Size = UDim2.fromOffset(
-			if across and not floating then screen.X / scale else math.min(layout.Width, screen.X / scale),
-			if across or floating then math.min(layout.Height, screen.Y / scale) else screen.Y / scale
-		)
+		drawer.Size = UDim2.fromOffset(width, height)
+		local parent: Instance = if floating and saved.fade then shell.Fader else gui
+		if drawer.Parent ~= parent then
+			drawer.Parent = parent
+		end
 		if floating then
-			place(drawer, saved.window or { x = screen.X, y = size.FloatTop })
+			place(drawer, if full then { x = 0, y = 0 } else saved.window or { x = screen.X, y = size.FloatTop })
 		else
-			local edge = EDGES[layout.Edge]
 			drawer.Position = edge.at
 			drawer.AnchorPoint = if isOpen then edge.open else edge.closed
 		end
@@ -376,6 +474,19 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 			handle.AnchorPoint = Vector2.new(1, 0)
 			handle.Position = UDim2.new(1, -size.HandleMargin, 0, size.HandleMargin)
 		end
+
+		shell.Main.Visible = not minimized
+		shell.Hints.Visible = not minimized and UserInputService.KeyboardEnabled
+		shell.Minimize.Visible = floating and not full
+		shell.Fade.Visible = floating
+		shell.Corner.Visible = floating and not full and not minimized
+		shell.Grip.Visible = not floating and not full
+		shell.Grip.AnchorPoint = if across then Vector2.new(0, 0.5) else Vector2.new(0.5, 0)
+		shell.Grip.Position = if across then UDim2.fromScale(0, edge.inner) else UDim2.fromScale(edge.inner, 0)
+		shell.Grip.Size = if across then UDim2.new(1, 0, 0, size.Grip) else UDim2.new(0, size.Grip, 1, 0)
+		shell.GripLine.AnchorPoint = Vector2.new(0.5, 0.5)
+		shell.GripLine.Position = UDim2.fromScale(0.5, 0.5)
+		shell.GripLine.Size = if across then UDim2.new(1, 0, 0, size.GripLine) else UDim2.new(0, size.GripLine, 1, 0)
 
 		-- the tab bar takes one side of the drawer, the page the rest
 		local side = layout.Tabs
@@ -395,23 +506,105 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 			shell.Divider.Size = UDim2.new(1, 0, 0, 1)
 			shell.Pages.Position, shell.Pages.Size = UDim2.fromOffset(0, (1 - along) * bar), UDim2.new(1, 0, 1, -bar)
 		end
+		local axis = if upright then "Y" else "X"
 		shell.TabList.FillDirection = if upright then Enum.FillDirection.Vertical else Enum.FillDirection.Horizontal
-		shell.Tabs.ScrollingDirection = if upright then Enum.ScrollingDirection.Y else Enum.ScrollingDirection.X
-		shell.Tabs.AutomaticCanvasSize = if upright then Enum.AutomaticSize.Y else Enum.AutomaticSize.X
+		shell.Tabs.ScrollingDirection = (Enum.ScrollingDirection :: any)[axis]
+		shell.Tabs.AutomaticCanvasSize = (Enum.AutomaticSize :: any)[axis]
+
+		-- panes side by side, or one column of cards
+		local cols, fixed = columns(), layout.TabSize == "Fixed"
+		following = cols and layout.Follow and not upright
+		scroll.ScrollingDirection = if cols then Enum.ScrollingDirection.X else Enum.ScrollingDirection.Y
+		scroll.AutomaticCanvasSize = if cols then Enum.AutomaticSize.X else Enum.AutomaticSize.Y
+		shell.List.FillDirection = if cols then Enum.FillDirection.Horizontal else Enum.FillDirection.Vertical
+		local paneWidth = if not fixed
+			then Config.Share(width - (if upright then bar else 0) - space.Page * 2, #tabs, space.Small, layout.PaneMin)
+			else math.max(if following then layout.TabWidth else layout.PaneWidth, layout.PaneMin)
+
+		-- tabs: under a following bar, the same widths, gaps and margins as the panes
+		local margin = if following then space.Page else (size.TabBar - size.Tab.X) / 2
+		local gap = if following then space.Small else space.Tiny
+		shell.TabList.Padding = UDim.new(0, gap)
+		shell.TabPadding.PaddingLeft, shell.TabPadding.PaddingRight = UDim.new(0, margin), UDim.new(0, margin)
+		local length = if following
+			then paneWidth
+			elseif fixed then (if upright then layout.TabHeight else layout.TabWidth)
+			else Config.Share(
+				(if upright then height - size.Header - shell.Hints.Size.Y.Offset else width) - margin * 2,
+				#tabs,
+				gap,
+				if upright then size.Tab.Y else size.Tab.X
+			)
+		local tabSize = if upright then Vector2.new(bar - margin * 2, length) else Vector2.new(length, size.Tab.Y)
+		local showName = layout.TabNames and (upright or length >= size.NameFits)
 		for _, tab in tabs do
-			tab.layout()
+			tab.layout(tabSize, showName, paneWidth)
 			tab.paint()
 		end
+		paintFade()
 		refresh()
 	end
 
-	-- --- open and close ---
-	local function stepTab(by: number)
-		for index, tab in tabs do
-			if tab.name == currentTab then
-				tabs[(index - 1 + by) % #tabs + 1].select()
+	-- --- resizing ---
+	local function setSize(key: string, value: number)
+		local limit = (Config.Limits :: any)[key]
+		local clean = Config.CleanNumber(value, limit.Min, limit.Max, 1) :: number
+		local record = records[`ui{key}`]
+		if record then
+			record.set(clean) -- so the slider in the Layout tab follows
+		end
+		(layout :: any)[key] = clean
+		saved.values[`ui{key}`] = clean
+		queueSave()
+	end
+
+	-- grow: how many pixels wider and taller it gets for each pixel dragged right and down
+	local function resizer(grip: GuiObject, grow: () -> Vector2)
+		local pressedAt = -math.huge
+		grip.InputBegan:Connect(function(input)
+			if not isPress(input) then
 				return
 			end
+			local by = grow()
+			local function resize(newWidth: number, newHeight: number)
+				if by.X ~= 0 then
+					setSize("Width", newWidth)
+				end
+				if by.Y ~= 0 then
+					setSize("Height", newHeight)
+				end
+				applyLayout()
+			end
+			if os.clock() - pressedAt < Theme.DoubleClick then
+				resize(defaultLayout.Width, defaultLayout.Height)
+				return
+			end
+			pressedAt = os.clock()
+			if layout.Mode == "Floating" then
+				saved.window = { x = drawer.Position.X.Offset, y = drawer.Position.Y.Offset } -- resizing must not move it
+			end
+			local from, start = input.Position, drawer.Size
+			startDrag(input, function(position)
+				local moved = (position - from) / shell.Scale.Scale
+				resize(start.X.Offset + moved.X * by.X, start.Y.Offset + moved.Y * by.Y)
+			end)
+		end)
+	end
+
+	-- --- open and close ---
+	-- From the last tab picked. If its pane was scrolled out of sight, from the first or last one in sight.
+	local function stepTab(by: number)
+		local at: number? = nil
+		for index, tab in tabs do
+			if tab.name == currentTab and (not columns() or inView(tab.pane)) then
+				at = index
+				break
+			elseif columns() and inView(tab.pane) and (by > 0 or not at) then
+				at = index
+			end
+		end
+		if at then
+			tabs[(at - 1 + by) % #tabs + 1].select()
 		end
 	end
 
@@ -426,8 +619,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 	local show: (open: boolean) -> ()
 
 	local function onPanelKey(_: string, state: Enum.UserInputState, input: InputObject): Enum.ContextActionResult
-		-- A floating window can stay open over the game, so there the keys are its own only while the mouse is on it
-		if recording or (layout.Mode == "Floating" and not hovered) then
+		if recording or not aimed() then
 			return Enum.ContextActionResult.Pass
 		end
 		if state == Enum.UserInputState.Begin then
@@ -527,7 +719,43 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 	dim.Activated:Connect(function()
 		show(false)
 	end)
-	shell.Close.Activated:Connect(function()
+	-- The buttons in the header. isOn: lights the ones that switch something.
+	local function windowButton(button: TextButton, isOn: () -> boolean, click: () -> ())
+		local hot = false
+		local function paint()
+			tween(button, Theme.Tween.Hover, {
+				BackgroundColor3 = if hot then color.Hover else color.Card,
+				TextColor3 = if isOn() then color.Accent elseif hot then color.Text else color.Muted,
+			})
+		end
+		table.insert(painters, paint)
+		onHover(button, function(value)
+			hot = value
+			paint()
+		end)
+		button.Activated:Connect(function()
+			if os.clock() - draggedAt > 0.25 then
+				click()
+				paint()
+			end
+		end)
+	end
+	local function windowSwitch(button: TextButton, key: string)
+		local state = saved :: any
+		windowButton(button, function()
+			return state[key]
+		end, function()
+			state[key] = not state[key]
+			queueSave()
+			applyLayout()
+		end)
+	end
+	windowSwitch(shell.Minimize, "minimized")
+	windowSwitch(shell.Fade, "fade")
+	windowSwitch(shell.Full, "full")
+	windowButton(shell.Close, function()
+		return false
+	end, function()
 		show(false)
 	end)
 	handle.Activated:Connect(function()
@@ -537,9 +765,20 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 	end)
 	drawer.MouseEnter:Connect(function()
 		hovered = true
+		paintFade()
 	end)
 	drawer.MouseLeave:Connect(function()
 		hovered = false
+		paintFade()
+	end)
+	resizer(shell.Grip, function()
+		return EDGES[layout.Edge].grow
+	end)
+	resizer(shell.Corner, function()
+		return Vector2.one
+	end)
+	onHover(shell.Grip, function(hot)
+		tween(shell.GripLine, Theme.Tween.Hover, { BackgroundTransparency = if hot then 0 else 1 })
 	end)
 	draggable(handle, handle, function()
 		return true
@@ -547,17 +786,11 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		saved.handle = point
 	end)
 	draggable(shell.Header, drawer, function()
-		return layout.Mode == "Floating"
+		return layout.Mode == "Floating" and not saved.full
 	end, function(point)
 		saved.window = point
 	end)
 	hoverBox(handle)
-	onHover(shell.Close, function(hot)
-		tween(shell.Close, Theme.Tween.Hover, {
-			BackgroundColor3 = if hot then color.Hover else color.Card,
-			TextColor3 = if hot then color.Text else color.Muted,
-		})
-	end)
 	gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(applyLayout)
 
 	local pressed: { (key: Enum.KeyCode) -> () } = {} -- keybinds
@@ -589,9 +822,10 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 				stopRecording(if clear then Enum.KeyCode.None else input.KeyCode)
 			end
 		end),
+		UserInputService.TextBoxFocusReleased:Connect(paintFade),
 		-- Roblox keeps Escape for its own menu and scripts can't take it over, so close when that menu opens
 		GuiService.MenuOpened:Connect(function()
-			if layout.Mode ~= "Floating" or hovered then
+			if aimed() then
 				show(false)
 			else
 				stopRecording(nil)
@@ -632,7 +866,28 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 			end
 		end
 	end
+	local function paintTabs()
+		if columns() then -- the lit tabs are the panes in sight
+			for _, tab in tabs do
+				tab.paint()
+			end
+		end
+	end
+	scroll:GetPropertyChangedSignal("AbsoluteCanvasSize"):Connect(paintTabs)
+	scroll:GetPropertyChangedSignal("AbsoluteWindowSize"):Connect(paintTabs)
+	shell.Tabs:GetPropertyChangedSignal("CanvasPosition"):Connect(function()
+		if following then
+			scroll.CanvasPosition = shell.Tabs.CanvasPosition
+		end
+	end)
 	scroll:GetPropertyChangedSignal("CanvasPosition"):Connect(function()
+		if following then
+			shell.Tabs.CanvasPosition = scroll.CanvasPosition
+		end
+		if columns() then
+			paintTabs()
+			return
+		end
 		if layout.Pages or jumping then
 			return
 		end
@@ -653,30 +908,40 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 			assert(other.name ~= name, `DrawerUI: there is already a tab called "{name}"`)
 		end
 		local built = Builder.Tab(name, icon)
-		local card = built.Card
+		local card, pane = built.Card, built.Pane
 		built.Button.LayoutOrder = #tabs + 1
 		built.Button.Parent = shell.Tabs
 		card.LayoutOrder = #tabs + 1
 		card.Parent = scroll
+		pane.LayoutOrder = #tabs + 1
+		pane.Parent = scroll
 		skin(built.Button)
 		skin(card)
+		skin(pane)
 
 		local hot = false
 		local function paintTab()
-			local on = currentTab == name
+			local cols = columns()
+			local on = if cols then inView(pane) else currentTab == name
 			tween(built.Button, Theme.Tween.Hover, {
 				BackgroundColor3 = if on or hot then color.Hover else color.Background,
 				TextColor3 = if on or hot then color.Text else color.Muted,
 			})
 			built.Mark.BackgroundTransparency = if on then 0 else 1
-			card.Visible = on or not layout.Pages
+			card.Visible = on or cols or not layout.Pages
 		end
-		local function layoutTab()
-			local size, side, names = Theme.Size, layout.Tabs, layout.TabNames
+		local function layoutTab(tabSize: Vector2, showName: boolean, paneWidth: number)
+			local size, side, cols = Theme.Size, layout.Tabs, columns()
 			local letter = icon or string.sub(name, 1, utf8.offset(name, 2) :: number - 1)
-			built.Button.Size = UDim2.fromOffset(if names then size.NamedTab else size.Tab.X, size.Tab.Y)
-			built.Button.Text = if names then (if icon then `{icon} {name}` else name) else letter
-			built.Button.TextSize = if names then Theme.TextSize.Small else Theme.TextSize.Icon
+			built.Button.Size = UDim2.fromOffset(tabSize.X, tabSize.Y)
+			built.Button.Text = if showName then (if icon then `{icon} {name}` else name) else letter
+			built.Button.TextSize = if showName then Theme.TextSize.Small else Theme.TextSize.Icon
+			pane.Visible = cols
+			pane.Size = UDim2.new(0, paneWidth, 1, 0)
+			local parent = if cols then pane else scroll
+			if card.Parent ~= parent then
+				card.Parent = parent
+			end
 			-- the mark is on the tab's edge that faces out of the drawer; on a top bar, the one that faces the page
 			local upright = side == "Left" or side == "Right"
 			local far = if side == "Right" or side == "Top" then 1 else 0
@@ -692,6 +957,16 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		local function select()
 			local other = currentTab ~= name
 			light(name)
+			if not following then
+				local upright = layout.Tabs == "Left" or layout.Tabs == "Right"
+				reveal(shell.Tabs, built.Button, if upright then Vector2.yAxis else Vector2.xAxis)
+			end
+			if columns() then
+				reveal(scroll, pane, Vector2.xAxis)
+				built.Stroke.Color = color.Accent
+				tween(built.Stroke, Theme.Tween.Flash, { Color = color.Border })
+				return
+			end
 			if layout.Pages then
 				if other then
 					scroll.CanvasPosition = Vector2.zero
@@ -713,7 +988,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 			saved.page = name
 			queueSave()
 		end
-		table.insert(tabs, { name = name, select = selectByUser, paint = paintTab, layout = layoutTab, card = card })
+		table.insert(tabs, { name = name, select = selectByUser, paint = paintTab, layout = layoutTab, card = card, pane = pane })
 		table.insert(painters, paintTab)
 		built.Button.Activated:Connect(selectByUser)
 		if not currentTab or saved.page == name then
@@ -1074,10 +1349,10 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 
 	window.AddTab = addTab
 	window.AddLayoutTab = function()
-		BuiltinTabs.Layout(addTab(nil, { Name = "Layout", Icon = "🧩" }), layout, applyLayout)
+		BuiltinTabs.Layout(addTab(nil, { Name = "Layout", Icon = "🧩" }), layout, defaultLayout, applyLayout, columns)
 	end
 	window.AddSettingsTab = function()
-		BuiltinTabs.Settings(addTab(nil, { Name = "Settings", Icon = "🛠️" }), look, {
+		BuiltinTabs.Settings(addTab(nil, { Name = "Settings", Icon = "🛠️" }), look, defaultLook, {
 			Apply = applyLook,
 			Export = function()
 				local values = {}
@@ -1093,11 +1368,14 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 			end,
 			Reset = function()
 				saved.window, saved.handle = nil, nil
+				saved.full, saved.minimized, saved.fade = false, false, false
+				setSize("Width", defaultLayout.Width)
+				setSize("Height", defaultLayout.Height)
 				for _, record in records do
 					record.set(record.default)
 				end
 				queueSave()
-				applyLayout()
+				applyLook()
 			end,
 		})
 	end
