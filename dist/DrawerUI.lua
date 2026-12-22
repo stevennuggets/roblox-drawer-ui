@@ -3,7 +3,7 @@ local Config = (function()
 -- Theme tokens, saved-state types and value checks. Nothing in here touches the UI.
 local HttpService = game:GetService("HttpService")
 
-local Config = { Version = "1.24.1" }
+local Config = { Version = "1.24.2" }
 
 local function palette(hex: { [string]: string }): { [string]: Color3 }
 	local colors = {}
@@ -771,7 +771,7 @@ function Sounds.Stays(value: string): boolean
 end
 
 type Sounds = {
-	Play: (effect: string) -> (),
+	Play: (effect: string, always: boolean?) -> (), -- always: also one that is held back below
 	DefaultName: (effect: string) -> string, -- what plays while nothing is picked for it
 	PackVolume: (effect: string) -> number, -- in percent
 	SavePack: () -> (), -- writes what plays now, and how loud, to the pack's pack.json. Errors if it can't.
@@ -965,9 +965,9 @@ function Sounds.New(parent: Instance, settings: Settings, own: { [string]: strin
 		player:Play()
 		playedAt = os.clock()
 	end
-	local function play(effect: string)
+	local function play(effect: string, always: boolean?)
 		-- These come in a stream, and must not replace the others
-		if (effect == "Slide" or effect == "Hover") and (pending or os.clock() - playedAt < Theme.SoundGap) then
+		if not always and (effect == "Slide" or effect == "Hover") and (pending or os.clock() - playedAt < Theme.SoundGap) then
 			return
 		end
 		if not pending then
@@ -991,7 +991,7 @@ function Sounds.New(parent: Instance, settings: Settings, own: { [string]: strin
 			return problem
 		end,
 		Preview = function(effect, failed)
-			play(effect)
+			play(effect, true)
 			task.delay(Theme.SoundWait, function()
 				local player = players[effect]
 				if player and player.Parent and player.SoundId == idOf(effect) and not player.IsLoaded then
@@ -3298,7 +3298,7 @@ type Context = {
 	hoverBox: (box: TextButton) -> (lit: boolean) -> (),
 	onHover: (object: GuiObject, paint: (hot: boolean) -> ()) -> (),
 	destroyed: () -> boolean,
-	playSound: (effect: string) -> (),
+	playSound: (effect: string, always: boolean?) -> (),
 }
 type Messages = {
 	Toast: (message: string, level: string?, seconds: number?) -> (),
@@ -4039,7 +4039,7 @@ function BuiltinTabs.Sounds(tab: any, settings: Sounds.Settings, defaults: Sound
 				Callback = function(value: number)
 					if settings[volumeKey] ~= value then
 						settings[volumeKey] = value
-						sounds.Play(effect.key)
+						sounds.Play(effect.key, true)
 					end
 				end,
 			},

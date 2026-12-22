@@ -187,7 +187,7 @@ function Sounds.Stays(value: string): boolean
 end
 
 export type Sounds = {
-	Play: (effect: string) -> (),
+	Play: (effect: string, always: boolean?) -> (), -- always: also one that is held back below
 	DefaultName: (effect: string) -> string, -- what plays while nothing is picked for it
 	PackVolume: (effect: string) -> number, -- in percent
 	SavePack: () -> (), -- writes what plays now, and how loud, to the pack's pack.json. Errors if it can't.
@@ -381,9 +381,9 @@ function Sounds.New(parent: Instance, settings: Settings, own: { [string]: strin
 		player:Play()
 		playedAt = os.clock()
 	end
-	local function play(effect: string)
+	local function play(effect: string, always: boolean?)
 		-- These come in a stream, and must not replace the others
-		if (effect == "Slide" or effect == "Hover") and (pending or os.clock() - playedAt < Theme.SoundGap) then
+		if not always and (effect == "Slide" or effect == "Hover") and (pending or os.clock() - playedAt < Theme.SoundGap) then
 			return
 		end
 		if not pending then
@@ -407,7 +407,7 @@ function Sounds.New(parent: Instance, settings: Settings, own: { [string]: strin
 			return problem
 		end,
 		Preview = function(effect, failed)
-			play(effect)
+			play(effect, true)
 			task.delay(Theme.SoundWait, function()
 				local player = players[effect]
 				if player and player.Parent and player.SoundId == idOf(effect) and not player.IsLoaded then

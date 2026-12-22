@@ -20,7 +20,7 @@ export type Context = {
 	hoverBox: (box: TextButton) -> (lit: boolean) -> (),
 	onHover: (object: GuiObject, paint: (hot: boolean) -> ()) -> (),
 	destroyed: () -> boolean,
-	playSound: (effect: string) -> (),
+	playSound: (effect: string, always: boolean?) -> (),
 }
 export type Messages = {
 	Toast: (message: string, level: string?, seconds: number?) -> (),

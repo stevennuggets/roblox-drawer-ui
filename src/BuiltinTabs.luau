@@ -304,7 +304,7 @@ function BuiltinTabs.Sounds(tab: any, settings: Sounds.Settings, defaults: Sound
 				Callback = function(value: number)
 					if settings[volumeKey] ~= value then
 						settings[volumeKey] = value
-						sounds.Play(effect.key)
+						sounds.Play(effect.key, true)
 					end
 				end,
 			},
