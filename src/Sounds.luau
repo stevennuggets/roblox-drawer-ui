@@ -115,7 +115,7 @@ local function namesIn(folder: string): { string }
 end
 
 -- A pack is a folder in the sounds folder. Its pack.json has a sound for each effect: { "Click": "pop.mp3", "Open": 123456789 }
--- Without one, or for what isn't in it, files named after the effects count: Click.mp3
+-- What isn't in it is silent. Without one, files named after the effects count: Click.mp3
 function Sounds.Packs(): { string }
 	local packs: { string } = {}
 	for _, name in if Sounds.Folder then namesIn(Sounds.Folder) else {} do
@@ -198,6 +198,10 @@ function Sounds.New(parent: Instance, settings: Settings, own: { [string]: strin
 		if list ~= nil and type(list) ~= "table" then
 			problem = "its pack.json can't be read. Check the quotes, commas and brackets."
 			list = nil
+		elseif list then
+			for _, effect in Sounds.Effects do
+				pack[effect.key] = "None" -- what it doesn't have is silent
+			end
 		end
 		for key, value in (list or {}) :: { [any]: any } do
 			local effect = effectOf(tostring(key))

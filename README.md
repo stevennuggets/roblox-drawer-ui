@@ -3,7 +3,7 @@
 A slide-in settings drawer for Roblox scripts, ported from [userscript-drawer-ui](https://github.com/stevennuggets/userscript-drawer-ui). One file, loaded with `loadstring`.
 
 ```lua
-local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.20.0/dist/DrawerUI.lua"))()
+local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.21.0/dist/DrawerUI.lua"))()
 
 local Window = DrawerUI:CreateWindow({ Title = "My menu", Store = DrawerUI.FileStore("my-menu") })
 local Main = Window:AddTab({ Name = "Main", Icon = "🏠" })
@@ -139,9 +139,9 @@ A sound pack changes all of them at once. It is a folder in `DrawerUI/sounds` wi
 }
 ```
 
-Each is a file in the pack's folder, a Roblox sound ID, a name from the list, or `None`. A pack with only IDs and names needs no sound files. Without a `pack.json`, or for what isn't in it, files named after the effects count: `Click.mp3`, `Open.ogg`.
+Each is a file in the pack's folder, a Roblox sound ID, a name from the list, or `None`. A pack with only IDs and names needs no sound files. What isn't in the `pack.json`, or can't be found, is silent. Without a `pack.json`, files named after the effects count (`Click.mp3`, `Open.ogg`), and the other effects keep their defaults.
 
-The user picks it at the top of the Sounds tab. An effect that the pack leaves out keeps its default, and one the user picked a sound for keeps that. To share a pack, share the folder. Packs and files need an executor with `listfiles` and `getcustomasset`.
+The user picks it at the top of the Sounds tab. An effect the user picked a sound for keeps that. To share a pack, share the folder. Packs and files need an executor with `listfiles` and `getcustomasset`.
 
 A script can start with other sounds, or with none:
 
@@ -293,7 +293,7 @@ My script:
 Every built-in tab, with one control as an example. Fill in the tabs in the middle.
 
 ```lua
-local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.20.0/dist/DrawerUI.lua"))()
+local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.21.0/dist/DrawerUI.lua"))()
 
 local Window = DrawerUI:CreateWindow({
 	Title = "My script", -- unique per script: running it again replaces the window with this title
@@ -419,6 +419,7 @@ Settings saved by the other library aren't read. The user sets them once more, o
 
 A script keeps the version in its loadstring line until you change that line. From 1.6 or older, that line has `main` in it and always loads the newest version: replace it with the template's. When you update, check these:
 
+- **1.21:** none. What a `pack.json` leaves out is silent now, not the default sound.
 - **1.20:** none. New: a sound pack can have a `pack.json`.
 - **1.19:** none. New: sound packs in the Sounds tab.
 - **1.18:** none. The panel makes sounds now, which the user can turn off in Settings. New: `AddSoundsTab`; add it before `AddSettingsTab`.
