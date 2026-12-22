@@ -3,7 +3,7 @@ local Config = (function()
 -- Theme tokens, saved-state types and value checks. Nothing in here touches the UI.
 local HttpService = game:GetService("HttpService")
 
-local Config = { Version = "1.23.1" }
+local Config = { Version = "1.24.0" }
 
 local function palette(hex: { [string]: string }): { [string]: Color3 }
 	local colors = {}
@@ -584,10 +584,14 @@ end)()
 
 local Sounds = (function()
 -- The sound effects, and which sound each one is: one from the list below, a Roblox sound ID, or a file of the user's.
+local HttpService = game:GetService("HttpService")
+
 
 local Theme = Config.Theme
 
 local Sounds = {}
+
+Sounds.MaxVolume = 200 -- of one effect, in percent
 
 -- What makes a sound, in the order of the Sounds tab
 Sounds.Effects = {
@@ -655,12 +659,13 @@ local MOST = 20 -- times louder or quieter
 -- nil without the functions that files need
 Sounds.Folder = if listfiles and getcustomasset and isfolder and makefolder then Config.SoundFolder else nil :: string?
 
--- Sounds: on or off. SoundEven: plays the user's own sounds equally loud. OwnSounds: the user's list. SoundPack: a folder's name, or "". Sound<key>: what is picked for an effect, "" for its default.
+-- Sounds: on or off. SoundEven: plays the user's own sounds equally loud. OwnSounds: the user's list. SoundPack: a folder's name, or "". Sound<key>: what is picked for an effect, "" for its default. Volume<key>: percent.
 type Settings = { [string]: any }
 function Sounds.Defaults(): Settings
 	local settings: Settings = { Sounds = true, SoundVolume = 50, OwnSounds = "", SoundPack = "", SoundEven = true }
 	for _, effect in Sounds.Effects do
 		settings[`Sound{effect.key}`] = ""
+		settings[`Volume{effect.key}`] = 100
 	end
 	return settings
 end
@@ -705,7 +710,7 @@ local function namesIn(folder: string): { string }
 end
 
 -- A pack is a folder in the sounds folder. Its pack.json has a sound for each effect: { "Click": "pop.mp3", "Open": 123456789 }
--- What isn't in it is silent. Without one, files named after the effects count: Click.mp3
+-- Or with a volume in percent: "Click": { "Sound": "pop.mp3", "Volume": 80 }. What isn't in it is silent. Without one, files named after the effects count: Click.mp3
 function Sounds.Packs(): { string }
 	local packs: { string } = {}
 	for _, name in if Sounds.Folder then namesIn(Sounds.Folder) else {} do
@@ -767,6 +772,8 @@ end
 type Sounds = {
 	Play: (effect: string) -> (),
 	DefaultName: (effect: string) -> string, -- what plays while nothing is picked for it
+	PackVolume: (effect: string) -> number, -- in percent
+	SavePack: () -> (), -- writes what plays now, and how loud, to the pack's pack.json. Errors if it can't.
 	LoadPack: () -> string?, -- the one in the settings. Returns what is wrong with it.
 	Preview: (effect: string, failed: () -> ()) -> (), -- failed: runs if the sound hasn't loaded after a while
 }
@@ -784,8 +791,10 @@ function Sounds.New(parent: Instance, settings: Settings, own: { [string]: strin
 		defaults[key] = value
 	end
 	local pack: { [string]: string | number } = {} -- its sounds, by effect
+	local packVolumes: { [string]: number } = {}
 	local function loadPack(): string?
 		table.clear(pack)
+		table.clear(packVolumes)
 		local folder = settings.SoundPack
 		if not Sounds.Folder or folder == "" then
 			return nil
@@ -808,11 +817,20 @@ function Sounds.New(parent: Instance, settings: Settings, own: { [string]: strin
 		end
 		for key, value in (list or {}) :: { [any]: any } do
 			local effect = effectOf(tostring(key))
+			local volume: number? = 100
+			if type(value) == "table" then
+				volume = Config.CleanNumber(value.Volume or value.volume or 100, 0, Sounds.MaxVolume, 5)
+				value = value.Sound or value.sound
+			end
 			local sound = if type(value) == "string" and isFile(value) then `{folder}/{value}` else value
 			if not effect then
 				problem = problem or `"{key}" in its pack.json isn't one of {Sounds.Names}`
 			elseif (type(sound) == "string" or type(sound) == "number") and assetOf(sound) then
 				pack[effect] = sound
+				packVolumes[effect] = volume
+				if not volume then
+					problem = problem or `the volume for "{key}" in its pack.json isn't a number`
+				end
 			else
 				problem = problem or `the sound for "{key}" in its pack.json isn't there: {value}`
 			end
@@ -829,8 +847,41 @@ function Sounds.New(parent: Instance, settings: Settings, own: { [string]: strin
 		end
 		return builtIn[effect]
 	end
+	local function soundOf(effect: string): string | number
+		local picked = settings[`Sound{effect}`]
+		return if assetOf(picked) then picked else defaultOf(effect)
+	end
 	local function idOf(effect: string): string
-		return assetOf(settings[`Sound{effect}`]) or assetOf(defaultOf(effect)) or ""
+		return assetOf(soundOf(effect)) or ""
+	end
+
+	local function savePack()
+		local folder = `{Config.SoundFolder}/{settings.SoundPack}`
+		local list = `{folder}/pack.json`
+		if not pcall(Config.ReadJson, list) then
+			error("The pack's pack.json can't be read. Repair or delete it first, so nothing in it gets lost.", 0)
+		end
+		local lines: { string } = {}
+		for _, effect in Sounds.Effects do
+			local sound = tostring(soundOf(effect.key))
+			if isFile(sound) then
+				local name = string.match(sound, "[^/]+$") :: string
+				if sound ~= `{settings.SoundPack}/{name}` then -- from elsewhere: the pack gets its own copy
+					local data = readfile(`{Config.SoundFolder}/{sound}`)
+					local plain, count = name, 1
+					while isfile(`{folder}/{name}`) and readfile(`{folder}/{name}`) ~= data do
+						count += 1
+						name = `{count} {plain}`
+					end
+					writefile(`{folder}/{name}`, data)
+				end
+				sound = name
+			end
+			local volume = settings[`Volume{effect.key}`]
+			local entry: any = if volume == 100 then sound else { Sound = sound, Volume = volume }
+			table.insert(lines, `\t"{effect.key}": {HttpService:JSONEncode(entry)}`) -- a line each, as people edit it
+		end
+		writefile(list, `\{\n{table.concat(lines, ",\n")}\n\}\n`)
 	end
 
 	local loudness: { [string]: number } = {} -- by SoundId; 0 while it is measured, and if that didn't work
@@ -909,7 +960,7 @@ function Sounds.New(parent: Instance, settings: Settings, own: { [string]: strin
 		if player.SoundId ~= id then
 			player.SoundId = id
 		end
-		player.Volume = math.min(math.clamp(settings.SoundVolume, 0, 100) / 100 * gainOf(effect, id), 10)
+		player.Volume = math.min(math.clamp(settings.SoundVolume, 0, 100) / 100 * settings[`Volume{effect}`] / 100 * gainOf(effect, id), 10)
 		player:Play()
 		playedAt = os.clock()
 	end
@@ -929,6 +980,10 @@ function Sounds.New(parent: Instance, settings: Settings, own: { [string]: strin
 		DefaultName = function(effect)
 			return tostring(defaultOf(effect))
 		end,
+		PackVolume = function(effect)
+			return packVolumes[effect] or 100
+		end,
+		SavePack = savePack,
 		LoadPack = function()
 			local problem = loadPack()
 			measureAll()
@@ -3889,8 +3944,14 @@ function BuiltinTabs.Sounds(tab: any, settings: Sounds.Settings, defaults: Sound
 	local function isOff(): boolean
 		return not settings.Sounds
 	end
-	tab:AddLabel("Pick a sound for each thing the panel does. It plays when you pick it. The volume, and the switch for all of them, are in Settings.")
+	tab:AddLabel("Pick a sound for each thing the panel does. It plays when you pick it. The volume of everything, and the switch for all of them, are in Settings.")
 	local pickers: { [string]: any } = {} -- by effect
+	local volumes: { [string]: any } = {}
+	-- Changed here first, so that the control's Callback sees nothing new and doesn't play it
+	local function setQuietly(control: any, key: string, value: any)
+		settings[key] = value
+		control:Set(value)
+	end
 	local choices = Sounds.Choices(settings.OwnSounds, settings.SoundPack)
 	local function optionsFor(effect: string): { any }
 		local options = table.clone(choices)
@@ -3915,7 +3976,16 @@ function BuiltinTabs.Sounds(tab: any, settings: Sounds.Settings, defaults: Sound
 		return options
 	end
 	local function loadPack()
+		local before: { [string]: number } = {}
+		for effect in volumes do
+			before[effect] = sounds.PackVolume(effect)
+		end
 		local problem = sounds.LoadPack()
+		for effect, slider in volumes do
+			if slider:Get() == before[effect] then -- else the user changed it, and it stays like a picked sound does
+				setQuietly(slider, `Volume{effect}`, sounds.PackVolume(effect))
+			end
+		end
 		if problem then
 			toast(`Sound pack "{settings.SoundPack}": {problem}`, "Warn")
 		end
@@ -3960,18 +4030,58 @@ function BuiltinTabs.Sounds(tab: any, settings: Sounds.Settings, defaults: Sound
 			end,
 		})
 		pickers[effect.key] = picker
+		local volumeKey = `Volume{effect.key}`
+		volumes[effect.key] = tab:AddSlider({
+			Name = `{effect.name}: volume`,
+			Min = 0,
+			Max = Sounds.MaxVolume,
+			Increment = 5,
+			Suffix = "%",
+			Default = 100,
+			Live = false,
+			Flag = `ui{volumeKey}`,
+			Disabled = isOff,
+			Callback = function(value: number)
+				if settings[volumeKey] ~= value then
+					settings[volumeKey] = value
+					sounds.Play(effect.key)
+				end
+			end,
+		})
+	end
+	local function pickNone()
+		for effect, picker in pickers do
+			setQuietly(picker, `Sound{effect}`, "")
+		end
 	end
 	tab:AddButton({
 		Name = "Set them all to Default",
-		Info = "Also makes a sound pack count for all of them",
+		Info = "The sounds and their volumes. Also makes a sound pack count for all of them.",
 		Disabled = isOff,
 		Callback = function()
-			for _, picker in pickers do
-				picker:Set("")
+			pickNone()
+			for effect, slider in volumes do
+				setQuietly(slider, `Volume{effect}`, sounds.PackVolume(effect))
 			end
-			sounds.Play("Click") -- not the last one's
 		end,
 	})
+	if folder then
+		tab:AddButton({
+			Name = "Save to the pack's pack.json",
+			Info = "Writes the sounds and volumes above into the sound pack you picked, over what its pack.json has. Sound files from somewhere else are copied into it.",
+			Confirm = "Write these sounds and volumes to the pack.json of the current sound pack?",
+			Disabled = function()
+				return isOff() or settings.SoundPack == ""
+			end,
+			Callback = function()
+				sounds.SavePack()
+				loadPack()
+				pickNone() -- the pack has them now
+				redraw()
+				toast(`Saved to {folder}/{settings.SoundPack}/pack.json`, "Success")
+			end,
+		})
+	end
 	local function reload()
 		if packs then
 			packs:SetOptions(packOptions())

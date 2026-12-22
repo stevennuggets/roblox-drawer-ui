@@ -218,8 +218,14 @@ function BuiltinTabs.Sounds(tab: any, settings: Sounds.Settings, defaults: Sound
 	local function isOff(): boolean
 		return not settings.Sounds
 	end
-	tab:AddLabel("Pick a sound for each thing the panel does. It plays when you pick it. The volume, and the switch for all of them, are in Settings.")
+	tab:AddLabel("Pick a sound for each thing the panel does. It plays when you pick it. The volume of everything, and the switch for all of them, are in Settings.")
 	local pickers: { [string]: any } = {} -- by effect
+	local volumes: { [string]: any } = {}
+	-- Changed here first, so that the control's Callback sees nothing new and doesn't play it
+	local function setQuietly(control: any, key: string, value: any)
+		settings[key] = value
+		control:Set(value)
+	end
 	local choices = Sounds.Choices(settings.OwnSounds, settings.SoundPack)
 	local function optionsFor(effect: string): { any }
 		local options = table.clone(choices)
@@ -244,7 +250,16 @@ function BuiltinTabs.Sounds(tab: any, settings: Sounds.Settings, defaults: Sound
 		return options
 	end
 	local function loadPack()
+		local before: { [string]: number } = {}
+		for effect in volumes do
+			before[effect] = sounds.PackVolume(effect)
+		end
 		local problem = sounds.LoadPack()
+		for effect, slider in volumes do
+			if slider:Get() == before[effect] then -- else the user changed it, and it stays like a picked sound does
+				setQuietly(slider, `Volume{effect}`, sounds.PackVolume(effect))
+			end
+		end
 		if problem then
 			toast(`Sound pack "{settings.SoundPack}": {problem}`, "Warn")
 		end
@@ -289,18 +304,58 @@ function BuiltinTabs.Sounds(tab: any, settings: Sounds.Settings, defaults: Sound
 			end,
 		})
 		pickers[effect.key] = picker
+		local volumeKey = `Volume{effect.key}`
+		volumes[effect.key] = tab:AddSlider({
+			Name = `{effect.name}: volume`,
+			Min = 0,
+			Max = Sounds.MaxVolume,
+			Increment = 5,
+			Suffix = "%",
+			Default = 100,
+			Live = false,
+			Flag = `ui{volumeKey}`,
+			Disabled = isOff,
+			Callback = function(value: number)
+				if settings[volumeKey] ~= value then
+					settings[volumeKey] = value
+					sounds.Play(effect.key)
+				end
+			end,
+		})
+	end
+	local function pickNone()
+		for effect, picker in pickers do
+			setQuietly(picker, `Sound{effect}`, "")
+		end
 	end
 	tab:AddButton({
 		Name = "Set them all to Default",
-		Info = "Also makes a sound pack count for all of them",
+		Info = "The sounds and their volumes. Also makes a sound pack count for all of them.",
 		Disabled = isOff,
 		Callback = function()
-			for _, picker in pickers do
-				picker:Set("")
+			pickNone()
+			for effect, slider in volumes do
+				setQuietly(slider, `Volume{effect}`, sounds.PackVolume(effect))
 			end
-			sounds.Play("Click") -- not the last one's
 		end,
 	})
+	if folder then
+		tab:AddButton({
+			Name = "Save to the pack's pack.json",
+			Info = "Writes the sounds and volumes above into the sound pack you picked, over what its pack.json has. Sound files from somewhere else are copied into it.",
+			Confirm = "Write these sounds and volumes to the pack.json of the current sound pack?",
+			Disabled = function()
+				return isOff() or settings.SoundPack == ""
+			end,
+			Callback = function()
+				sounds.SavePack()
+				loadPack()
+				pickNone() -- the pack has them now
+				redraw()
+				toast(`Saved to {folder}/{settings.SoundPack}/pack.json`, "Success")
+			end,
+		})
+	end
 	local function reload()
 		if packs then
 			packs:SetOptions(packOptions())

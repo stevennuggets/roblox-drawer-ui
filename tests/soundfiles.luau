@@ -14,6 +14,9 @@ local make = [[local DrawerUI = loadstring(game:HttpGet(""))()
 	T:AddButton({ Name = "bad", Callback = function() W:Toast("no", "Error") end })
 	W:AddSoundsTab() W:AddSettingsTab() return W]]
 
+local warned = {}
+env.warn = function(text) table.insert(warned, text) end
+
 h.test(function()
 	local toneOf = { Open = 15675046931, Close = 17208405682, Click = 15675032796, Tab = 16480550292, On = 15675059323, Off = 12222170, Slide = 17208348006, Message = 17208361335, Error = 17208372272 }
 	local W, screen
@@ -42,7 +45,7 @@ h.test(function()
 	env.isfolder = function(path) return path == "DrawerUI" or path == "DrawerUI/sounds" or packs[path] ~= nil end
 	env.listfiles = function(path) return packs[path] or folder end
 	env.getcustomasset = function(path)
-		assert(string.find(path, "boop") or string.find(path, "Retro/") or string.find(path, "Junk/a.mp3") or string.find(path, "Zap"), "no such file")
+		assert(string.find(path, "boop") or string.find(path, "Mine/") or string.find(path, "Retro/") or string.find(path, "Junk/a.mp3") or string.find(path, "Zap"), "no such file")
 		return `rbxasset://custom/{string.match(path, "[^/]+$")}`
 	end
 	start(', Sounds = { Click = "boop.mp3", Tab = 96158989044754, Close = "gone.wav", Open = "None" }')
@@ -153,11 +156,74 @@ h.test(function()
 	press("btn")
 	is(heard(), plain("Click"), "a removed pack leaves the defaults")
 
+	-- volumes, and saving to pack.json
+	local mine = "DrawerUI/sounds/Mine/pack.json"
+	packs["DrawerUI/sounds/Mine"] = { "DrawerUI/sounds/Mine/boop.mp3" }
+	table.insert(folder, "DrawerUI/sounds/Mine")
+	h.files["DrawerUI/sounds/Mine/boop.mp3"], h.files["DrawerUI/sounds/boop.mp3"], h.files["DrawerUI/sounds/Zap.OGG"] = "MINE", "LOOSE", "ZAP"
+	h.files[mine] = '{ "Click": { "Sound": "boop.mp3", "Volume": 80 }, "Tab": 123456789 }'
+	local save = row("Save to the pack's pack.json")
+	is(save:find("Disabled").Visible, true, "nothing to save to without a pack")
+	press("Look for new packs and files")
+	heard()
+	W:Set("uiVolumeTab", 60)
+	is(heard(), plain("Tab"), "a volume plays its sound")
+	click(row("Sound pack"):find("Mine"))
+	is(heard(), "Click:boop.mp3", "only the press is heard")
+	is(`{W:Get("uiVolumeClick")} {W:Get("uiVolumeTab")} {W:Get("uiVolumeOn")}`, "80 60 100", "the pack's volumes, but not over the user's")
+	press("btn")
+	is(math.abs(played[#played][3] - 0.4) < 1e-6, true, "80% of 50%")
+	W:Set("uiVolumeSlide", 150)
 	W:Set("uiSoundOn", "Zap.OGG")
-	is(heard(), "On:Zap.OGG", "a file")
+	W:Set("uiSoundOff", "boop.mp3") -- the loose one, not the pack's
+	local function saveIt()
+		press("Save to the pack's pack.json")
+		click(screen:find("Dialog"):find("OK"))
+	end
+	saveIt()
+	is(h.files[mine], [[{
+	"Open": "None",
+	"Close": "None",
+	"Click": {"Sound":"boop.mp3","Volume":80},
+	"Tab": {"Sound":"123456789","Volume":60},
+	"On": "Zap.OGG",
+	"Off": "2 boop.mp3",
+	"Slide": {"Sound":"None","Volume":150},
+	"Hover": "None",
+	"Message": "None",
+	"Error": "None"
+}
+]], "everything as it is now, a line each")
+	is(`{h.files["DrawerUI/sounds/Mine/boop.mp3"]} {h.files["DrawerUI/sounds/Mine/2 boop.mp3"]} {h.files["DrawerUI/sounds/Mine/Zap.OGG"]}`, "MINE LOOSE ZAP", "files are copied, not over others")
+	is(`{W:Get("uiSoundOn")}|{default("Switch on")}|{default("Switch off")}|{default("Tab")}`, "|Mine/Zap.OGG|Mine/2 boop.mp3|123456789", "and are the pack's now")
+	local was = h.files[mine]
+	saveIt()
+	is(h.files[mine], was, "saving again changes nothing")
+	is(h.files["DrawerUI/sounds/Mine/3 boop.mp3"], nil, "nor makes more copies")
+	W:Set("uiVolumeClick", 10)
+	press("Set them all to Default")
+	is(W:Get("uiVolumeClick"), 80, "Default is the pack's volume")
+	W:Set("uiVolumeOn", 10)
+	heard()
+	press("Set them all to Default")
+	is(heard(), "Click:boop.mp3", "and only the press is heard")
+	h.files[mine] = '{ "Click": "boop.mp3", '
+	saveIt()
+	is(table.concat(warned), `DrawerUI: "Save to the pack's pack.json" failed: The pack's pack.json can't be read. Repair or delete it first, so nothing in it gets lost.`, "says why")
+	is(h.files[mine], '{ "Click": "boop.mp3", ', "one that can't be read isn't overwritten")
+	h.files[mine] = '{ "Click": { "Sound": "boop.mp3", "Volume": "loud" } }'
+	press("Look for new packs and files")
+	is(W:Get("uiVolumeClick"), 100, "a volume that isn't one")
+	W:Set("uiSoundPack", "")
+	is(W:Get("uiVolumeTab"), 100, "without the pack, its volumes go")
+	W:Set("uiVolumeTab", 60)
+	heard()
+
+	W:Set("uiSoundClose", "Zap.OGG")
+	is(heard(), "Close:Zap.OGG", "a file")
 	for _, toast in screen:find("Toasts"):GetChildren() do if toast.Name == "Toast" then toast:Destroy() end end
 	task.wait(5.1)
-	is(string.find(screen:find("Toast"):find("Message").Text, `"Switch on" didn't load`, 1, true) ~= nil, true, "one that doesn't load is reported")
+	is(string.find(screen:find("Toast"):find("Message").Text, `"Panel closes" didn't load`, 1, true) ~= nil, true, "one that doesn't load is reported")
 	is(heard(), plain("Error"), "with the sound of a warning")
 	W:Destroy()
 end)

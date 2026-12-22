@@ -2,7 +2,7 @@
 -- Theme tokens, saved-state types and value checks. Nothing in here touches the UI.
 local HttpService = game:GetService("HttpService")
 
-local Config = { Version = "1.23.1" }
+local Config = { Version = "1.24.0" }
 
 local function palette(hex: { [string]: string }): { [string]: Color3 }
 	local colors = {}
