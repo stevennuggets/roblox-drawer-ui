@@ -124,8 +124,6 @@ h.test(function()
 	press(Enum.KeyCode.P)
 
 	-- a second run restores all of it
-	click(settings:find("Copy settings to clipboard"):find("Action"))
-	local exported = env.clipboard
 	task.wait(0.6)
 	run("playground.lua")
 	screen = root:find("DrawerUI_drawer-ui playground")
@@ -136,7 +134,7 @@ h.test(function()
 	is(screen:find("UIScale").Scale, 2, "size restored")
 	is(settings:find("Open / close"):find("Key").Text, "P", "key restored")
 
-	-- reset asks first; import brings everything back
+	-- reset asks first
 	local reset = settings:find("Reset everything to defaults"):find("Action")
 	click(reset)
 	local dialog = screen:find("Dialog")
@@ -148,11 +146,6 @@ h.test(function()
 	is(screen:find("UIScale").Scale, 1, "size reset")
 	is(settings.BackgroundColor3, roblox.Color3.fromHex("#0b0e12"), "theme reset")
 	is(drawer.Size.Y.Offset, viewport.Y, "a side drawer again")
-	settings:find("Import settings"):find("Box").Text = exported
-	task.wait(0.05)
-	click(settings:find("Import pasted settings"):find("Action"))
-	is(screen:find("UIScale").Scale, 2, "size imported")
-	is(settings.BackgroundColor3, roblox.Color3.fromHex("#ffffff"), "theme imported")
 	buttons = pages:find("Feedback")
 	click(buttons:find("Remove the playground"):find("Action"))
 	click(screen:find("Dialog"):find("OK"))

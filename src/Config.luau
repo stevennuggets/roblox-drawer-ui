@@ -2,7 +2,7 @@
 -- Theme tokens, saved-state types and value checks. Nothing in here touches the UI.
 local HttpService = game:GetService("HttpService")
 
-local Config = { Version = "1.5.1" }
+local Config = { Version = "1.6.0" }
 
 local function palette(hex: { [string]: string }): { [string]: Color3 }
 	local colors = {}
@@ -150,7 +150,7 @@ local function readJson(path: string): any
 	return if isfile(path) then HttpService:JSONDecode(readfile(path)) else nil
 end
 
--- Where the Settings tab exports to and imports from
+-- Where the Profiles tab exports to and imports from
 function Config.ExportPath(title: string): string
 	return `{FOLDER}/{string.gsub(title, "[^%w%-_ ]", "_")} settings.json`
 end

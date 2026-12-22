@@ -140,8 +140,8 @@ export type Window = Controls & {
 	Gui: ScreenGui,
 	AddTab: (self: any, options: TabOptions) -> Tab,
 	AddLayoutTab: (self: any) -> (), -- lets the user pick the panel's shape
-	AddProfilesTab: (self: any) -> (), -- switch between sets of settings
-	AddSettingsTab: (self: any) -> (), -- theme, size, key, export / import / reset
+	AddProfilesTab: (self: any) -> (), -- switch between sets of settings, export and import them
+	AddSettingsTab: (self: any) -> (), -- theme, size, key, reset
 	AddOverlaysTab: (self: any) -> (), -- show and pin each overlay
 	AddLogsTab: (self: any) -> (), -- what Log wrote, with a filter
 	AddOverlay: (self: any, options: Overlays.Options) -> (), -- a small window over the game
@@ -2480,6 +2480,36 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		return name
 	end
 	profiles = {
+		ExportPath = Config.ExportPath(title),
+		Export = function()
+			local values = {}
+			for flag, record in records do
+				if not isPanels(flag) then
+					values[flag] = Config.Encode(record.get())
+				end
+			end
+			return { name = saved.profile, values = values }
+		end,
+		Import = function(data)
+			local raw = if type(data) == "table" then data.values else nil
+			assert(type(raw) == "table", "This is not an exported config")
+			local values, known = {}, false
+			for flag, value in raw do
+				if type(flag) == "string" and not isPanels(flag) then
+					values[flag] = value
+					known = known or records[flag] ~= nil
+				end
+			end
+			assert(known, "This config is for another script")
+			local wanted = Config.CleanText(data.name, 40) or "Imported"
+			local name, count = wanted, 1
+			while saved.profiles[name] do
+				count += 1
+				name = `{wanted} {count}`
+			end
+			saved.profiles[name] = values
+			profiles.Switch(name)
+		end,
 		Changed = nil :: (() -> ())?,
 		Current = function()
 			return saved.profile
@@ -2591,18 +2621,6 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 	window.AddSettingsTab = function()
 		BuiltinTabs.Settings(addTab(nil, { Name = "Settings", Icon = "🛠️" }), look, defaultLook, {
 			Apply = applyLook,
-			Export = function()
-				local values = {}
-				for flag, record in records do
-					values[flag] = Config.Encode(record.get())
-				end
-				return values
-			end,
-			Import = importSettings,
-			Toast = function(message, level)
-				toast(message, level)
-			end,
-			ExportPath = Config.ExportPath(title),
 			Reset = function()
 				saved.minimized, saved.fade = false, false
 				table.clear(saved.sections)

@@ -111,6 +111,6 @@ Feedback:AddButton({ Name = "Remove the playground", Confirm = "Remove the panel
 Window:AddLayoutTab() -- drawer or floating window, edge, tab bar, size
 Window:AddOverlaysTab()
 Window:AddLogsTab()
-Window:AddProfilesTab() -- switch between sets of settings
-Window:AddSettingsTab() -- theme, accent, size, key, export / import / reset
+Window:AddProfilesTab() -- switch between sets of settings, export / import them
+Window:AddSettingsTab() -- theme, accent, size, key, reset
 Window:Log("Playground loaded", "Success")

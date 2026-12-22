@@ -10,7 +10,7 @@ local SCRIPT = [[
 local G = getgenv()
 G.got = {}
 local DrawerUI = loadstring(game:HttpGet("x"))()
-local W = DrawerUI:CreateWindow({ Title = "P", Store = DrawerUI.FileStore("p") })
+local W = DrawerUI:CreateWindow({ Title = "P: 1/2", Store = DrawerUI.FileStore("p") })
 G.W = W
 local Main = W:AddTab({ Name = "Main" })
 Main:AddSlider({ Name = "Speed", Min = 0, Max = 100, Default = 10, Flag = "speed", Callback = function(v) table.insert(G.got, v) end })
@@ -25,7 +25,7 @@ h.test(function()
 	local function start()
 		luau.load(SCRIPT, { environment = env })()
 		task.wait(0.05)
-		return root:find("DrawerUI_P")
+		return root:find("DrawerUI_P: 1/2")
 	end
 	local function saved() return services.HttpService:JSONDecode(files["DrawerUI/p.json"]) end
 	-- settings from before there were profiles become the default one
@@ -107,6 +107,42 @@ h.test(function()
 	is(tab:find("Menu"):find("Quick"), nil, "gone from the dropdown")
 	task.wait(0.6)
 	is(saved().profiles.Quick, nil, "and from the file")
+
+	-- export and import: one profile, added next to the others
+	W:CreateProfile("Fast")
+	W:Set("speed", 77)
+	W:Set("tint", roblox.Color3.fromHex("#00ff00"))
+	W:Set("uiRadius", 3)
+	press("Copy config to clipboard")
+	press("Export config (.json)")
+	local copied = env.clipboard
+	local config = services.HttpService:JSONDecode(copied)
+	is(config.name == "Fast" and config.values.speed, 77, "exports the current profile")
+	is(config.values.uiRadius, nil, "without the panel's look")
+	is(files["DrawerUI/P_ 1_2 settings.json"], copied, "to a file with a safe name too")
+	W:SetProfile("Default")
+	tab:find("Import config"):find("Box").Text = copied
+	task.wait(0.05)
+	press("Import pasted config")
+	is(W:GetProfile() == "Fast 2" and W:Get("speed"), 77, "imported as a new profile")
+	is(W:Get("tint"), roblox.Color3.fromHex("#00ff00"), "with its color")
+	is(tab:find("Import config"):find("Box").Text, "", "box emptied")
+	W:SetProfile("Default")
+	is(W:Get("speed"), 20, "the one in use before is untouched")
+	press("Import config (.json)")
+	is(W:GetProfile(), "Fast 3", "from the file")
+	local count = #W:GetProfiles()
+	for _, bad in { "{", "[1,2]", '{"values":{"other":1}}', '{"values":5}' } do
+		tab:find("Import config"):find("Box").Text = bad
+		task.wait(0.05)
+		press("Import pasted config")
+	end
+	is(#W:GetProfiles() == count and W:GetProfile(), "Fast 3", "anything else is refused")
+	tab:find("Import config"):find("Box").Text = '{"values":{"speed":"no","on":true}}'
+	task.wait(0.05)
+	press("Import pasted config")
+	is(W:GetProfile() == "Imported" and W:Get("on") and W:Get("speed"), 10, "a value that doesn't fit: the default")
+	is(screen:find("Settings"):find("Import config"), nil, "not in Settings any more")
 
 	-- a dropdown's options can change
 	local Who, who = genv.Who, screen:find("Who")

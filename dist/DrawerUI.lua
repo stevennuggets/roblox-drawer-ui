@@ -3,7 +3,7 @@ local Config = (function()
 -- Theme tokens, saved-state types and value checks. Nothing in here touches the UI.
 local HttpService = game:GetService("HttpService")
 
-local Config = { Version = "1.5.1" }
+local Config = { Version = "1.6.0" }
 
 local function palette(hex: { [string]: string }): { [string]: Color3 }
 	local colors = {}
@@ -151,7 +151,7 @@ local function readJson(path: string): any
 	return if isfile(path) then HttpService:JSONDecode(readfile(path)) else nil
 end
 
--- Where the Settings tab exports to and imports from
+-- Where the Profiles tab exports to and imports from
 function Config.ExportPath(title: string): string
 	return `{FOLDER}/{string.gsub(title, "[^%w%-_ ]", "_")} settings.json`
 end
@@ -1472,11 +1472,7 @@ type Look = {
 }
 type Actions = {
 	Apply: () -> (),
-	Export: () -> { [string]: any },
-	Import: (data: any) -> number, -- how many settings it applied
 	Reset: () -> (),
-	Toast: (message: string, level: string?) -> (),
-	ExportPath: string,
 }
 
 type Profiles = {
@@ -1486,6 +1482,9 @@ type Profiles = {
 	Create: (name: string) -> (), -- a copy of the current one, and switches to it
 	Rename: (name: string) -> (), -- the current one
 	Delete: (name: string) -> (),
+	Export: () -> any, -- the current one
+	Import: (data: any) -> (), -- adds it as a new one, and switches to it
+	ExportPath: string,
 	Changed: (() -> ())?, -- the tab follows
 }
 
@@ -1610,6 +1609,50 @@ function BuiltinTabs.Profiles(tab: any, profiles: Profiles, toast: (message: str
 			profiles.Delete(profiles.Current())
 		end,
 	})
+
+	tab:AddButton({
+		Name = "Copy config to clipboard",
+		Info = "The current profile, to keep or to share",
+		Callback = function()
+			assert(setclipboard, "this executor has no setclipboard")
+			setclipboard(HttpService:JSONEncode(profiles.Export()))
+			toast("Copied to clipboard", "Success")
+		end,
+	})
+	if writefile then
+		tab:AddButton({
+			Name = "Export config (.json)",
+			Info = `Writes the current profile to {profiles.ExportPath} in the executor's workspace folder, over the last export`,
+			Callback = function()
+				Config.WriteJson(profiles.ExportPath, profiles.Export())
+				toast(`Saved to {profiles.ExportPath}`, "Success")
+			end,
+		})
+	end
+	local function import(data: any)
+		profiles.Import(data)
+		toast(`Imported as "{profiles.Current()}"`, "Success")
+	end
+	local pasted = tab:AddTextbox({ Name = "Import config", Placeholder = "Paste a copied config here" })
+	tab:AddButton({
+		Name = "Import pasted config",
+		Info = "Adds it as a new profile and switches to it",
+		Callback = function()
+			import(HttpService:JSONDecode(pasted:Get()))
+			pasted:Set("")
+		end,
+	})
+	if readfile then
+		tab:AddButton({
+			Name = "Import config (.json)",
+			Info = `Adds {profiles.ExportPath} as a new profile and switches to it`,
+			Callback = function()
+				local data = Config.ReadJson(profiles.ExportPath)
+				assert(data, `there is no {profiles.ExportPath}`)
+				import(data)
+			end,
+		})
+	end
 	tab:AddLabel("Changes are saved to the current profile as you make them. The panel's own theme, size and layout are the same in every profile.")
 end
 
@@ -1628,46 +1671,6 @@ function BuiltinTabs.Settings(tab: any, look: Look, defaults: Look, actions: Act
 		add("AddToggle", "PadTabs", { Name = "Gamepad can move onto the tabs", Info = "Off: the D-pad and stick skip the tab bar. LB / RB always switch tabs." })
 	end
 
-	if writefile then
-		tab:AddButton({
-			Name = "Export settings (.json)",
-			Info = `Writes {actions.ExportPath} in the executor's workspace folder`,
-			Callback = function()
-				Config.WriteJson(actions.ExportPath, { values = actions.Export() })
-				actions.Toast(`Saved to {actions.ExportPath}`, "Success")
-			end,
-		})
-	end
-	tab:AddButton({
-		Name = "Copy settings to clipboard",
-		Callback = function()
-			assert(setclipboard, "this executor has no setclipboard")
-			setclipboard(HttpService:JSONEncode({ values = actions.Export() }))
-			actions.Toast("Copied to clipboard", "Success")
-		end,
-	})
-	local function import(data: any)
-		actions.Toast(`Imported {actions.Import(data)} settings`, "Success")
-	end
-	if readfile then
-		tab:AddButton({
-			Name = "Import settings (.json)",
-			Info = `Reads {actions.ExportPath}`,
-			Callback = function()
-				local data = Config.ReadJson(actions.ExportPath)
-				assert(data, `there is no {actions.ExportPath}`)
-				import(data)
-			end,
-		})
-	end
-	local pasted = tab:AddTextbox({ Name = "Import settings", Placeholder = "Paste copied settings here", Default = "" })
-	tab:AddButton({
-		Name = "Import pasted settings",
-		Callback = function()
-			import(HttpService:JSONDecode(pasted:Get()))
-			pasted:Set("")
-		end,
-	})
 	tab:AddButton({
 		Name = "Reset everything to defaults",
 		Confirm = "Reset every setting, and the panel layout, to defaults?",
@@ -2370,8 +2373,8 @@ type Window = Controls & {
 	Gui: ScreenGui,
 	AddTab: (self: any, options: TabOptions) -> Tab,
 	AddLayoutTab: (self: any) -> (), -- lets the user pick the panel's shape
-	AddProfilesTab: (self: any) -> (), -- switch between sets of settings
-	AddSettingsTab: (self: any) -> (), -- theme, size, key, export / import / reset
+	AddProfilesTab: (self: any) -> (), -- switch between sets of settings, export and import them
+	AddSettingsTab: (self: any) -> (), -- theme, size, key, reset
 	AddOverlaysTab: (self: any) -> (), -- show and pin each overlay
 	AddLogsTab: (self: any) -> (), -- what Log wrote, with a filter
 	AddOverlay: (self: any, options: Overlays.Options) -> (), -- a small window over the game
@@ -4710,6 +4713,36 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		return name
 	end
 	profiles = {
+		ExportPath = Config.ExportPath(title),
+		Export = function()
+			local values = {}
+			for flag, record in records do
+				if not isPanels(flag) then
+					values[flag] = Config.Encode(record.get())
+				end
+			end
+			return { name = saved.profile, values = values }
+		end,
+		Import = function(data)
+			local raw = if type(data) == "table" then data.values else nil
+			assert(type(raw) == "table", "This is not an exported config")
+			local values, known = {}, false
+			for flag, value in raw do
+				if type(flag) == "string" and not isPanels(flag) then
+					values[flag] = value
+					known = known or records[flag] ~= nil
+				end
+			end
+			assert(known, "This config is for another script")
+			local wanted = Config.CleanText(data.name, 40) or "Imported"
+			local name, count = wanted, 1
+			while saved.profiles[name] do
+				count += 1
+				name = `{wanted} {count}`
+			end
+			saved.profiles[name] = values
+			profiles.Switch(name)
+		end,
 		Changed = nil :: (() -> ())?,
 		Current = function()
 			return saved.profile
@@ -4821,18 +4854,6 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 	window.AddSettingsTab = function()
 		BuiltinTabs.Settings(addTab(nil, { Name = "Settings", Icon = "🛠️" }), look, defaultLook, {
 			Apply = applyLook,
-			Export = function()
-				local values = {}
-				for flag, record in records do
-					values[flag] = Config.Encode(record.get())
-				end
-				return values
-			end,
-			Import = importSettings,
-			Toast = function(message, level)
-				toast(message, level)
-			end,
-			ExportPath = Config.ExportPath(title),
 			Reset = function()
 				saved.minimized, saved.fade = false, false
 				table.clear(saved.sections)

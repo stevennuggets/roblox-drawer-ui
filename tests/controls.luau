@@ -212,13 +212,8 @@ h.test(function()
 	is(two:find("Lines"):find("Line") ~= nil and card("Logs"):find("Lines"):find("Line") ~= nil, true, "both logs")
 	is(string.find(two:find("Version").Text, "T: 1/2 v3.1 · drawer-ui v", 1, true), 1, "versions")
 
-	-- export to a file and back; reset; storage
+	-- import from code; reset; storage
 	local settings = card("Settings")
-	click(settings:find("Export settings (.json)"):find("Action"))
-	is(files["DrawerUI/T_ 1_2 settings.json"] ~= nil, true, "exported under a safe name")
-	genv.Window:Set("speed", 3)
-	click(settings:find("Import settings (.json)"):find("Action"))
-	is(genv.Window:Get("speed"), 2.25, "imported")
 	is(genv.Window:ImportSettings({ speed = 1, mode = "nope", other = 1 }), 1, "counts what fits")
 	is(pcall(genv.Window.ImportSettings, genv.Window, { 1, 2 }), false, "a list is not an export")
 	genv.Window:ResetPosition()

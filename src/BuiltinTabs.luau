@@ -34,11 +34,7 @@ export type Look = {
 }
 export type Actions = {
 	Apply: () -> (),
-	Export: () -> { [string]: any },
-	Import: (data: any) -> number, -- how many settings it applied
 	Reset: () -> (),
-	Toast: (message: string, level: string?) -> (),
-	ExportPath: string,
 }
 
 export type Profiles = {
@@ -48,6 +44,9 @@ export type Profiles = {
 	Create: (name: string) -> (), -- a copy of the current one, and switches to it
 	Rename: (name: string) -> (), -- the current one
 	Delete: (name: string) -> (),
+	Export: () -> any, -- the current one
+	Import: (data: any) -> (), -- adds it as a new one, and switches to it
+	ExportPath: string,
 	Changed: (() -> ())?, -- the tab follows
 }
 
@@ -172,6 +171,50 @@ function BuiltinTabs.Profiles(tab: any, profiles: Profiles, toast: (message: str
 			profiles.Delete(profiles.Current())
 		end,
 	})
+
+	tab:AddButton({
+		Name = "Copy config to clipboard",
+		Info = "The current profile, to keep or to share",
+		Callback = function()
+			assert(setclipboard, "this executor has no setclipboard")
+			setclipboard(HttpService:JSONEncode(profiles.Export()))
+			toast("Copied to clipboard", "Success")
+		end,
+	})
+	if writefile then
+		tab:AddButton({
+			Name = "Export config (.json)",
+			Info = `Writes the current profile to {profiles.ExportPath} in the executor's workspace folder, over the last export`,
+			Callback = function()
+				Config.WriteJson(profiles.ExportPath, profiles.Export())
+				toast(`Saved to {profiles.ExportPath}`, "Success")
+			end,
+		})
+	end
+	local function import(data: any)
+		profiles.Import(data)
+		toast(`Imported as "{profiles.Current()}"`, "Success")
+	end
+	local pasted = tab:AddTextbox({ Name = "Import config", Placeholder = "Paste a copied config here" })
+	tab:AddButton({
+		Name = "Import pasted config",
+		Info = "Adds it as a new profile and switches to it",
+		Callback = function()
+			import(HttpService:JSONDecode(pasted:Get()))
+			pasted:Set("")
+		end,
+	})
+	if readfile then
+		tab:AddButton({
+			Name = "Import config (.json)",
+			Info = `Adds {profiles.ExportPath} as a new profile and switches to it`,
+			Callback = function()
+				local data = Config.ReadJson(profiles.ExportPath)
+				assert(data, `there is no {profiles.ExportPath}`)
+				import(data)
+			end,
+		})
+	end
 	tab:AddLabel("Changes are saved to the current profile as you make them. The panel's own theme, size and layout are the same in every profile.")
 end
 
@@ -190,46 +233,6 @@ function BuiltinTabs.Settings(tab: any, look: Look, defaults: Look, actions: Act
 		add("AddToggle", "PadTabs", { Name = "Gamepad can move onto the tabs", Info = "Off: the D-pad and stick skip the tab bar. LB / RB always switch tabs." })
 	end
 
-	if writefile then
-		tab:AddButton({
-			Name = "Export settings (.json)",
-			Info = `Writes {actions.ExportPath} in the executor's workspace folder`,
-			Callback = function()
-				Config.WriteJson(actions.ExportPath, { values = actions.Export() })
-				actions.Toast(`Saved to {actions.ExportPath}`, "Success")
-			end,
-		})
-	end
-	tab:AddButton({
-		Name = "Copy settings to clipboard",
-		Callback = function()
-			assert(setclipboard, "this executor has no setclipboard")
-			setclipboard(HttpService:JSONEncode({ values = actions.Export() }))
-			actions.Toast("Copied to clipboard", "Success")
-		end,
-	})
-	local function import(data: any)
-		actions.Toast(`Imported {actions.Import(data)} settings`, "Success")
-	end
-	if readfile then
-		tab:AddButton({
-			Name = "Import settings (.json)",
-			Info = `Reads {actions.ExportPath}`,
-			Callback = function()
-				local data = Config.ReadJson(actions.ExportPath)
-				assert(data, `there is no {actions.ExportPath}`)
-				import(data)
-			end,
-		})
-	end
-	local pasted = tab:AddTextbox({ Name = "Import settings", Placeholder = "Paste copied settings here", Default = "" })
-	tab:AddButton({
-		Name = "Import pasted settings",
-		Callback = function()
-			import(HttpService:JSONDecode(pasted:Get()))
-			pasted:Set("")
-		end,
-	})
 	tab:AddButton({
 		Name = "Reset everything to defaults",
 		Confirm = "Reset every setting, and the panel layout, to defaults?",

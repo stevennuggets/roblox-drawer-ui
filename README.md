@@ -73,7 +73,7 @@ Methods:
 - `SetStatus(text)`
 - `Get(flag)`, `Set(flag, value)`: a control's value by its `Flag`
 - `GetProfile()`, `GetProfiles()`, `SetProfile(name)`, `CreateProfile(name)`, `RenameProfile(name)`, `DeleteProfile(name)`: see [Profiles](#profiles)
-- `ImportSettings(data)`: an export, or `{ flag = value }`. Returns how many fit.
+- `ImportSettings(data)`: sets controls in the current profile from a config, or `{ flag = value }`. Returns how many fit.
 - `ResetPosition()`: everything back in its place and size
 - `Refresh()`: runs label, box, overlay and `Disabled` functions again now, after something else changed
 - `Columns()`: whether sections are side by side right now
@@ -85,8 +85,8 @@ Call the built-in tabs last, so they come after your own:
 - **Logs:** what `Window:Log` wrote, with a filter, copy and clear.
 - **Overlays:** switches to show and pin each overlay.
 - **Layout:** drawer or floating window, edge, tab bar side, tab sizes and names, one page per tab or one long list, pane sizes, width and height, faded opacity.
-- **Profiles:** switch between sets of settings, and make, rename or delete them.
-- **Settings:** theme, accent color, size, corner radius, reduce motion, the open / close key, gamepad highlight, export and import (a file or the clipboard) and reset.
+- **Profiles:** switch between sets of settings; make, rename, delete, export and import them.
+- **Settings:** theme, accent color, size, corner radius, reduce motion, the open / close key, gamepad highlight and reset.
 
 Opens with the key or the button at the top right. Closes with the key, ✕, a click outside, or Escape. Q / E switch tabs.
 Scripts can't take Escape over, so it opens the Roblox menu as well as closing the drawer.
@@ -149,7 +149,9 @@ A dropdown's options can change later, for a player list for example: `Dropdown:
 
 `Window:AddProfilesTab()` lets the user keep several sets of settings and switch between them. A new profile starts as a copy of the current one. Every change is saved to the profile in use, so there is no save button. Switching runs the `Callback` of each control whose value changes.
 
-A profile holds every control with a `Flag`. The panel's own theme, size and layout, and the overlays, are the same in all of them. Export, import and reset work on the current profile. The one called Default is always there, and holds the settings from before you added profiles.
+A profile holds every control with a `Flag`. The panel's own theme, size and layout, and the overlays, are the same in all of them. Reset works on the current profile, and on the panel's look. The one called Default is always there, and holds the settings from before you added profiles.
+
+The tab also exports the current profile as a config, to the clipboard or to `DrawerUI/<title> settings.json` (over the last export). Importing one adds it as a new profile and switches to it, so nothing is overwritten. A config from another script is refused.
 
 ## Saving
 
@@ -260,8 +262,8 @@ Window:AddOverlay({ Name = "My script", Show = false, Text = function() return i
 Window:AddLayoutTab() -- drawer or floating window, tab bar, sizes
 Window:AddOverlaysTab() -- show and pin the overlays
 Window:AddLogsTab()
-Window:AddProfilesTab() -- several sets of settings to switch between
-Window:AddSettingsTab() -- theme, size, key, export / import / reset
+Window:AddProfilesTab() -- several sets of settings: switch, export, import
+Window:AddSettingsTab() -- theme, size, key, reset
 
 Window.Gui.Destroying:Connect(function()
 	-- The window is gone, or the script was run again: stop loops, disconnect events, undo changes to the game
@@ -328,7 +330,7 @@ Mode:SetOptions({ "c", "d" }) -- change a dropdown's options later
 | Two columns | `AddRow` |
 | Notification | `Window:Toast(message, level, seconds)` |
 | Watermark, FPS counter, keybind list | `AddOverlay`, `AddPerformanceOverlay` |
-| Config or save manager | `Store`, `AddProfilesTab`, and export / import in `AddSettingsTab` |
+| Config or save manager | `Store` and `AddProfilesTab`, which also exports and imports |
 | Theme manager, menu key | `AddSettingsTab` |
 | A flags or options table (`Flags.x.Value`) | the control's `:Get()`, or `Window:Get("x")` |
 | Unload, destroy | `Window:Destroy()`, and clean up in `Window.Gui.Destroying` |
@@ -339,6 +341,7 @@ Settings saved by the other library aren't read. The user sets them once more, o
 
 The library loads its newest version, so these can affect a script written earlier:
 
+- **1.6:** export and import moved from the Settings tab to the Profiles tab: add `Window:AddProfilesTab()` if the script doesn't have it.
 - **1.5:** none. New: `AddProfilesTab`, `SetOptions`.
 - **1.4:** a button's `Confirm` is the question shown in a dialog, not the button's text for a second press. Change "Press again to reset" to "Really reset?". With `Pages = false`, sections start collapsed: add `Open = true` to a tab to start it expanded.
 - **1.3:** a keybind's value is text such as `"T"` or `"Ctrl+T"`, not an `Enum.KeyCode`: use `:Get()` without `.Name`.
