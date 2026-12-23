@@ -279,9 +279,9 @@ Copy this into your AI chat and fill in the last three lines. If your AI can't o
 Write a Roblox script (for an executor) that uses the roblox-drawer-ui library for its menu.
 First read https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/main/README.md, mainly the "For AI assistants" section.
 - Start from its starter template and keep the loadstring line exactly as the template has it.
-- Keep all the built-in tabs from the template (Layout, Overlays, Logs, Profiles, Sounds, Settings). They already let me change the panel's shape, theme, size, sounds and key, and save several sets of settings, so don't build your own versions of those.
-- Don't set Mode, Edge, Tabs, TabSize, Theme, PadFocus or PadTabs in CreateWindow: I want the library's default look.
-- Follow every rule in its Rules list: its own Title, FileStore name and ToggleKey, a Flag on every setting, grey out dependent settings with Disabled, call apply() at startup and on change, clean up when the window is destroyed.
+- Keep all the built-in tabs from the template (Layout, Overlays, Logs, Profiles, Sounds, Settings). They already let me change the panel's shape, theme, gradients and rainbows, size, sounds and key, move, resize and restyle the overlays, and save several sets of settings, so don't build your own versions of those.
+- Don't set Mode, Edge, Tabs, TabSize, Theme, PadFocus, PadTabs or any gradient, rainbow or text outline option in CreateWindow: I want the library's default look, and can change all of it in the menu.
+- Follow every rule in its Rules list: its own Title, FileStore name and ToggleKey, a Flag on every setting, grey out what a switch turns off with Disabled, hide the options of a mode that isn't picked with Hidden, call apply() at startup and on change, clean up when the window is destroyed.
 - Put every option the script has in the panel, each with a sensible default. In a long tab, put what belongs together in an AddGroup.
 - Make every key the script uses an AddKeybind, and give each a gamepad button too with Pad, so I can play with either.
 - If the script plays sounds, such as a hit sound, make each one an AddSound, so I can pick another one.
@@ -306,11 +306,13 @@ First read https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/main
 - Don't lose my saved settings: keep the FileStore name, and every Flag and Default, as they are.
 - Don't combine separate minimum and maximum sliders into an AddRangeSlider, as that loses their saved values. List them at the end, so I can decide.
 - Add the built-in tabs it doesn't have yet, last and in the template's order: Layout, Overlays, Logs, Profiles, Sounds, Settings.
-- If the script has its own controls for the panel's theme, size, position or key, its own config or profile saving, or its own FPS counter, status window or menu sounds, replace them with the built-in tabs and overlays. Tell me which saved values that loses, if any.
+- If the script has its own controls for the panel's theme, rainbow, size, position or key, or for the look or place of an overlay, its own config or profile saving, or its own FPS counter, status window or menu sounds, replace them with the built-in tabs and overlays. Tell me which saved values that loses, if any.
 - Give every setting a Flag, or profiles and saving will skip it.
+- In a tab with more than about eight controls, put what belongs together in an AddGroup, with Open = true for what is needed often. Keep the names of groups it already has.
+- Where options only make sense for one mode or choice, hide them the rest of the time with Hidden. Keep Disabled for what a switch nearby turns off.
 - Add gamepad support: give every AddKeybind a Pad. If the script reads keys, mouse buttons or gamepad buttons itself, make those AddKeybinds too, with the old key as Default and the old gamepad button as Pad.
 - If the script plays sounds in the game, such as a hit sound, make each one an AddSound with the old sound ID as its Default, and remove its own Sound object, sound list and volume slider. Tell me which saved values that loses, if any.
-- Use the library's default look: remove Mode, Edge, Tabs, TabSize, Theme, PadFocus and PadTabs from CreateWindow if the script sets them.
+- Use the library's default look: remove Mode, Edge, Tabs, TabSize, Theme, PadFocus, PadTabs and any gradient, rainbow or text outline option from CreateWindow if the script sets them.
 - Fix anything that breaks the README's Rules list.
 - If I give the script's link or file below, set AutoLoad in CreateWindow the way the README's "Auto load" section shows, else leave AutoLoad out.
 - If the script calls queue_on_teleport itself to start again, remove that when you set AutoLoad.
@@ -332,13 +334,14 @@ First read https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/main
 - First list every control the old menu has (name, type, default, range or options, what it does). Then make sure each one is in the new menu.
 - Start from the README's starter template and keep its loadstring line exactly. Remove the old UI library, its loadstring line and any UI the script draws itself.
 - Keep every key the script uses for its features, also mouse buttons and keys you hold, as an AddKeybind with the old key as its Default, and the old gamepad button as its Pad. If it had no gamepad button, pick one. Only the key that opened the old menu goes.
-- Keep all the built-in tabs from the template (Layout, Overlays, Logs, Profiles, Sounds, Settings). They replace the old menu's theme, menu key, menu sounds, config and profile pages, so don't port those.
+- Keep all the built-in tabs from the template (Layout, Overlays, Logs, Profiles, Sounds, Settings). They replace the old menu's theme, rainbow, menu key, menu sounds, config and profile pages, and its settings for a watermark's look or place, so don't port those.
 - Make every sound the script plays in the game, such as a hit sound, an AddSound with the old sound ID as its Default. It replaces the old menu's list of sounds and volume slider for it.
 - Move on-screen counters, watermarks and status text into overlays, notifications into Window:Toast, and useful print() lines into Window:Log.
 - Turn the old menu's sections and group boxes into an AddGroup each, with Open = true unless it was folded.
+- Controls that the old menu only showed for some choice or switch get a Hidden function that does the same. Ones it greyed out get Disabled.
 - Keep the old names, defaults, ranges, increments and options. If the old library had flags, keep the same names.
 - The one exception: combine a minimum and a maximum slider for the same thing into one AddRangeSlider, with the old two defaults as its Default. Make sure the script reads both ends from it.
-- Don't set Mode, Edge, Tabs, TabSize, Theme, PadFocus or PadTabs in CreateWindow: I want the library's default look.
+- Don't set Mode, Edge, Tabs, TabSize, Theme, PadFocus, PadTabs or any gradient, rainbow or text outline option in CreateWindow: I want the library's default look, and can change all of it in the menu.
 - Follow every rule in the README's Rules list.
 - If I give the script's link or file below, set AutoLoad in CreateWindow the way the README's "Auto load" section shows, else leave AutoLoad out.
 - If the script calls queue_on_teleport itself to start again, remove that when you set AutoLoad.
@@ -430,7 +433,7 @@ Mode:SetOptions({ "c", "d" }) -- change a dropdown's options later
 - Load the library with the template's line. Don't paste the library into the script.
 - Every script gets its own `Title`, `FileStore` name and `ToggleKey`. Two scripts with one title replace each other's window. Don't use `\` as the key (Roblox uses it), nor Escape (scripts can't take it over).
 - Add all six built-in tabs to every script, after its own tabs. Leave one out only if the user asks. Don't build your own theme, menu key, menu size, menu sounds, config, profile or log page, and don't draw your own HUD: use `AddOverlay`.
-- Leave `Mode`, `Edge`, `Tabs`, `TabSize`, `Theme`, `PadFocus`, `PadTabs` and the gradient options out of `CreateWindow` unless the user asks for another look.
+- Leave `Mode`, `Edge`, `Tabs`, `TabSize`, `Theme`, `PadFocus`, `PadTabs` and the gradient, rainbow and text outline options out of `CreateWindow` unless the user asks for another look.
 - Give every setting a `Flag`, unique in the script. Without one it isn't saved, exported or part of a profile. Flags starting with `ui` belong to the panel.
 - Use one `AddRangeSlider` for a minimum and a maximum of the same thing, not two sliders. In a script that already uses this library, leave an existing pair as it is unless the user agrees: combining it loses both saved values.
 - Read the script's keys, mouse buttons and gamepad buttons only through `AddKeybind`, with `Pressed`, `Released` or `:IsHeld()`, so the user can change them. Don't read them from `UserInputService` or `ContextActionService`.
@@ -473,6 +476,7 @@ Mode:SetOptions({ "c", "d" }) -- change a dropdown's options later
 | Color picker | `AddColorPicker`. There is no transparency: add a slider for it. |
 | Button, paragraph | `AddButton`, `AddLabel` or `AddBox` |
 | Two columns | `AddRow` |
+| Dependency box, or a control that shows only for some choice | `Hidden` on the group or control, a function that returns true while it shouldn't show |
 | Notification | `Window:Toast(message, level, seconds)` |
 | Watermark, FPS counter, keybind list | `AddOverlay`, `AddPerformanceOverlay` |
 | Config or save manager | `Store` and `AddProfilesTab`, which also exports and imports |
