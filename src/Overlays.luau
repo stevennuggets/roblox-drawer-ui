@@ -225,9 +225,7 @@ function Overlays.New(context: Context): Overlays
 		end,
 		Covers = function(point)
 			for _, entry in entries do
-				local low = entry.frame.AbsolutePosition
-				local high = low + entry.frame.AbsoluteSize
-				if entry.visible() and point.X >= low.X and point.X <= high.X and point.Y >= low.Y and point.Y <= high.Y then
+				if entry.visible() and Builder.Covers(entry.frame, point) then
 					return true
 				end
 			end

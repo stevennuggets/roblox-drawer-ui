@@ -1185,6 +1185,9 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		show = show,
 		floats = floats,
 		aimed = aimed,
+		onHandle = function(point)
+			return handle.Visible and Builder.Covers(handle, point)
+		end,
 		asking = messages.Asking,
 		cancel = messages.Cancel,
 		stepTab = stepTab,
@@ -2007,12 +2010,15 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 					)
 				end
 				onPress(ui.Button, function()
+					if keys.RecordClick() then
+						return
+					end
 					keys.StopRecording(nil)
 					local onPad = padElement ~= nil and pad.Active()
 					local target = if onPad then padElement :: Element<string> else element
 					ui.Button.Text = if onPad then "Press buttons…" else "Press a key…" -- Backspace clears it
 					lightKey(true)
-					keys.Record(if onPad then "Pad" elseif panel then "Keys" else nil, function(combo: string?)
+					keys.Record(if onPad then "Pad" elseif panel then "Keys" else nil, ui.Button, function(combo: string?)
 						lightKey(false)
 						target:Set(combo or target:Get())
 					end)
@@ -2045,8 +2051,8 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 					})
 				end
 				if not o.Info then
-					local takes = if panel then "a key combination" else "a key combination, or the right or middle mouse button"
-					local text = `Click, then press {takes}. Backspace clears it.`
+					local takes = if panel then "a key combination." else "a key combination or a mouse button. For the left one, click the box again."
+					local text = `Click, then press {takes} Backspace clears it.`
 					if gamepad then
 						text ..= " While you use a gamepad, this is its button instead: one, or several pressed together."
 						if panel then

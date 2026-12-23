@@ -3,7 +3,7 @@ local Config = (function()
 -- Theme tokens, saved-state types and value checks. Nothing in here touches the UI.
 local HttpService = game:GetService("HttpService")
 
-local Config = { Version = "1.26.2" }
+local Config = { Version = "1.27.0" }
 
 local function palette(hex: { [string]: string }): { [string]: Color3 }
 	local colors = {}
@@ -1577,6 +1577,13 @@ local function sideBySide(): UIListLayout
 end
 
 -- Controls side by side; they share the width, and wrap when it is too narrow
+-- Whether a point on the screen is on it
+function Builder.Covers(object: GuiObject, point: Vector3): boolean
+	local low = object.AbsolutePosition
+	local high = low + object.AbsoluteSize
+	return point.X >= low.X and point.X <= high.X and point.Y >= low.Y and point.Y <= high.Y
+end
+
 function Builder.Row(): Frame
 	return frame({
 		Name = "Row",
@@ -2513,6 +2520,7 @@ type Context = {
 	show: (open: boolean) -> (),
 	floats: () -> boolean, -- it is a window over the game, which goes on being played
 	aimed: () -> boolean,
+	onHandle: (point: Vector3) -> boolean, -- on the button that opens it
 	asking: () -> boolean,
 	cancel: () -> boolean, -- a question; false if there was none
 	stepTab: (by: number) -> (),
@@ -2523,8 +2531,10 @@ type Keys = {
 	Hold: (open: boolean) -> (), -- the panel opened or closed
 	Add: (keybind: Keybind) -> (),
 	-- takes: "Pad", "Keys", or nil for keys and mouse buttons. finish gets nil if it was cancelled.
-	Record: (takes: string?, finish: (combo: string?) -> ()) -> (),
+	-- A left click elsewhere than on the box cancels it.
+	Record: (takes: string?, box: GuiObject, finish: (combo: string?) -> ()) -> (),
 	StopRecording: (combo: string?) -> (),
+	RecordClick: () -> boolean, -- the box was clicked: takes that as the shortcut. False if it wasn't recording one.
 	Destroy: () -> (),
 }
 
@@ -2629,7 +2639,7 @@ function Keys.New(context: Context): Keys
 	local padAction, recordAction = `DrawerUI/{context.title}/Pad`, `DrawerUI/{context.title}/Record`
 
 	-- --- recording ---
-	local recording: { takes: string?, key: Key?, combo: string?, finish: (combo: string?) -> () }? = nil
+	local recording: { takes: string?, box: GuiObject, key: Key?, combo: string?, finish: (combo: string?) -> () }? = nil
 	local recordKey: ((state: Enum.UserInputState, input: InputObject) -> ())? = nil
 	local function stopRecording(combo: string?)
 		local stopped = recording
@@ -2999,13 +3009,14 @@ function Keys.New(context: Context): Keys
 				return
 			end
 			local key = keyOf(input)
-			if recording and mouse and (Keys.IsPress(input) or recording.takes) then
+			if recording and mouse and (recording.takes or (Keys.IsPress(input) and not Builder.Covers(recording.box, input.Position))) then
 				stopRecording(nil) -- clicked elsewhere: what is typed next is not the new shortcut
 			elseif recording and recording.takes == "Pad" then
 				stopRecording(if clears(input) then "None" else nil)
 			elseif recording then
 				recording.key, recording.combo = key, comboOf(key)
-			elseif not processed or (mouse and not context.isOpen()) then -- a game that uses the button itself marks it as processed
+			elseif not processed or (mouse and not context.isOpen() and not context.onHandle(input.Position)) then
+				-- A game that uses the button itself marks it as processed
 				for _, keybind in keybinds do
 					if isPressed(keybind.get(), key) then
 						keybind.press({ key })
@@ -3020,7 +3031,8 @@ function Keys.New(context: Context): Keys
 			end
 			release(key)
 			-- Recorded on release: on the press, the new key would already open or close the drawer
-			if recording and recording.key and recording.key == key then
+			-- Not the left button, see RecordClick: the box's own click may come after this, and would start again
+			if recording and recording.key == key and not Keys.IsPress(input) then
 				stopRecording(if clears(input) then "None" else recording.combo)
 			end
 		end),
@@ -3058,13 +3070,20 @@ function Keys.New(context: Context): Keys
 		Add = function(keybind)
 			table.insert(keybinds, keybind)
 		end,
-		Record = function(takes, finish)
-			recording = { takes = takes, finish = finish }
+		Record = function(takes, box, finish)
+			recording = { takes = takes, box = box, finish = finish }
 			if takes == "Pad" then
 				recordPad()
 			end
 		end,
 		StopRecording = stopRecording,
+		RecordClick = function()
+			if not recording or recording.key ~= Enum.UserInputType.MouseButton1 then
+				return false
+			end
+			stopRecording(recording.combo)
+			return true
+		end,
 		Destroy = function()
 			release()
 			for _, connection in connections do
@@ -3309,9 +3328,7 @@ function Overlays.New(context: Context): Overlays
 		end,
 		Covers = function(point)
 			for _, entry in entries do
-				local low = entry.frame.AbsolutePosition
-				local high = low + entry.frame.AbsoluteSize
-				if entry.visible() and point.X >= low.X and point.X <= high.X and point.Y >= low.Y and point.Y <= high.Y then
+				if entry.visible() and Builder.Covers(entry.frame, point) then
 					return true
 				end
 			end
@@ -5423,6 +5440,9 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		show = show,
 		floats = floats,
 		aimed = aimed,
+		onHandle = function(point)
+			return handle.Visible and Builder.Covers(handle, point)
+		end,
 		asking = messages.Asking,
 		cancel = messages.Cancel,
 		stepTab = stepTab,
@@ -6245,12 +6265,15 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 					)
 				end
 				onPress(ui.Button, function()
+					if keys.RecordClick() then
+						return
+					end
 					keys.StopRecording(nil)
 					local onPad = padElement ~= nil and pad.Active()
 					local target = if onPad then padElement :: Element<string> else element
 					ui.Button.Text = if onPad then "Press buttons…" else "Press a key…" -- Backspace clears it
 					lightKey(true)
-					keys.Record(if onPad then "Pad" elseif panel then "Keys" else nil, function(combo: string?)
+					keys.Record(if onPad then "Pad" elseif panel then "Keys" else nil, ui.Button, function(combo: string?)
 						lightKey(false)
 						target:Set(combo or target:Get())
 					end)
@@ -6283,8 +6306,8 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 					})
 				end
 				if not o.Info then
-					local takes = if panel then "a key combination" else "a key combination, or the right or middle mouse button"
-					local text = `Click, then press {takes}. Backspace clears it.`
+					local takes = if panel then "a key combination." else "a key combination or a mouse button. For the left one, click the box again."
+					local text = `Click, then press {takes} Backspace clears it.`
 					if gamepad then
 						text ..= " While you use a gamepad, this is its button instead: one, or several pressed together."
 						if panel then

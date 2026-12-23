@@ -7,6 +7,7 @@ local RunService = game:GetService("RunService")
 local TextChatService = game:GetService("TextChatService")
 local UserInputService = game:GetService("UserInputService")
 
+local Builder = require("./Builder")
 local Config = require("./Config")
 local Gamepad = require("./Gamepad")
 
@@ -33,6 +34,7 @@ export type Context = {
 	show: (open: boolean) -> (),
 	floats: () -> boolean, -- it is a window over the game, which goes on being played
 	aimed: () -> boolean,
+	onHandle: (point: Vector3) -> boolean, -- on the button that opens it
 	asking: () -> boolean,
 	cancel: () -> boolean, -- a question; false if there was none
 	stepTab: (by: number) -> (),
@@ -43,8 +45,10 @@ export type Keys = {
 	Hold: (open: boolean) -> (), -- the panel opened or closed
 	Add: (keybind: Keybind) -> (),
 	-- takes: "Pad", "Keys", or nil for keys and mouse buttons. finish gets nil if it was cancelled.
-	Record: (takes: string?, finish: (combo: string?) -> ()) -> (),
+	-- A left click elsewhere than on the box cancels it.
+	Record: (takes: string?, box: GuiObject, finish: (combo: string?) -> ()) -> (),
 	StopRecording: (combo: string?) -> (),
+	RecordClick: () -> boolean, -- the box was clicked: takes that as the shortcut. False if it wasn't recording one.
 	Destroy: () -> (),
 }
 
@@ -149,7 +153,7 @@ function Keys.New(context: Context): Keys
 	local padAction, recordAction = `DrawerUI/{context.title}/Pad`, `DrawerUI/{context.title}/Record`
 
 	-- --- recording ---
-	local recording: { takes: string?, key: Key?, combo: string?, finish: (combo: string?) -> () }? = nil
+	local recording: { takes: string?, box: GuiObject, key: Key?, combo: string?, finish: (combo: string?) -> () }? = nil
 	local recordKey: ((state: Enum.UserInputState, input: InputObject) -> ())? = nil
 	local function stopRecording(combo: string?)
 		local stopped = recording
@@ -519,13 +523,14 @@ function Keys.New(context: Context): Keys
 				return
 			end
 			local key = keyOf(input)
-			if recording and mouse and (Keys.IsPress(input) or recording.takes) then
+			if recording and mouse and (recording.takes or (Keys.IsPress(input) and not Builder.Covers(recording.box, input.Position))) then
 				stopRecording(nil) -- clicked elsewhere: what is typed next is not the new shortcut
 			elseif recording and recording.takes == "Pad" then
 				stopRecording(if clears(input) then "None" else nil)
 			elseif recording then
 				recording.key, recording.combo = key, comboOf(key)
-			elseif not processed or (mouse and not context.isOpen()) then -- a game that uses the button itself marks it as processed
+			elseif not processed or (mouse and not context.isOpen() and not context.onHandle(input.Position)) then
+				-- A game that uses the button itself marks it as processed
 				for _, keybind in keybinds do
 					if isPressed(keybind.get(), key) then
 						keybind.press({ key })
@@ -540,7 +545,8 @@ function Keys.New(context: Context): Keys
 			end
 			release(key)
 			-- Recorded on release: on the press, the new key would already open or close the drawer
-			if recording and recording.key and recording.key == key then
+			-- Not the left button, see RecordClick: the box's own click may come after this, and would start again
+			if recording and recording.key == key and not Keys.IsPress(input) then
 				stopRecording(if clears(input) then "None" else recording.combo)
 			end
 		end),
@@ -578,13 +584,20 @@ function Keys.New(context: Context): Keys
 		Add = function(keybind)
 			table.insert(keybinds, keybind)
 		end,
-		Record = function(takes, finish)
-			recording = { takes = takes, finish = finish }
+		Record = function(takes, box, finish)
+			recording = { takes = takes, box = box, finish = finish }
 			if takes == "Pad" then
 				recordPad()
 			end
 		end,
 		StopRecording = stopRecording,
+		RecordClick = function()
+			if not recording or recording.key ~= Enum.UserInputType.MouseButton1 then
+				return false
+			end
+			stopRecording(recording.combo)
+			return true
+		end,
 		Destroy = function()
 			release()
 			for _, connection in connections do

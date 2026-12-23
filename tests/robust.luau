@@ -281,7 +281,7 @@ h.test(function()
 	is(table.concat(genv.ran, " "), "T Ctrl+T", "plain with Shift held, but the exact one wins")
 	-- a click elsewhere ends recording
 	click(root:find("DrawerUI_c"):find("plain"):find("Key"))
-	input.InputBegan:Fire({ UserInputType = Enum.UserInputType.MouseButton1 }, true)
+	input.InputBegan:Fire({ UserInputType = Enum.UserInputType.MouseButton1, Position = roblox.Vector3.new(600, 400, 0) }, true)
 	input.InputBegan:Fire(key(Enum.KeyCode.H), true)
 	input.InputEnded:Fire(key(Enum.KeyCode.H))
 	is(K:Get(), "T", "typing afterwards isn't recorded")
@@ -292,7 +292,8 @@ h.test(function()
 	W, K = run([[local W = DrawerUI:CreateWindow({ Title = "m" }) local T = W:AddTab({ Name = "t" }) W:AddSettingsTab()
 		return W, T:AddKeybind({ Name = "aim", Default = Enum.UserInputType.MouseButton2, Disabled = function() return G.off end,
 			Pressed = function() table.insert(G.ran, "down") end, Released = function() table.insert(G.ran, "up") end })]])
-	local right = { UserInputType = Enum.UserInputType.MouseButton2, KeyCode = Enum.KeyCode.None }
+	local away, onBox = roblox.Vector3.new(600, 400, 0), roblox.Vector3.new(150, 10, 0)
+	local right = { UserInputType = Enum.UserInputType.MouseButton2, KeyCode = Enum.KeyCode.None, Position = away }
 	is(K:Get(), "MouseButton2", "an old script's enum works")
 	input.InputBegan:Fire(right, true)
 	is(K:IsHeld(), true, "held, also when the game uses the button too")
@@ -318,6 +319,32 @@ h.test(function()
 	input.InputEnded:Fire(middle)
 	input.held = {}
 	is(K:Get(), "Ctrl+MouseButton3", "recorded")
+	-- the left button: a second click on the box. Roblox may tell of the box's click before or after the button's end.
+	local aim = screen:find("aim"):find("Key")
+	local function left(position) return { UserInputType = Enum.UserInputType.MouseButton1, KeyCode = Enum.KeyCode.None, Position = position } end
+	for _, clickFirst in { true, false } do
+		K:Set("None")
+		click(aim)
+		is(aim.Text, "Press a key…", "waits")
+		input.InputBegan:Fire(left(onBox), true)
+		if clickFirst then click(aim) end
+		input.InputEnded:Fire(left(onBox))
+		if not clickFirst then click(aim) end
+		is(`{K:Get()} {aim.Text}`, "MouseButton1 MouseButton1", "the left button, and it doesn't wait again")
+	end
+	click(aim)
+	input.InputBegan:Fire(left(away), true)
+	input.InputEnded:Fire(left(away))
+	is(aim.Text, "MouseButton1", "a click elsewhere only cancels")
+	genv.ran = {}
+	W:Close()
+	input.InputBegan:Fire(left(onBox), true) -- where the open button is, too
+	input.InputEnded:Fire(left(onBox))
+	is(#genv.ran, 0, "not by a click on the open button")
+	input.InputBegan:Fire(left(away), true)
+	input.InputEnded:Fire(left(away))
+	is(table.concat(genv.ran, " "), "down up", "but anywhere else")
+	W:Open()
 	local open = screen:find("Open / close"):find("Key")
 	click(open)
 	input.InputBegan:Fire(middle, true)

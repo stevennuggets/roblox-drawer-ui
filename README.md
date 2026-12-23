@@ -3,7 +3,7 @@
 A slide-in settings drawer for Roblox scripts, ported from [userscript-drawer-ui](https://github.com/stevennuggets/userscript-drawer-ui). One file, loaded with `loadstring`.
 
 ```lua
-local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.26.2/dist/DrawerUI.lua"))()
+local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.27.0/dist/DrawerUI.lua"))()
 
 local Window = DrawerUI:CreateWindow({ Title = "My menu", Store = DrawerUI.FileStore("my-menu") })
 local Main = Window:AddTab({ Name = "Main", Icon = "🏠" })
@@ -170,7 +170,7 @@ The effects are `Open`, `Close`, `Click`, `Tab`, `On`, `Off`, `Slide`, `Hover` (
 | `AddTextbox` | `Default`, `Placeholder`, `MaxLength`, `Rows` (several lines), `Live` (`false`: applies on Enter or when left) |
 | `AddColorPicker` | `Default` (a `Color3`) |
 | `AddPalette` | `Default` (a list of `Color3`), `Max` (12) |
-| `AddKeybind` | `Default` (an `Enum.KeyCode`, `Enum.UserInputType.MouseButton2`, or text like `"Alt+Shift+T"`, `"MouseButton2"` or `"None"`), `Pad` (gamepad buttons that do the same, such as `"ButtonL2"` or `"ButtonL1+ButtonX"`; `"None"` if left out), `Pressed` and `Released` (run when it goes down and up). Its value is the text. `:IsHeld()` tells whether it is down now, on either. The box shows and sets the gamepad's buttons while the panel is used with a gamepad, else the key. The buttons are saved as `<Flag>.pad`. A key without Shift, Ctrl or Alt also works while one of those is held. |
+| `AddKeybind` | `Default` (an `Enum.KeyCode`, `Enum.UserInputType.MouseButton2`, or text like `"Alt+Shift+T"`, `"MouseButton2"` or `"None"`), `Pad` (gamepad buttons that do the same, such as `"ButtonL2"` or `"ButtonL1+ButtonX"`; `"None"` if left out), `Pressed` and `Released` (run when it goes down and up). Its value is the text. `:IsHeld()` tells whether it is down now, on either. The box shows and sets the gamepad's buttons while the panel is used with a gamepad, else the key. To set the left mouse button, click the box, then click it again. The buttons are saved as `<Flag>.pad`. A key without Shift, Ctrl or Alt also works while one of those is held. |
 | `AddButton` | `Callback` (may yield: shows a spinner, then ✅ or ❌), `Confirm` (a question to answer first) |
 | `AddBox` | `Text`: a dark box for longer text, or a function returning it |
 | `AddLabel(text, options)` | text, or a function returning it |
@@ -299,7 +299,7 @@ My script:
 Every built-in tab, with one control as an example. Fill in the tabs in the middle.
 
 ```lua
-local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.26.2/dist/DrawerUI.lua"))()
+local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.27.0/dist/DrawerUI.lua"))()
 
 local Window = DrawerUI:CreateWindow({
 	Title = "My script", -- unique per script: running it again replaces the window with this title
@@ -426,6 +426,7 @@ Settings saved by the other library aren't read. The user sets them once more, o
 
 A script keeps the version in its loadstring line until you change that line. From 1.6 or older, that line has `main` in it and always loads the newest version: replace it with the template's. When you update, check these:
 
+- **1.27:** none. New: the left mouse button can be set for a keybind, with a second click on its box.
 - **1.26:** none. A config exported to a file keeps the letters and signs of the script's title in its name now. If the title has any besides A to Z, 0 to 9, `-` and `_`, rename the old file to import it.
 - **1.25:** none. New: `Ok` and `Cancel` sounds for the answer to a question. They are silent with a `pack.json` that doesn't have them yet.
 - **1.24:** none. New: a volume for each sound effect, and saving them to a sound pack.

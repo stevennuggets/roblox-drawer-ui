@@ -545,6 +545,13 @@ local function sideBySide(): UIListLayout
 end
 
 -- Controls side by side; they share the width, and wrap when it is too narrow
+-- Whether a point on the screen is on it
+function Builder.Covers(object: GuiObject, point: Vector3): boolean
+	local low = object.AbsolutePosition
+	local high = low + object.AbsoluteSize
+	return point.X >= low.X and point.X <= high.X and point.Y >= low.Y and point.Y <= high.Y
+end
+
 function Builder.Row(): Frame
 	return frame({
 		Name = "Row",
