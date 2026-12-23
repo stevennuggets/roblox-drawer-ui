@@ -1,6 +1,6 @@
 -- Try every control. Click the button top right or press Insert to open. Changes nothing in the game; every change is written to the Logs tab.
 -- Run: loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/main/playground.lua"))()
-local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.38.0/dist/DrawerUI.lua"))()
+local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.39.0/dist/DrawerUI.lua"))()
 local HttpService = game:GetService("HttpService")
 local Players = game:GetService("Players")
 
@@ -18,6 +18,8 @@ Window = DrawerUI:CreateWindow({
 	end,
 	OnToggle = function(open) Window:Log(if open then "Opened" else "Closed") end,
 })
+
+Window:AddFavoritesTab() -- what the user gives a star
 
 local Controls = Window:AddTab({ Name = "Controls", Icon = "🎛", Open = true })
 Controls:AddLabel("Slide-in drawer: drag its inner edge to resize it, double-click the edge to reset. Floating window (pick it in Layout 🧩): drag the header, resize from the bottom-right corner, – minimizes, ◊ fades it when not hovered, ■ is fullscreen. Q / E switch tabs. Close with Insert, ×, a click outside or Escape. Gamepad: D-pad down + right stick press opens and closes (open Settings with the gamepad to change it), the D-pad or left stick moves, A selects, B closes, LB / RB switch tabs.")

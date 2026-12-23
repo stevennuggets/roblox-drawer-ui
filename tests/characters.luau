@@ -5,7 +5,7 @@ local process = require("@lune/process")
 -- Looked up in the fonts of a Roblox install: the first line is in BuilderSans, the second in TwemojiMozilla.
 -- Before adding one here, check that it is in one of these too.
 local KNOWN = "·×–…°▲▼▷▽◊■"
-	.. "⚠✅❌👤📊📌📜🔊🛠🧩🎛🎨📝🔔🔲🏠"
+	.. "⚠✅❌👤📊📌📜🔊🛠🧩🎛🎨📝🔔🔲🏠⭐"
 
 local known = {}
 for _, code in utf8.codes(KNOWN) do known[code] = true end

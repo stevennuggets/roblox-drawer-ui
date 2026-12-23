@@ -35,6 +35,7 @@ export type Gamepad = {
 	Start: () -> (),
 	Stop: () -> (),
 	Focus: (within: Instance?) -> (),
+	Focused: () -> GuiObject?, -- the control it is on
 	SetModal: (root: GuiObject?) -> (), -- while set, only the controls in it can be reached
 	Press: () -> (),
 	Input: (key: Enum.KeyCode, held: boolean, position: Vector3) -> (),
@@ -260,6 +261,10 @@ function Gamepad.New(context: Context): Gamepad
 			if item then
 				setFocus(item)
 			end
+		end,
+		Focused = function()
+			local item = focus and current()
+			return if item then item.object else nil
 		end,
 		SetModal = function(root)
 			if root and not modal then

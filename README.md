@@ -3,7 +3,7 @@
 A slide-in settings drawer for Roblox scripts, ported from [userscript-drawer-ui](https://github.com/stevennuggets/userscript-drawer-ui). One file, loaded with `loadstring`.
 
 ```lua
-local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.38.0/dist/DrawerUI.lua"))()
+local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.39.0/dist/DrawerUI.lua"))()
 
 local Window = DrawerUI:CreateWindow({ Title = "My menu", Store = DrawerUI.FileStore("my-menu") })
 local Main = Window:AddTab({ Name = "Main", Icon = "🏠" })
@@ -90,7 +90,7 @@ These are first-run values, which the user can change in the built-in tabs:
 Methods:
 
 - `AddTab({ Name, Icon, Open })`: `Open = true` starts the section expanded when `Pages` is off
-- `AddLayoutTab()`, `AddOverlaysTab()`, `AddLogsTab()`, `AddProfilesTab()`, `AddSoundsTab()`, `AddSettingsTab()`
+- `AddFavoritesTab()`, `AddLayoutTab()`, `AddOverlaysTab()`, `AddLogsTab()`, `AddProfilesTab()`, `AddSoundsTab()`, `AddSettingsTab()`
 - every `Add…` from [Controls](#controls): on the window itself, the control goes above the tabs' own
 - `Open()`, `Close()`, `Toggle()`, `IsOpen()`, `Destroy()`
 - `Confirm(question)`: asks in the panel's style, waits, and returns `true` or `false`. A closed panel opens for it and closes again.
@@ -105,8 +105,9 @@ Methods:
 
 `Window.Gui` is the ScreenGui.
 
-Call the built-in tabs last, so they come after your own:
+Call `AddFavoritesTab` before your own tabs and the other built-in tabs last:
 
+- **Favorites:** the controls the user gave a star, all in one place. With this tab, a ⭐ shows at the left edge of the control, row or group the mouse is on. A click on it adds it, and another one removes it. With a gamepad, that is X. A group comes along with everything in it. While the Favorites tab shows, they are in there instead of in their own tab, also when all sections show at once. They are saved by tab, group and name, so renaming one of those loses the star. "Reset everything to defaults" clears them.
 - **Logs:** what `Window:Log` wrote, with a filter, copy and clear.
 - **Overlays:** switches to show and pin each overlay, snapping, and one set of controls for the look of all of them, or of the one you pick: text, text outline, background, outline and size. A look can be saved under a name, and used in every script. For the performance overlay also what it shows.
 - **Layout:** drawer or floating window, edge, tab bar side, tab sizes and names, one page per tab or one long list, pane sizes, width and height, faded opacity.
@@ -290,7 +291,7 @@ Copy this into your AI chat and fill in the last three lines. If your AI can't o
 Write a Roblox script (for an executor) that uses the roblox-drawer-ui library for its menu.
 First read https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/main/README.md, mainly the "For AI assistants" section.
 - Start from its starter template and keep the loadstring line exactly as the template has it.
-- Keep all the built-in tabs from the template (Layout, Overlays, Logs, Profiles, Sounds, Settings). They already let me change the panel's shape, theme, gradients and rainbows, background image, size, sounds and key, save themes, move, resize and restyle the overlays, and save several sets of settings, so don't build your own versions of those.
+- Keep all the built-in tabs from the template (Favorites, Layout, Overlays, Logs, Profiles, Sounds, Settings). They already let me collect my favorite controls in one tab, change the panel's shape, theme, gradients and rainbows, background image, size, sounds and key, save themes, move, resize and restyle the overlays, and save several sets of settings, so don't build your own versions of those.
 - Don't set Mode, Edge, Tabs, TabSize, Theme, PadFocus, PadTabs or any gradient, rainbow, text outline or background image option in CreateWindow: I want the library's default look, and can change all of it in the menu.
 - Follow every rule in its Rules list: its own Title, FileStore name and ToggleKey, a Flag on every setting, grey out what a switch turns off with Disabled, hide the options of a mode that isn't picked with Hidden, call apply() at startup and on change, clean up when the window is destroyed.
 - Put every option the script has in the panel, each with a sensible default. In a long tab, put what belongs together in an AddGroup.
@@ -316,7 +317,7 @@ First read https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/main
 - Go through the README's "Changes that need edits" list and fix everything in it that applies.
 - Don't lose my saved settings: keep the FileStore name, and every Flag and Default, as they are.
 - Don't combine separate minimum and maximum sliders into an AddRangeSlider, as that loses their saved values. List them at the end, so I can decide.
-- Add the built-in tabs it doesn't have yet, last and in the template's order: Layout, Overlays, Logs, Profiles, Sounds, Settings.
+- Add the built-in tabs it doesn't have yet, where the template has them: Favorites before the script's own tabs, then last Layout, Overlays, Logs, Profiles, Sounds, Settings.
 - If the script has its own controls for the panel's theme, rainbow, background image, size, position or key, or for the look or place of an overlay, its own config or profile saving, or its own FPS counter, status window or menu sounds, replace them with the built-in tabs and overlays. Tell me which saved values that loses, if any.
 - Give every setting a Flag, or profiles and saving will skip it.
 - In a tab with more than about eight controls, put what belongs together in an AddGroup, with Open = true for what is needed often. Keep the names of groups it already has.
@@ -345,7 +346,7 @@ First read https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/main
 - First list every control the old menu has (name, type, default, range or options, what it does). Then make sure each one is in the new menu.
 - Start from the README's starter template and keep its loadstring line exactly. Remove the old UI library, its loadstring line and any UI the script draws itself.
 - Keep every key the script uses for its features, also mouse buttons and keys you hold, as an AddKeybind with the old key as its Default, and the old gamepad button as its Pad. If it had no gamepad button, pick one. Only the key that opened the old menu goes.
-- Keep all the built-in tabs from the template (Layout, Overlays, Logs, Profiles, Sounds, Settings). They replace the old menu's theme, saved themes, rainbow, background image, menu key, menu sounds, config and profile pages, and its settings for a watermark's look or place, so don't port those.
+- Keep all the built-in tabs from the template (Favorites, Layout, Overlays, Logs, Profiles, Sounds, Settings). They replace the old menu's favorites, theme, saved themes, rainbow, background image, menu key, menu sounds, config and profile pages, and its settings for a watermark's look or place, so don't port those.
 - Make every sound the script plays in the game, such as a hit sound, an AddSound with the old sound ID as its Default. It replaces the old menu's list of sounds and volume slider for it.
 - Move on-screen counters, watermarks and status text into overlays, notifications into Window:Toast, and useful print() lines into Window:Log.
 - Turn the old menu's sections and group boxes into an AddGroup each, with Open = true unless it was folded.
@@ -369,7 +370,7 @@ My script:
 Every built-in tab, with one control as an example. Fill in the tabs in the middle.
 
 ```lua
-local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.38.0/dist/DrawerUI.lua"))()
+local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.39.0/dist/DrawerUI.lua"))()
 
 local Window = DrawerUI:CreateWindow({
 	Title = "My script", -- unique per script: running it again replaces the window with this title
@@ -389,6 +390,8 @@ local function apply()
 	Window:Log(if Enabled:Get() then `On, every {Every:Get()} s` else "Off")
 end
 
+Window:AddFavoritesTab() -- the controls the user gives a star
+
 local Main = Window:AddTab({ Name = "Main", Icon = "🏠", Open = true })
 Enabled = Main:AddToggle({ Name = "Enabled", Default = false, Flag = "enabled", Callback = apply })
 Every = Main:AddSlider({
@@ -399,7 +402,7 @@ Every = Main:AddSlider({
 Window:AddPerformanceOverlay({ Show = false }) -- the user can turn it on in the Overlays tab
 Window:AddOverlay({ Name = "My script", Show = false, Text = function() return if Enabled:Get() then "On" else "Off" end })
 
--- The built-in tabs, last
+-- The other built-in tabs, last
 Window:AddLayoutTab() -- drawer or floating window, tab bar, sizes
 Window:AddOverlaysTab() -- show and pin the overlays
 Window:AddLogsTab()
@@ -443,7 +446,7 @@ Mode:SetOptions({ "c", "d" }) -- change a dropdown's options later
 
 - Load the library with the template's line. Don't paste the library into the script.
 - Every script gets its own `Title`, `FileStore` name and `ToggleKey`. Two scripts with one title replace each other's window. Don't use `\` as the key (Roblox uses it), nor Escape (scripts can't take it over).
-- Add all six built-in tabs to every script, after its own tabs. Leave one out only if the user asks. Don't build your own theme, menu key, menu size, menu sounds, config, profile or log page, and don't draw your own HUD: use `AddOverlay`.
+- Add all seven built-in tabs to every script: Favorites before its own tabs, the others after them. Leave one out only if the user asks. Don't build your own theme, menu key, menu size, menu sounds, config, profile or log page, and don't draw your own HUD: use `AddOverlay`.
 - Leave `Mode`, `Edge`, `Tabs`, `TabSize`, `Theme`, `PadFocus`, `PadTabs` and the gradient, rainbow, text outline and background image options out of `CreateWindow` unless the user asks for another look.
 - Give every setting a `Flag`, unique in the script. Without one it isn't saved, exported or part of a profile. Flags starting with `ui` belong to the panel.
 - Use one `AddRangeSlider` for a minimum and a maximum of the same thing, not two sliders. In a script that already uses this library, leave an existing pair as it is unless the user agrees: combining it loses both saved values.
@@ -505,6 +508,7 @@ Settings saved by the other library aren't read. The user sets them once more, o
 
 A script keeps the version in its loadstring line until you change that line. From 1.6 or older, that line has `main` in it and always loads the newest version: replace it with the template's. When you update, check these:
 
+- **1.39:** none. New: favorites. Add `Window:AddFavoritesTab()` before the script's first `AddTab`.
 - **1.38:** none. New: moving, resizing, pinning and hiding overlays with a gamepad. The menu keeps X and Y from the game while that is on.
 - **1.37.1:** none. New: a saved theme called Default, which is the usual look.
 - **1.37:** none. New: a background image for the panel, and saved themes that work in every script.

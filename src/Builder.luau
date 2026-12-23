@@ -590,6 +590,23 @@ end
 export type Group = { Row: Frame, Heading: TextButton, Label: TextLabel, Arrow: TextLabel, Body: Frame }
 
 -- Controls under a heading that folds them away
+-- Marks a favorite. It fits in the margin left of a control. White, so that the emoji keeps its own color.
+function Builder.Star(): TextButton
+	return build(Instance.new("TextButton"), {
+		Name = "Favorite",
+		Size = UDim2.fromOffset(Space.Row, Size.Control),
+		BackgroundTransparency = 1,
+		AutoButtonColor = false,
+		Selectable = false,
+		Font = Theme.Font,
+		TextSize = Theme.TextSize.Star,
+		TextColor3 = Color3.new(1, 1, 1),
+		Text = "⭐",
+		Visible = false,
+		ZIndex = 3, -- over the cover of a disabled one
+	})
+end
+
 function Builder.Group(name: string): Group
 	local text = label({
 		Name = "Label",

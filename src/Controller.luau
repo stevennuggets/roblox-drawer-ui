@@ -207,6 +207,7 @@ export type TabOptions = { Name: string, Icon: string?, Open: boolean? }
 export type Window = Controls & {
 	Gui: ScreenGui,
 	AddTab: (self: any, options: TabOptions) -> Tab,
+	AddFavoritesTab: (self: any) -> (), -- puts a star on every control, and shows the ones the user picks
 	AddLayoutTab: (self: any) -> (), -- lets the user pick the panel's shape
 	AddProfilesTab: (self: any) -> (), -- switch between sets of settings, export and import them
 	AddSoundsTab: (self: any) -> (), -- pick the sound of each effect
@@ -584,13 +585,32 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 
 	-- root: a control's slot, or the whole row it is in. text: what the search looks in.
 	-- group: folds what is in it. all: its own name matches. Returns whether the search found something in it.
-	type Slot = { root: Frame, text: string, hidden: boolean?, group: ((all: boolean) -> boolean)? }
+	type Slot = {
+		root: Frame,
+		cover: GuiObject,
+		text: string,
+		hidden: boolean?,
+		off: boolean?, -- its own Disabled
+		group: ((all: boolean) -> boolean)?,
+		slots: { Slot }?, -- of a group
+		within: Slot?, -- the group it is in
+		-- for favorites
+		home: Instance,
+		order: number, -- there
+		key: string?, -- what it is saved as
+		plain: boolean?, -- only text
+		star: TextButton?,
+		hot: boolean?,
+		away: boolean?, -- it is in the Favorites tab now
+	}
 	type Section = {
+		name: string,
 		card: Frame,
 		pane: ScrollingFrame,
 		slots: { Slot },
 		hit: boolean, -- the search found something in it
 		fold: () -> (), -- shows the slots that match the search and aren't collapsed
+		expanded: () -> boolean,
 	}
 	type Mount = (row: GuiObject, o: Common, text: string?) -> Slot
 	type TabRecord = {
@@ -1001,6 +1021,149 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		end)
 		return paint
 	end
+
+	-- --- favorites ---
+	-- The controls themselves move to the Favorites tab while it shows. A second one of each would have to be kept the same.
+	local favorites: Section? = nil -- once the script adds the tab
+	local anyFavorite = false
+	local away: { Slot } = {} -- what is there now
+	local arrangeFavorites: () -> ()
+	-- Out of its group, it is still hidden and greyed out with it
+	local function showAway(slot: Slot)
+		local hidden, off = false, false
+		local at: Slot? = slot
+		while at do
+			hidden, off = hidden or at.hidden == true, off or at.off == true
+			at = at.within
+		end
+		slot.root.Visible = not hidden and favorites ~= nil and favorites.expanded()
+		slot.cover.Visible = off
+	end
+	local function paintStar(slot: Slot)
+		local star = slot.star
+		if star then
+			local on = saved.favorites[slot.key :: string] == true
+			star.Visible = on or slot.hot == true
+			star.TextTransparency = if on then 0 else 0.6
+		end
+	end
+	local function toggleFavorite(slot: Slot)
+		local key = slot.key :: string
+		local on = not saved.favorites[key]
+		saved.favorites[key] = if on then true else nil
+		queueSave()
+		sounds.Play(if on then "On" else "Off")
+		arrangeFavorites()
+		refresh() -- the tab's hint
+	end
+	local function placeFavorites()
+		local target = favorites
+		if not target then
+			return
+		end
+		-- With every section in sight, a favorite is only in the tab. A search finds it where it belongs.
+		local here = query == "" and (currentTab == target.name or columns() or not layout.Pages)
+		local place = 1 -- the heading
+		anyFavorite = false
+		table.clear(away)
+		local function visit(slots: { Slot }, path: string, inFavorite: boolean)
+			local seen: { [string]: number } = {}
+			for _, slot in slots do
+				if slot.plain then
+					continue
+				end
+				place += 1
+				local key = `{path}/{slot.text}`
+				seen[key] = (seen[key] or 0) + 1
+				if seen[key] > 1 then
+					key = `{key} {seen[key]}`
+				end
+				slot.key = key
+				if not slot.star then
+					local star = Builder.Star()
+					star.Parent = slot.root
+					slot.star = star
+					onHover(slot.root, function(hot)
+						slot.hot = hot
+						paintStar(slot)
+					end)
+					star.Activated:Connect(function()
+						toggleFavorite(slot)
+					end)
+				end
+				local favorite = saved.favorites[key] == true
+				anyFavorite = anyFavorite or favorite
+				local goes = here and favorite and not inFavorite
+				if goes ~= (slot.away == true) then
+					slot.away, slot.hot = goes, false
+					slot.root.Parent = if goes then target.card else slot.home
+					slot.cover.Visible = slot.off == true
+				end
+				slot.root.LayoutOrder = if goes then place else slot.order
+				if goes then
+					table.insert(away, slot)
+				end
+				paintStar(slot)
+				if slot.slots then
+					visit(slot.slots, key, inFavorite or favorite)
+				end
+			end
+		end
+		for index, section in sections do
+			if index > 1 then -- those above the tabs always show
+				visit(section.slots, section.name, false)
+			end
+		end
+	end
+	function arrangeFavorites()
+		placeFavorites()
+		for _, section in sections do
+			section.fold()
+		end
+		for _, tab in tabs do
+			tab.paint()
+		end
+	end
+	local arranging = false
+	local function arrangeFavoritesSoon() -- once for all controls that a script adds
+		if favorites and not arranging then
+			arranging = true
+			task.defer(function()
+				arranging = false
+				if not destroyed then
+					arrangeFavorites()
+				end
+			end)
+		end
+	end
+	-- The smallest thing with a star around an object
+	local function slotOf(object: GuiObject, slots: { Slot }): Slot?
+		for _, slot in slots do
+			local inner = if slot.slots then slotOf(object, slot.slots) else nil
+			if inner then
+				return inner
+			elseif slot.star and object:IsDescendantOf(slot.root) then
+				return slot
+			end
+		end
+		return nil
+	end
+	local function favoriteFocused()
+		local object = pad.Focused()
+		for _, section in if object then sections else {} do
+			local slot = slotOf(object :: GuiObject, section.slots)
+			if slot then
+				local at = table.find(away, slot)
+				toggleFavorite(slot)
+				local near = if at then away[at] or away[at - 1] else nil
+				if near then
+					pad.Focus(near.root) -- it left the tab: on to the next one
+				end
+				return
+			end
+		end
+	end
+
 	overlays = Overlays.New({
 		gui = gui,
 		container = shell.Overlays,
@@ -1049,6 +1212,9 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		if onPad then
 			hint("D-pad", "Move", true)
 			hint("A", "Select", true)
+			if favorites then
+				hint("X", "Favorite", true)
+			end
 		end
 		if #tabs > 1 and (onPad or options.TabKeys ~= false) then
 			hint(if onPad then "LB / RB" else "Q / E", "Switch tab", true)
@@ -1272,6 +1438,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 			)
 		local tabSize = if upright then Vector2.new(bar - margin * 2, length) else Vector2.new(length, size.Tab.Y)
 		local showName = layout.TabNames and (upright or length >= size.NameFits)
+		placeFavorites()
 		for _, section in sections do
 			section.pane.Size = UDim2.new(0, paneWidth, 1, 0)
 			local parent_ = if cols then section.pane else scroll
@@ -1440,6 +1607,10 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		asking = messages.Asking,
 		cancel = messages.Cancel,
 		stepTab = stepTab,
+		hasFavorites = function()
+			return favorites ~= nil
+		end,
+		favorite = favoriteFocused,
 		focusTab = function()
 			for _, tab in tabs do
 				if tab.name == currentTab then
@@ -1665,6 +1836,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 	-- --- tabs ---
 	local function applySearch()
 		local any = false
+		placeFavorites()
 		for _, section in sections do
 			section.fold()
 			any = any or section.hit
@@ -1698,7 +1870,11 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 	local jumping = false -- a tab click is scrolling the list: the tab stays lit even if its section can't reach the top
 	local function light(name: string)
 		if currentTab ~= name then
+			local before = currentTab
 			currentTab = name
+			if favorites and (name == favorites.name or before == favorites.name) and layout.Pages and not columns() then
+				arrangeFavorites()
+			end
 			for _, tab in tabs do
 				tab.paint()
 			end
@@ -1748,7 +1924,11 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 				match = slot.group(match) or match
 			end
 			match = match and not slot.hidden
-			slot.root.Visible = open and match
+			if slot.away then
+				showAway(slot)
+			else
+				slot.root.Visible = open and match
+			end
 			hit = hit or match
 		end
 		return hit
@@ -1757,6 +1937,8 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 	local function newSection(name: string, ui: Builder.Card, expanded: () -> boolean): Section
 		local section: Section
 		section = {
+			name = name,
+			expanded = expanded,
 			card = ui.Card,
 			pane = ui.Pane,
 			slots = {},
@@ -1774,8 +1956,8 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		return section
 	end
 
-	-- Puts controls into a card, or side by side into a row. outer: the row's own slot.
-	local function mounter(parent: Frame, section: { slots: { Slot }, fold: () -> () }?, outer: Slot?): Mount
+	-- Puts controls into a card, or side by side into a row. outer: the row's own slot. group: that of the group they are in.
+	local function mounter(parent: Frame, section: { slots: { Slot }, fold: () -> () }?, outer: Slot?, group: Slot?): Mount
 		local count = 1 -- a card's heading is 1
 		return function(row: GuiObject, o: Common, text: string?): Slot
 			count += 1
@@ -1790,7 +1972,14 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 			skin(slot.Root)
 			covered[slot.Root] = slot.Cover
 			local searched = string.lower(text or row.Name)
-			local entry: Slot = outer or { root = slot.Root, text = searched }
+			local entry: Slot = outer or {
+				root = slot.Root,
+				cover = slot.Cover,
+				text = searched,
+				within = group,
+				home = parent,
+				order = count,
+			}
 			if outer then
 				outer.text ..= `\n{searched}` -- the search shows or hides the whole row
 			elseif section then
@@ -1815,6 +2004,12 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 			end
 			watch("Disabled", o.Disabled, function(on)
 				slot.Cover.Visible = on
+				if not outer then
+					entry.off = on
+					for _, other in away do -- it may be the group of one of these
+						showAway(other)
+					end
+				end
 			end)
 			watch("Hidden", o.Hidden, function(on, failed)
 				local hidden = on and not failed
@@ -1830,6 +2025,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 			if info then
 				tip(slot.Root, info)
 			end
+			arrangeFavoritesSoon()
 			return entry
 		end
 	end
@@ -2696,7 +2892,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 					fixed = text
 					label.Text = text
 				end
-				mount(label, o or {}, fixed)
+				mount(label, o or {}, fixed).plain = true
 			end,
 
 			AddBox = function(_: any, o: BoxOptions)
@@ -2724,7 +2920,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 
 			AddLog = function(_: any)
 				local ui = Builder.Log(logs.About)
-				mount(ui.Row, {}, "logs")
+				mount(ui.Row, {}, "logs").plain = true
 				logs.View(ui)
 			end,
 
@@ -2751,6 +2947,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 					return if kept == nil then o.Open == true else kept
 				end
 				local slots: { Slot } = {}
+				slot.slots = slots
 				slot.group = function(all)
 					local open = isUnfolded()
 					ui.Arrow.Text = if query ~= "" then "" elseif open then "▽" else "▷"
@@ -2768,7 +2965,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 				if o.Info then
 					tip(ui.Heading, o.Info)
 				end
-				return controls(mounter(ui.Body, { slots = slots, fold = refold }, nil), key, refold)
+				return controls(mounter(ui.Body, { slots = slots, fold = refold }, nil, slot), key, refold)
 			end,
 		}
 		return tab
@@ -2947,6 +3144,31 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 	end
 	window.Gui = gui
 	window.AddTab = addTab
+	window.AddFavoritesTab = function()
+		local tab = addTab(nil, { Name = "Favorites", Icon = "⭐", Open = true })
+		local section = sections[#sections]
+		local fold_ = section.fold
+		section.fold = function()
+			fold_()
+			for _, slot in away do
+				showAway(slot)
+			end
+			section.hit = section.hit or #away > 0
+		end
+		favorites = section
+		if currentTab == section.name and saved.page ~= section.name and next(saved.favorites) == nil then
+			currentTab = nil -- nothing to see yet: start on the next tab
+		end
+		-- a function, so that the search doesn't find it
+		tab:AddLabel(function()
+			local onPad = if gamepad then " With a gamepad, press X on it." else ""
+			return `No favorites yet. Put the mouse on a control or a group in another tab, and click the ⭐ at its left edge.{onPad}`
+		end, {
+			Hidden = function()
+				return anyFavorite
+			end,
+		})
+	end
 	window.AddLogsTab = function()
 		addTab(nil, { Name = "Logs", Icon = "📜" }):AddLog()
 	end
@@ -3078,6 +3300,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 			Reset = function()
 				saved.minimized, saved.fade = false, false
 				table.clear(saved.sections)
+				table.clear(saved.favorites)
 				resetPosition()
 				for key, value in defaultSounds do
 					if key ~= "SoundPack" and key ~= "OwnSounds" then -- these two have more to do

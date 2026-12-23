@@ -22,7 +22,7 @@ h.test(function()
 	for _, child in screen:find("Tabs").children do
 		if child.ClassName == "TextButton" then table.insert(names, child.Name) end
 	end
-	is(table.concat(names, ","), "Main,Layout,Overlays,Logs,Profiles,Sounds,Settings", "every built-in tab, last")
+	is(table.concat(names, ","), "Favorites,Main,Layout,Overlays,Logs,Profiles,Sounds,Settings", "every built-in tab in its place")
 	is(screen:find("Performance").Visible, false, "the FPS overlay waits to be turned on")
 	window:Set("enabled", true)
 	task.wait(0.05)

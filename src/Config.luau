@@ -4,7 +4,7 @@ local HttpService = game:GetService("HttpService")
 
 local Shades = require("./Shades")
 
-local Config = { Version = "1.38.0" }
+local Config = { Version = "1.39.0" }
 
 local function palette(hex: { [string]: string }): { [string]: Color3 }
 	local colors = {}
@@ -47,7 +47,7 @@ Config.Theme = {
 	Font = Enum.Font.BuilderSans,
 	FontBold = Enum.Font.BuilderSansBold,
 	FontMono = Enum.Font.RobotoMono,
-	TextSize = { Body = 16, Title = 18, Small = 13, Icon = 18 },
+	TextSize = { Body = 16, Title = 18, Small = 13, Icon = 18, Star = 10 },
 
 	Size = {
 		Width = 340,
@@ -141,6 +141,7 @@ export type Saved = {
 	overlays: { [string]: OverlayState }, -- by name
 	overlayLook: OverlayState, -- of all of them
 	sections: { [string]: boolean }, -- open or collapsed, by tab name, or "tab/group"
+	favorites: { [string]: boolean }, -- by "tab/control" or "tab/group/control"
 	profile: string, -- the one in use
 	profiles: { [string]: { [string]: any } }, -- the values of the script's own controls, by flag
 }
@@ -286,11 +287,14 @@ function Config.CleanSaved(raw: any): Saved
 			overlays[name] = kept
 		end
 	end
-	local sections: { [string]: boolean } = {}
-	for name, open in if type(saved.sections) == "table" then saved.sections else {} do
-		if type(name) == "string" and type(open) == "boolean" then
-			sections[name] = open
+	local function switches(from: any): { [string]: boolean }
+		local clean: { [string]: boolean } = {}
+		for name, on in if type(from) == "table" then from else {} do
+			if type(name) == "string" and type(on) == "boolean" then
+				clean[name] = on
+			end
 		end
+		return clean
 	end
 	local profiles: { [string]: { [string]: any } } = {}
 	for name, values in if type(saved.profiles) == "table" then saved.profiles else {} do
@@ -313,7 +317,8 @@ function Config.CleanSaved(raw: any): Saved
 		fade = saved.fade == true,
 		overlays = overlays,
 		overlayLook = overlayLook,
-		sections = sections,
+		sections = switches(saved.sections),
+		favorites = switches(saved.favorites),
 		profile = profile,
 		profiles = profiles,
 	}
