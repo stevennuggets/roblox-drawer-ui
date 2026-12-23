@@ -123,6 +123,27 @@ h.test(function()
 		click(h.open(inThemes("Saved theme")):find(name))
 		click(inThemes("Use it"):find("Action"))
 	end
+	-- the one that is always there
+	is(h.open(inThemes("Saved theme")):find("Default") ~= nil, true, "one to go back to")
+	set("uiTheme", "Dark")
+	set("uiBackgroundImage", "Dog.JPG")
+	use("Default")
+	is(`{W:Get("uiTheme")} {image.Visible}`, "Midnight false", "the usual look")
+	local function locked() return inThemes("Delete it"):find("Disabled").Visible end
+	is(locked(), true, "which can't be deleted")
+	set("uiTheme", "Dark")
+	saveAs("Default")
+	set("uiTheme", "Light")
+	use("Default")
+	is(`{W:Get("uiTheme")} {locked()}`, "Dark false", "the user can save their own over it")
+	local count = 0
+	for _, option in inThemes("Saved theme"):find("Menu").children do if option.Name == "Default" and option.Visible then count += 1 end end
+	is(count, 1, "still only one")
+	click(inThemes("Delete it"):find("Action"))
+	click(screen:find("Dialog"):find("OK"))
+	use("Default")
+	is(W:Get("uiTheme"), "Midnight", "deleting that brings the usual look back")
+
 	saveAs("Plain")
 	for flag, value in { uiTheme = "Light", uiAccent = Color3.fromHex("#ff0000"), uiTextStyle = "Rainbow", uiRadius = 9, uiBackgroundImage = "Dog.JPG", uiCardOpacity = 35, uiScale = 125 } do set(flag, value) end
 	saveAs("Mine")

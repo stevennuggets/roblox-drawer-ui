@@ -261,10 +261,12 @@ local function outlineSize(value: number): string
 end
 
 -- A group to save something under a name, and use it again. Every script shares them. what: "look" or "theme"; key: in Config.Storage
+-- default: the name of one that is always there, unless the user saves their own with that name
 local function savedGroup(
 	tab: any,
 	what: string,
 	key: string,
+	default: string?,
 	save: () -> { [string]: any },
 	load: (values: { [string]: any }) -> (),
 	toast: (message: string, level: string?, seconds: number?) -> ()
@@ -286,9 +288,14 @@ local function savedGroup(
 	local function names(all: { [string]: any }): { string }
 		local sorted: { string } = {}
 		for name in all do
-			table.insert(sorted, name)
+			if name ~= default then
+				table.insert(sorted, name)
+			end
 		end
 		table.sort(sorted)
+		if default then
+			table.insert(sorted, 1, default)
+		end
 		return sorted
 	end
 	local saved = tab:AddGroup({ Name = `Saved {what}s`, Info = "They work in every script that has this menu" })
@@ -296,7 +303,8 @@ local function savedGroup(
 	if not read then -- the script must go on without them
 		warn(`DrawerUI: couldn't read the saved {what}s: {first}`)
 	end
-	local options = names(if read then first else {})
+	local stored = if read then first else {}
+	local options = names(stored)
 	local pick = saved:AddDropdown({
 		Name = `Saved {what}`,
 		Options = options,
@@ -306,7 +314,7 @@ local function savedGroup(
 		end,
 	})
 	local function show(all: { [string]: any }, name: string)
-		options = names(all)
+		stored, options = all, names(all)
 		pick:SetOptions(options, name)
 	end
 	local function nonePicked(): boolean
@@ -316,12 +324,16 @@ local function savedGroup(
 	row:AddButton({
 		Name = "Use it",
 		Callback = function()
-			load(assert(readAll()[pick:Get()], `This {what} was deleted`))
+			local name = pick:Get()
+			load(assert(readAll()[name] or (if name == default then {} else nil), `This {what} was deleted`))
 		end,
 	})
 	row:AddButton({
 		Name = "Delete it",
 		Confirm = `Delete this saved {what}?`,
+		Disabled = function()
+			return pick:Get() == default and stored[default] == nil
+		end,
 		Callback = function()
 			local all = readAll()
 			all[pick:Get()] = nil
@@ -491,7 +503,7 @@ function BuiltinTabs.Overlays(
 		end,
 	})
 
-	savedGroup(tab, "look", "uiOverlayLooks", function()
+	savedGroup(tab, "look", "uiOverlayLooks", nil, function()
 		return target.save()
 	end, function(values)
 		target.load(values)
@@ -843,7 +855,7 @@ function BuiltinTabs.Settings(
 			end,
 		})
 	end
-	savedGroup(tab, "theme", "uiThemes", function()
+	savedGroup(tab, "theme", "uiThemes", "Default", function()
 		return actions.SaveTheme(themed)
 	end, function(values)
 		actions.LoadTheme(themed, values)

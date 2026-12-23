@@ -3,7 +3,7 @@
 A slide-in settings drawer for Roblox scripts, ported from [userscript-drawer-ui](https://github.com/stevennuggets/userscript-drawer-ui). One file, loaded with `loadstring`.
 
 ```lua
-local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.37.0/dist/DrawerUI.lua"))()
+local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.37.1/dist/DrawerUI.lua"))()
 
 local Window = DrawerUI:CreateWindow({ Title = "My menu", Store = DrawerUI.FileStore("my-menu") })
 local Main = Window:AddTab({ Name = "Main", Icon = "🏠" })
@@ -112,7 +112,7 @@ Call the built-in tabs last, so they come after your own:
 - **Layout:** drawer or floating window, edge, tab bar side, tab sizes and names, one page per tab or one long list, pane sizes, width and height, faded opacity.
 - **Profiles:** switch between sets of settings; make, rename, delete, export and import them.
 - **Sounds:** pick a sound pack, or the sound of each effect, from a list or your own.
-- **Settings:** theme, accent color, gradients, rainbows and text outline, a [background image](#background-image), saving all of that as a theme for every script, size, corner radius, reduce motion, sound effects and their volume, the open / close key and gamepad buttons, gamepad highlight, auto load and reset.
+- **Settings:** theme, accent color, gradients, rainbows and text outline, a [background image](#background-image), saving all of that as a theme for every script (Default is the look your script starts with), size, corner radius, reduce motion, sound effects and their volume, the open / close key and gamepad buttons, gamepad highlight, auto load and reset.
 
 Opens with the key or the button at the top right. Closes with the key, ×, a click outside, or Escape. Q / E switch tabs.
 Scripts can't take Escape over, so it opens the Roblox menu as well as closing the drawer.
@@ -367,7 +367,7 @@ My script:
 Every built-in tab, with one control as an example. Fill in the tabs in the middle.
 
 ```lua
-local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.37.0/dist/DrawerUI.lua"))()
+local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.37.1/dist/DrawerUI.lua"))()
 
 local Window = DrawerUI:CreateWindow({
 	Title = "My script", -- unique per script: running it again replaces the window with this title
@@ -503,6 +503,7 @@ Settings saved by the other library aren't read. The user sets them once more, o
 
 A script keeps the version in its loadstring line until you change that line. From 1.6 or older, that line has `main` in it and always loads the newest version: replace it with the template's. When you update, check these:
 
+- **1.37.1:** none. New: a saved theme called Default, which is the usual look.
 - **1.37:** none. New: a background image for the panel, and saved themes that work in every script.
 - **1.36.3:** none. Fix: after picking from a dropdown, a gamepad stays on it.
 - **1.36.2:** none. Fixes: a click in one script's open panel no longer runs another script's left-click keybind, and names with `Info` stay readable with colored letters.
