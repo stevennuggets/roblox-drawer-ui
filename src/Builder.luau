@@ -132,6 +132,8 @@ export type Shell = {
 	Toasts: Frame,
 	Overlays: Frame,
 	OverlayList: UIListLayout,
+	GuideX: Frame, -- what a dragged overlay lines up with: from top to bottom, and from left to right
+	GuideY: Frame,
 	Main: Frame,
 	Hints: TextLabel,
 	Fader: CanvasGroup,
@@ -377,6 +379,18 @@ function Builder.Shell(title: string, showHints: boolean, showSearch: boolean): 
 		ZIndex = 2,
 	}, { overlayList })
 
+	local function guide(name: string, size: UDim2): Frame
+		return frame({
+			Name = name,
+			Size = size,
+			BackgroundTransparency = 0,
+			BackgroundColor3 = "Accent",
+			Visible = false,
+			ZIndex = 4,
+		})
+	end
+	local guideX, guideY = guide("GuideX", UDim2.new(0, 1, 1, 0)), guide("GuideY", UDim2.new(1, 0, 0, 1))
+
 	local tip = label({
 		Name = "Tip",
 		AutomaticSize = Enum.AutomaticSize.XY,
@@ -399,7 +413,7 @@ function Builder.Shell(title: string, showHints: boolean, showSearch: boolean): 
 		ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
 		ClipToDeviceSafeArea = false, -- lets the dimming reach under a phone's notch
 		DisplayOrder = 100,
-	}, { dim, overlays, handle, fader, drawer, toasts, tip })
+	}, { dim, overlays, handle, fader, drawer, guideX, guideY, toasts, tip })
 
 	return {
 		Gui = gui,
@@ -422,6 +436,8 @@ function Builder.Shell(title: string, showHints: boolean, showSearch: boolean): 
 		Toasts = toasts,
 		Overlays = overlays,
 		OverlayList = overlayList,
+		GuideX = guideX,
+		GuideY = guideY,
 		Main = main,
 		Hints = hints,
 		Fader = fader,

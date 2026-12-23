@@ -285,7 +285,7 @@ function BuiltinTabs.Overlays(
 	local list = tab:AddGroup({ Name = "Show and pin", Open = true })
 	tab:AddToggle(field(look, defaults, "SnapOverlays", function() end, { -- read while one is dragged
 		Name = "Snap into place",
-		Info = "An overlay you drag jumps to the edges and the middle of the screen, and lines up with the other overlays",
+		Info = "An overlay you drag jumps to the edges and the middle of the screen, and lines up with the other overlays. A line shows what it is lined up with.",
 	}))
 
 	local targets: { any } = { { "", "All overlays" } }

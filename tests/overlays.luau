@@ -125,6 +125,33 @@ h.test(function()
 	is(drag(695, 645), "695 645", "turned off")
 	W:Set("uiSnapOverlays", true)
 
+	-- the lines that show what it is lined up with
+	local guideX, guideY = screen:find("GuideX"), screen:find("GuideY")
+	local function lines(x, y)
+		a.fake.AbsolutePosition = roblox.Vector2.new(0, 0)
+		a.InputBegan:Fire({ UserInputType = Enum.UserInputType.MouseButton1, Position = roblox.Vector3.new(0, 0, 0) })
+		h.input.InputChanged:Fire({ UserInputType = Enum.UserInputType.MouseMovement, Position = roblox.Vector3.new(x, y, 0) })
+		local list = `{if guideX.Visible then guideX.Position.X.Offset else "none"} {if guideY.Visible then guideY.Position.Y.Offset else "none"}`
+		h.input.InputEnded:Fire({ UserInputType = Enum.UserInputType.MouseButton1 })
+		is(guideX.Visible or guideY.Visible, false, "gone when it is let go")
+		return list
+	end
+	is(lines(500, 200), "none none", "nothing near")
+	is(lines(3, 5), "0 0", "the first edges")
+	is(lines(695, 645), "999 699", "the last ones, still on the screen")
+	is(lines(685, 636), "988 688", "a bit away from them")
+	is(lines(356, 329), "500 350", "the middle")
+	is(lines(305, 31), "300 20", "beside another one: at its side")
+	is(lines(96, 200), "100 none", "in line with it")
+	is(lines(5, 200), "0 none", "only one")
+	is(lines(47, 200), "200 none", "their middles")
+	b.fake.AbsolutePosition = roblox.Vector2.new(600, 0)
+	is(`{lines(290, 200)}, {a.Position.X.Offset}`, "600 none, 292", "beside one to the right of it")
+	b.fake.AbsolutePosition = nil
+	W:Set("uiSnapOverlays", false)
+	is(lines(695, 645), "none none", "none without snapping")
+	W:Set("uiSnapOverlays", true)
+
 	-- the panel gets out of the way
 	local drawer = screen:find("Drawer")
 	local dim = screen:find("Dim")

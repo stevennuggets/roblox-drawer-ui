@@ -48,6 +48,8 @@ export type Options = First & {
 export type Context = {
 	gui: ScreenGui,
 	container: Frame, -- where they line up until dragged
+	guideX: Frame, -- the lines to show while one is dragged
+	guideY: Frame,
 	saved: { [string]: Config.OverlayState },
 	look: Config.OverlayState, -- of all of them
 	isOpen: () -> boolean,
@@ -95,24 +97,32 @@ export type Overlays = {
 	Destroy: () -> (),
 }
 
--- Where one side of something should go, if at is close to an edge or the middle of the screen or of another one.
--- others: { start, length }
-function Overlays.Snap(at: number, length: number, screen: number, others: { { number } }): number
+-- Where one side of something should go, if at is close to an edge or the middle of the screen or of another one, and
+-- where the line is that it is then on. others: { start, length }
+function Overlays.Snap(at: number, length: number, screen: number, others: { { number } }): (number, number?)
 	local margin, gap = Config.Theme.Size.HandleMargin, Config.Theme.Space.Small
-	local places = { 0, margin, (screen - length) / 2, screen - length - margin, screen - length }
+	local best, line, distance = at, nil :: number?, Config.Theme.Size.Snap + 1
+	-- part: how much of its length is before the line. away: how far from the line it stays
+	local function try(place: number, part: number, away: number)
+		local start = place - length * part + away
+		if math.abs(start - at) < distance then
+			best, line, distance = start, math.round(place), math.abs(start - at)
+		end
+	end
+	try(0, 0, 0)
+	try(margin, 0, 0)
+	try(screen / 2, 0.5, 0)
+	try(screen - margin, 1, 0)
+	try(screen, 1, 0)
 	for _, other in others do
 		local from, to = other[1], other[1] + other[2]
-		for _, place in { from, to - length, (from + to - length) / 2, to + gap, from - gap - length } do
-			table.insert(places, place)
-		end
+		try(from, 0, 0)
+		try(to, 1, 0)
+		try((from + to) / 2, 0.5, 0)
+		try(to, 0, gap)
+		try(from, 1, -gap)
 	end
-	local best, distance = at, Config.Theme.Size.Snap + 1
-	for _, place in places do
-		if math.abs(place - at) < distance then
-			best, distance = place, math.abs(place - at)
-		end
-	end
-	return math.round(best)
+	return math.round(best), line
 end
 
 -- The usual look. The colors that are not in it are the theme's.
@@ -377,7 +387,7 @@ function Overlays.New(context: Context): Overlays
 			state.x, state.y = point.x, point.y
 		end, function(point)
 			if not context.snaps() then
-				return point
+				return point -- the setting can't change during a drag, so no line shows
 			end
 			local size, screen, origin = ui.Frame.AbsoluteSize, context.gui.AbsoluteSize, context.gui.AbsolutePosition
 			local across: { { number } }, down: { { number } } = {}, {}
@@ -388,8 +398,18 @@ function Overlays.New(context: Context): Overlays
 					table.insert(down, { at.Y, otherSize.Y })
 				end
 			end
-			return { x = Overlays.Snap(point.x, size.X, screen.X, across), y = Overlays.Snap(point.y, size.Y, screen.Y, down) }
-		end, context.setAside)
+			local x, lineX = Overlays.Snap(point.x, size.X, screen.X, across)
+			local y, lineY = Overlays.Snap(point.y, size.Y, screen.Y, down)
+			context.guideX.Visible, context.guideY.Visible = lineX ~= nil, lineY ~= nil
+			context.guideX.Position = UDim2.fromOffset(math.min(lineX or 0, screen.X - 1), 0)
+			context.guideY.Position = UDim2.fromOffset(0, math.min(lineY or 0, screen.Y - 1))
+			return { x = x, y = y }
+		end, function(on)
+			context.setAside(on)
+			if not on then
+				context.guideX.Visible, context.guideY.Visible = false, false
+			end
+		end)
 		local pressedAt = -math.huge
 		ui.Resize.InputBegan:Connect(function(input)
 			if not context.isPress(input) then

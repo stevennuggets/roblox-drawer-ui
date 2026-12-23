@@ -374,7 +374,7 @@ local Config = (function()
 local HttpService = game:GetService("HttpService")
 
 
-local Config = { Version = "1.35.0" }
+local Config = { Version = "1.36.0" }
 
 local function palette(hex: { [string]: string }): { [string]: Color3 }
 	local colors = {}
@@ -1651,6 +1651,8 @@ type Shell = {
 	Toasts: Frame,
 	Overlays: Frame,
 	OverlayList: UIListLayout,
+	GuideX: Frame, -- what a dragged overlay lines up with: from top to bottom, and from left to right
+	GuideY: Frame,
 	Main: Frame,
 	Hints: TextLabel,
 	Fader: CanvasGroup,
@@ -1896,6 +1898,18 @@ function Builder.Shell(title: string, showHints: boolean, showSearch: boolean): 
 		ZIndex = 2,
 	}, { overlayList })
 
+	local function guide(name: string, size: UDim2): Frame
+		return frame({
+			Name = name,
+			Size = size,
+			BackgroundTransparency = 0,
+			BackgroundColor3 = "Accent",
+			Visible = false,
+			ZIndex = 4,
+		})
+	end
+	local guideX, guideY = guide("GuideX", UDim2.new(0, 1, 1, 0)), guide("GuideY", UDim2.new(1, 0, 0, 1))
+
 	local tip = label({
 		Name = "Tip",
 		AutomaticSize = Enum.AutomaticSize.XY,
@@ -1918,7 +1932,7 @@ function Builder.Shell(title: string, showHints: boolean, showSearch: boolean): 
 		ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
 		ClipToDeviceSafeArea = false, -- lets the dimming reach under a phone's notch
 		DisplayOrder = 100,
-	}, { dim, overlays, handle, fader, drawer, toasts, tip })
+	}, { dim, overlays, handle, fader, drawer, guideX, guideY, toasts, tip })
 
 	return {
 		Gui = gui,
@@ -1941,6 +1955,8 @@ function Builder.Shell(title: string, showHints: boolean, showSearch: boolean): 
 		Toasts = toasts,
 		Overlays = overlays,
 		OverlayList = overlayList,
+		GuideX = guideX,
+		GuideY = guideY,
 		Main = main,
 		Hints = hints,
 		Fader = fader,
@@ -3721,6 +3737,8 @@ type Options = First & {
 type Context = {
 	gui: ScreenGui,
 	container: Frame, -- where they line up until dragged
+	guideX: Frame, -- the lines to show while one is dragged
+	guideY: Frame,
 	saved: { [string]: Config.OverlayState },
 	look: Config.OverlayState, -- of all of them
 	isOpen: () -> boolean,
@@ -3768,24 +3786,32 @@ type Overlays = {
 	Destroy: () -> (),
 }
 
--- Where one side of something should go, if at is close to an edge or the middle of the screen or of another one.
--- others: { start, length }
-function Overlays.Snap(at: number, length: number, screen: number, others: { { number } }): number
+-- Where one side of something should go, if at is close to an edge or the middle of the screen or of another one, and
+-- where the line is that it is then on. others: { start, length }
+function Overlays.Snap(at: number, length: number, screen: number, others: { { number } }): (number, number?)
 	local margin, gap = Config.Theme.Size.HandleMargin, Config.Theme.Space.Small
-	local places = { 0, margin, (screen - length) / 2, screen - length - margin, screen - length }
+	local best, line, distance = at, nil :: number?, Config.Theme.Size.Snap + 1
+	-- part: how much of its length is before the line. away: how far from the line it stays
+	local function try(place: number, part: number, away: number)
+		local start = place - length * part + away
+		if math.abs(start - at) < distance then
+			best, line, distance = start, math.round(place), math.abs(start - at)
+		end
+	end
+	try(0, 0, 0)
+	try(margin, 0, 0)
+	try(screen / 2, 0.5, 0)
+	try(screen - margin, 1, 0)
+	try(screen, 1, 0)
 	for _, other in others do
 		local from, to = other[1], other[1] + other[2]
-		for _, place in { from, to - length, (from + to - length) / 2, to + gap, from - gap - length } do
-			table.insert(places, place)
-		end
+		try(from, 0, 0)
+		try(to, 1, 0)
+		try((from + to) / 2, 0.5, 0)
+		try(to, 0, gap)
+		try(from, 1, -gap)
 	end
-	local best, distance = at, Config.Theme.Size.Snap + 1
-	for _, place in places do
-		if math.abs(place - at) < distance then
-			best, distance = place, math.abs(place - at)
-		end
-	end
-	return math.round(best)
+	return math.round(best), line
 end
 
 -- The usual look. The colors that are not in it are the theme's.
@@ -4050,7 +4076,7 @@ function Overlays.New(context: Context): Overlays
 			state.x, state.y = point.x, point.y
 		end, function(point)
 			if not context.snaps() then
-				return point
+				return point -- the setting can't change during a drag, so no line shows
 			end
 			local size, screen, origin = ui.Frame.AbsoluteSize, context.gui.AbsoluteSize, context.gui.AbsolutePosition
 			local across: { { number } }, down: { { number } } = {}, {}
@@ -4061,8 +4087,18 @@ function Overlays.New(context: Context): Overlays
 					table.insert(down, { at.Y, otherSize.Y })
 				end
 			end
-			return { x = Overlays.Snap(point.x, size.X, screen.X, across), y = Overlays.Snap(point.y, size.Y, screen.Y, down) }
-		end, context.setAside)
+			local x, lineX = Overlays.Snap(point.x, size.X, screen.X, across)
+			local y, lineY = Overlays.Snap(point.y, size.Y, screen.Y, down)
+			context.guideX.Visible, context.guideY.Visible = lineX ~= nil, lineY ~= nil
+			context.guideX.Position = UDim2.fromOffset(math.min(lineX or 0, screen.X - 1), 0)
+			context.guideY.Position = UDim2.fromOffset(0, math.min(lineY or 0, screen.Y - 1))
+			return { x = x, y = y }
+		end, function(on)
+			context.setAside(on)
+			if not on then
+				context.guideX.Visible, context.guideY.Visible = false, false
+			end
+		end)
 		local pressedAt = -math.huge
 		ui.Resize.InputBegan:Connect(function(input)
 			if not context.isPress(input) then
@@ -4954,7 +4990,7 @@ function BuiltinTabs.Overlays(
 	local list = tab:AddGroup({ Name = "Show and pin", Open = true })
 	tab:AddToggle(field(look, defaults, "SnapOverlays", function() end, { -- read while one is dragged
 		Name = "Snap into place",
-		Info = "An overlay you drag jumps to the edges and the middle of the screen, and lines up with the other overlays",
+		Info = "An overlay you drag jumps to the edges and the middle of the screen, and lines up with the other overlays. A line shows what it is lined up with.",
 	}))
 
 	local targets: { any } = { { "", "All overlays" } }
@@ -6433,6 +6469,8 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 	overlays = Overlays.New({
 		gui = gui,
 		container = shell.Overlays,
+		guideX = shell.GuideX,
+		guideY = shell.GuideY,
 		saved = saved.overlays,
 		look = saved.overlayLook,
 		isOpen = function()

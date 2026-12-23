@@ -978,6 +978,8 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 	overlays = Overlays.New({
 		gui = gui,
 		container = shell.Overlays,
+		guideX = shell.GuideX,
+		guideY = shell.GuideY,
 		saved = saved.overlays,
 		look = saved.overlayLook,
 		isOpen = function()
