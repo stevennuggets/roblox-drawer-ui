@@ -78,6 +78,15 @@ h.test(function()
 	G.Main:AddToggle({ Name = "late" })
 	task.wait(0.05)
 	is(star(main, "late") ~= nil, true, "one that is added later gets a star too")
+	screen:find("Query").Text = "later"
+	task.wait(0.05)
+	is(main.Visible, false, "nothing found there")
+	G.Main:AddToggle({ Name = "even later" })
+	task.wait(0.05)
+	is(main.Visible, true, "until it is added, during the search")
+	screen:find("Query").Text = ""
+	task.wait(0.05)
+	slot(main, "even later"):Destroy()
 	slot(main, "late"):Destroy()
 
 	-- a row, a group, and one of two with the same name

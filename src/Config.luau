@@ -4,7 +4,7 @@ local HttpService = game:GetService("HttpService")
 
 local Shades = require("./Shades")
 
-local Config = { Version = "1.45.0" }
+local Config = { Version = "1.46.0" }
 
 local function palette(hex: { [string]: string }): { [string]: Color3 }
 	local colors = {}
@@ -201,7 +201,7 @@ function Config.Report(problem: string)
 end
 
 -- For the library's own files. One that was cut off, by a crash while it was written, would fail at every start:
--- it is put aside, and the next save makes a new one.
+-- it is put aside, and an empty one takes its place.
 local function readOwn(path: string): any
 	local ok, value = pcall(readJson, path)
 	if ok then
@@ -209,7 +209,8 @@ local function readOwn(path: string): any
 	end
 	local aside = string.gsub(path, "%.json$", ".broken.json")
 	writefile(aside, readfile(path))
-	Config.Report(`{path} is damaged. It was copied to {aside}, and a new one will be made.`)
+	writefile(path, "null") -- else every start would say this again
+	Config.Report(`{path} is damaged. It was copied to {aside}, and a new one was made.`)
 	return nil
 end
 

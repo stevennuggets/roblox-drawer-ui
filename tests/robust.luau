@@ -588,6 +588,24 @@ h.test(function()
 	is(handle.Visible, false, "not over the open panel")
 	W:Destroy()
 
+	-- a store that takes long: an older save must not end up over a newer one
+	local disk: any, wait = nil, 0.9
+	genv.Slow = { Load = function() return disk end, Save = function(all)
+		local takes = wait
+		wait = 0
+		if takes > 0 then task.wait(takes) end
+		disk = all
+	end }
+	W = run([[local W = DrawerUI:CreateWindow({ Title = "slow", Store = G.Slow })
+		local T = W:AddTab({ Name = "t" }) T:AddToggle({ Name = "a", Flag = "a" }) T:AddToggle({ Name = "b", Flag = "b" }) return W]])
+	W:Set("a", true)
+	task.wait(0.6) -- it is being saved
+	W:Set("b", true)
+	W:Destroy()
+	is(disk, nil, "the first save goes on")
+	task.wait(1)
+	is(`{disk.profiles.Default.a} {disk.profiles.Default.b}`, "true true", "then what changed since, also when the window is gone")
+
 	-- files that were cut off by a crash
 	warnings = {}
 	env.warn = function(text) table.insert(warnings, text) end
@@ -599,7 +617,7 @@ h.test(function()
 	W:Destroy()
 	is(saved("cut").profiles.Default.s, true, "settings are saved again")
 	is(files["DrawerUI/cut.broken.json"], '{"prof', "and the old ones kept")
-	is(#warnings, 3, "with warnings: the settings are looked at again before the first save")
+	is(#warnings, 2, "with a warning for each, once")
 	env.warn = realWarn
 	run([[DrawerUI.FileStore("a/b: c?").Save({})]])
 	is(files["DrawerUI/a_b_ c_.json"] ~= nil, true, "a name that can't be a file")

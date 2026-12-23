@@ -376,7 +376,7 @@ local Config = (function()
 local HttpService = game:GetService("HttpService")
 
 
-local Config = { Version = "1.45.0" }
+local Config = { Version = "1.46.0" }
 
 local function palette(hex: { [string]: string }): { [string]: Color3 }
 	local colors = {}
@@ -573,7 +573,7 @@ function Config.Report(problem: string)
 end
 
 -- For the library's own files. One that was cut off, by a crash while it was written, would fail at every start:
--- it is put aside, and the next save makes a new one.
+-- it is put aside, and an empty one takes its place.
 local function readOwn(path: string): any
 	local ok, value = pcall(readJson, path)
 	if ok then
@@ -581,7 +581,8 @@ local function readOwn(path: string): any
 	end
 	local aside = string.gsub(path, "%.json$", ".broken.json")
 	writefile(aside, readfile(path))
-	Config.Report(`{path} is damaged. It was copied to {aside}, and a new one will be made.`)
+	writefile(path, "null") -- else every start would say this again
+	Config.Report(`{path} is damaged. It was copied to {aside}, and a new one was made.`)
 	return nil
 end
 
@@ -3404,6 +3405,233 @@ function Icons.New(context: Context): Icons
 end
 
 return Icons
+end)()
+
+local Favorites = (function()
+-- The Favorites tab: a star on every control, and the ones that have it together in one place.
+-- The controls themselves move to the tab while it shows. A second one of each would have to be kept the same.
+
+local Favorites = {}
+
+-- root: a control's slot, or the whole row it is in. text: what the search looks in.
+-- group: folds what is in it. all: its own name matches. Returns whether the search found something in it.
+type Slot = {
+	root: Frame,
+	cover: GuiObject,
+	text: string,
+	hidden: boolean?,
+	off: boolean?, -- its own Disabled
+	group: ((all: boolean) -> boolean)?,
+	slots: { Slot }?, -- of a group
+	within: Slot?, -- the group it is in
+	-- for favorites
+	home: Instance,
+	order: number, -- there
+	key: string?, -- what it is saved as
+	plain: boolean?, -- only text
+	star: TextButton?,
+	hot: boolean?,
+	away: boolean?, -- it is in the Favorites tab now
+}
+type Section = {
+	name: string,
+	card: Frame,
+	pane: ScrollingFrame,
+	slots: { Slot },
+	hit: boolean, -- the search found something in it
+	fold: () -> (), -- shows the slots that match the search and aren't collapsed
+	expanded: () -> boolean,
+}
+type Context = {
+	saved: { [string]: boolean }, -- by a slot's key
+	sections: { Section }, -- the first is that of the controls above the tabs
+	together: (tab: string) -> boolean, -- whether the favorites are in that tab now, or where they belong
+	focused: () -> GuiObject?, -- what a gamepad is on
+	focus: (within: Instance) -> (),
+	onHover: (object: GuiObject, paint: (hot: boolean) -> ()) -> (),
+	playSound: (effect: string, always: boolean?) -> (),
+	destroyed: () -> boolean,
+	arranged: () -> (), -- a tab may have other controls now
+	changed: () -> (), -- the user added or removed one
+}
+type Favorites = {
+	Use: (section: Section) -> (), -- that of the tab. Without it there are no stars.
+	Tab: () -> string?, -- its name
+	Any: () -> boolean, -- there are favorites
+	Away: { Slot }, -- what is in the tab now
+	Show: (slot: Slot) -> (), -- one of those: shows or hides it, and greys it out
+	Place: () -> (), -- moves them to where they are now
+	Arrange: () -> (), -- the same, and shows what changed by it
+	ArrangeSoon: () -> (),
+	ToggleFocused: () -> (), -- adds or removes what a gamepad is on
+}
+
+function Favorites.New(context: Context): Favorites
+	local saved = context.saved
+	local target: Section? = nil -- the Favorites tab, once the script adds it
+	local anyFavorite = false
+	local away: { Slot } = {} -- what is there now
+	local arrange: () -> ()
+	-- Out of its group, it is still hidden and greyed out with it
+	local function show(slot: Slot)
+		local hidden, off = false, false
+		local at: Slot? = slot
+		while at do
+			hidden, off = hidden or at.hidden == true, off or at.off == true
+			at = at.within
+		end
+		slot.root.Visible = not hidden and target ~= nil and target.expanded()
+		slot.cover.Visible = off
+	end
+	local function paintStar(slot: Slot)
+		local star = slot.star
+		if star then
+			local on = saved[slot.key :: string] == true
+			star.Visible = on or slot.hot == true
+			star.TextTransparency = if on then 0 else 0.6
+		end
+	end
+	local function toggle(slot: Slot)
+		local key = slot.key :: string
+		local on = not saved[key]
+		saved[key] = if on then true else nil
+		context.playSound(if on then "On" else "Off")
+		arrange()
+		context.changed()
+	end
+	local function placeAll()
+		local tab = target
+		if not tab then
+			return
+		end
+		-- With every section in sight, a favorite is only in the tab. A search finds it where it belongs.
+		local here = context.together(tab.name)
+		local place = 1 -- the heading
+		anyFavorite = false
+		table.clear(away)
+		local function visit(slots: { Slot }, path: string, inFavorite: boolean)
+			local seen: { [string]: number } = {}
+			for _, slot in slots do
+				if slot.plain then
+					continue
+				end
+				place += 1
+				local key = `{path}/{slot.text}`
+				seen[key] = (seen[key] or 0) + 1
+				if seen[key] > 1 then
+					key = `{key} {seen[key]}`
+				end
+				slot.key = key
+				if not slot.star then
+					local star = Builder.Star()
+					star.Parent = slot.root
+					slot.star = star
+					context.onHover(slot.root, function(hot)
+						slot.hot = hot
+						paintStar(slot)
+					end)
+					star.Activated:Connect(function()
+						toggle(slot)
+					end)
+				end
+				local favorite = saved[key] == true
+				anyFavorite = anyFavorite or favorite
+				local goes = here and favorite and not inFavorite
+				if goes ~= (slot.away == true) then
+					slot.away, slot.hot = goes, false
+					slot.root.Parent = if goes then tab.card else slot.home
+					slot.cover.Visible = slot.off == true
+				end
+				slot.root.LayoutOrder = if goes then place else slot.order
+				if goes then
+					table.insert(away, slot)
+				end
+				paintStar(slot)
+				if slot.slots then
+					visit(slot.slots, key, inFavorite or favorite)
+				end
+			end
+		end
+		for index, section in context.sections do
+			if index > 1 then -- those above the tabs always show
+				visit(section.slots, section.name, false)
+			end
+		end
+	end
+	function arrange()
+		placeAll()
+		for _, section in context.sections do
+			section.fold()
+		end
+		context.arranged()
+	end
+	local arranging = false
+	local function arrangeSoon() -- once for all controls that a script adds
+		if target and not arranging then
+			arranging = true
+			task.defer(function()
+				arranging = false
+				if not context.destroyed() then
+					arrange()
+				end
+			end)
+		end
+	end
+	-- The smallest thing with a star around an object
+	local function slotOf(object: GuiObject, slots: { Slot }): Slot?
+		for _, slot in slots do
+			local inner = if slot.slots then slotOf(object, slot.slots) else nil
+			if inner then
+				return inner
+			elseif slot.star and object:IsDescendantOf(slot.root) then
+				return slot
+			end
+		end
+		return nil
+	end
+	local function toggleFocused()
+		local object = context.focused()
+		for _, section in if object then context.sections else {} do
+			local slot = slotOf(object :: GuiObject, section.slots)
+			if slot then
+				local at = table.find(away, slot)
+				toggle(slot)
+				local near = if at then away[at] or away[at - 1] else nil
+				if near then
+					context.focus(near.root) -- it left the tab: on to the next one
+				end
+				return
+			end
+		end
+	end
+
+	return {
+		Use = function(section)
+			local fold = section.fold
+			section.fold = function()
+				fold()
+				for _, slot in away do
+					show(slot)
+				end
+			end
+			target = section
+		end,
+		Tab = function()
+			return if target then target.name else nil
+		end,
+		Any = function()
+			return anyFavorite
+		end,
+		Away = away,
+		Show = show,
+		Place = placeAll,
+		Arrange = arrange,
+		ArrangeSoon = arrangeSoon,
+		ToggleFocused = toggleFocused,
+	}
+end
+
+return Favorites
 end)()
 
 local Cursor = (function()
@@ -7029,7 +7257,7 @@ type WindowOptions = {
 	BackgroundImageFit: string?, -- "Fill" (default) | "Fit" | "Stretch" | "Tile"
 	CardOpacity: number?, -- percent, of what lies over a background image, default 60
 	SnapOverlays: boolean?, -- default true
-	TabIcons: string?, -- "Emoji" (default) | "Outline" | "Filled", or a folder in DrawerUI/icons/tabs
+	TabIcons: string?, -- "Emoji" (default) | "Outline" | "Filled" | "Tabler outline" | "Tabler filled", or a folder in DrawerUI/icons/tabs
 	ButtonIcons: string?, -- "Auto" (default) | "Text" | a theme in Icons.luau, or a folder in DrawerUI/icons/buttons
 	KeyIcons: string?, -- "Text" (default) | "Dark" | "Light", or a folder in DrawerUI/icons/keys
 	Mode: string?, -- "Drawer" (default) | "Floating"
@@ -7302,12 +7530,18 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 	local saving: thread? = nil
 	local profiles: Profiles.Profiles
 	local base = Config.Copy(saved) -- as of the last load or save, to tell what changed here since
+	-- One at a time: a store may take a while, and an older save must not end up over a newer one
+	local isSaving, saveAgain = false, false
 	local function saveNow()
 		saving = nil
 		local target = store
 		if not target then
 			return
+		elseif isSaving then
+			saveAgain = true
+			return
 		end
+		isSaving = true
 		local names = table.concat(profiles.List(), "\n")
 		local ok, err = pcall(function()
 			-- A second Roblox window may have saved to the same place: keep its changes, and add only what changed here
@@ -7323,10 +7557,15 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 			target.Save(merged)
 			base = now
 		end)
+		isSaving = false
 		if not ok then
 			report(`couldn't save settings: {err}`)
 		elseif profiles.Changed and not destroyed and table.concat(profiles.List(), "\n") ~= names then
 			profiles.Changed()
+		end
+		if saveAgain then
+			saveAgain = false
+			saveNow()
 		end
 	end
 	local function queueSave()
@@ -7353,35 +7592,8 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		end
 	end
 
-	-- root: a control's slot, or the whole row it is in. text: what the search looks in.
-	-- group: folds what is in it. all: its own name matches. Returns whether the search found something in it.
-	type Slot = {
-		root: Frame,
-		cover: GuiObject,
-		text: string,
-		hidden: boolean?,
-		off: boolean?, -- its own Disabled
-		group: ((all: boolean) -> boolean)?,
-		slots: { Slot }?, -- of a group
-		within: Slot?, -- the group it is in
-		-- for favorites
-		home: Instance,
-		order: number, -- there
-		key: string?, -- what it is saved as
-		plain: boolean?, -- only text
-		star: TextButton?,
-		hot: boolean?,
-		away: boolean?, -- it is in the Favorites tab now
-	}
-	type Section = {
-		name: string,
-		card: Frame,
-		pane: ScrollingFrame,
-		slots: { Slot },
-		hit: boolean, -- the search found something in it
-		fold: () -> (), -- shows the slots that match the search and aren't collapsed
-		expanded: () -> boolean,
-	}
+	type Slot = Favorites.Slot
+	type Section = Favorites.Section
 	type Mount = (row: GuiObject, o: Common, text: string?) -> Slot
 	type TabRecord = {
 		name: string,
@@ -7792,147 +8004,33 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		return paint
 	end
 
-	-- --- favorites ---
-	-- The controls themselves move to the Favorites tab while it shows. A second one of each would have to be kept the same.
-	local favorites: Section? = nil -- once the script adds the tab
-	local anyFavorite = false
-	local away: { Slot } = {} -- what is there now
-	local arrangeFavorites: () -> ()
-	-- Out of its group, it is still hidden and greyed out with it
-	local function showAway(slot: Slot)
-		local hidden, off = false, false
-		local at: Slot? = slot
-		while at do
-			hidden, off = hidden or at.hidden == true, off or at.off == true
-			at = at.within
-		end
-		slot.root.Visible = not hidden and favorites ~= nil and favorites.expanded()
-		slot.cover.Visible = off
-	end
-	local function paintStar(slot: Slot)
-		local star = slot.star
-		if star then
-			local on = saved.favorites[slot.key :: string] == true
-			star.Visible = on or slot.hot == true
-			star.TextTransparency = if on then 0 else 0.6
-		end
-	end
-	local function toggleFavorite(slot: Slot)
-		local key = slot.key :: string
-		local on = not saved.favorites[key]
-		saved.favorites[key] = if on then true else nil
-		queueSave()
-		sounds.Play(if on then "On" else "Off")
-		arrangeFavorites()
-		refresh() -- the tab's hint
-	end
-	local function placeFavorites()
-		local target = favorites
-		if not target then
-			return
-		end
-		-- With every section in sight, a favorite is only in the tab. A search finds it where it belongs.
-		local here = query == "" and (currentTab == target.name or columns() or not layout.Pages)
-		local place = 1 -- the heading
-		anyFavorite = false
-		table.clear(away)
-		local function visit(slots: { Slot }, path: string, inFavorite: boolean)
-			local seen: { [string]: number } = {}
-			for _, slot in slots do
-				if slot.plain then
-					continue
-				end
-				place += 1
-				local key = `{path}/{slot.text}`
-				seen[key] = (seen[key] or 0) + 1
-				if seen[key] > 1 then
-					key = `{key} {seen[key]}`
-				end
-				slot.key = key
-				if not slot.star then
-					local star = Builder.Star()
-					star.Parent = slot.root
-					slot.star = star
-					onHover(slot.root, function(hot)
-						slot.hot = hot
-						paintStar(slot)
-					end)
-					star.Activated:Connect(function()
-						toggleFavorite(slot)
-					end)
-				end
-				local favorite = saved.favorites[key] == true
-				anyFavorite = anyFavorite or favorite
-				local goes = here and favorite and not inFavorite
-				if goes ~= (slot.away == true) then
-					slot.away, slot.hot = goes, false
-					slot.root.Parent = if goes then target.card else slot.home
-					slot.cover.Visible = slot.off == true
-				end
-				slot.root.LayoutOrder = if goes then place else slot.order
-				if goes then
-					table.insert(away, slot)
-				end
-				paintStar(slot)
-				if slot.slots then
-					visit(slot.slots, key, inFavorite or favorite)
-				end
+	local favorites = Favorites.New({
+		saved = saved.favorites,
+		sections = sections,
+		together = function(tab)
+			return query == "" and (currentTab == tab or columns() or not layout.Pages)
+		end,
+		focused = function()
+			return pad.Focused()
+		end,
+		focus = function(within)
+			pad.Focus(within)
+		end,
+		onHover = onHover,
+		playSound = sounds.Play,
+		destroyed = function()
+			return destroyed
+		end,
+		arranged = function()
+			for _, tab in tabs do
+				tab.paint()
 			end
-		end
-		for index, section in sections do
-			if index > 1 then -- those above the tabs always show
-				visit(section.slots, section.name, false)
-			end
-		end
-	end
-	function arrangeFavorites()
-		placeFavorites()
-		for _, section in sections do
-			section.fold()
-		end
-		for _, tab in tabs do
-			tab.paint()
-		end
-	end
-	local arranging = false
-	local function arrangeFavoritesSoon() -- once for all controls that a script adds
-		if favorites and not arranging then
-			arranging = true
-			task.defer(function()
-				arranging = false
-				if not destroyed then
-					arrangeFavorites()
-				end
-			end)
-		end
-	end
-	-- The smallest thing with a star around an object
-	local function slotOf(object: GuiObject, slots: { Slot }): Slot?
-		for _, slot in slots do
-			local inner = if slot.slots then slotOf(object, slot.slots) else nil
-			if inner then
-				return inner
-			elseif slot.star and object:IsDescendantOf(slot.root) then
-				return slot
-			end
-		end
-		return nil
-	end
-	local function favoriteFocused()
-		local object = pad.Focused()
-		for _, section in if object then sections else {} do
-			local slot = slotOf(object :: GuiObject, section.slots)
-			if slot then
-				local at = table.find(away, slot)
-				toggleFavorite(slot)
-				local near = if at then away[at] or away[at - 1] else nil
-				if near then
-					pad.Focus(near.root) -- it left the tab: on to the next one
-				end
-				return
-			end
-		end
-	end
+		end,
+		changed = function()
+			queueSave()
+			refresh() -- the tab's hint
+		end,
+	})
 
 	overlays = Overlays.New({
 		gui = gui,
@@ -8004,7 +8102,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 			if onY then
 				hint("ButtonY", onY.does, true)
 			end
-			if favorites then
+			if favorites.Tab() then
 				hint("ButtonX", "Favorite", true)
 			end
 		end
@@ -8239,7 +8337,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 			)
 		local tabSize = if upright then Vector2.new(bar - margin * 2, length) else Vector2.new(length, size.Tab.Y)
 		local showName = layout.TabNames and (upright or length >= size.NameFits)
-		placeFavorites()
+		favorites.Place()
 		for _, section in sections do
 			section.pane.Size = UDim2.new(0, paneWidth, 1, 0)
 			local parent_ = if cols then section.pane else scroll
@@ -8339,7 +8437,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		queueSave()
 		showHandle()
 		if options.OnToggle then
-			task.defer(options.OnToggle, open) -- a window that reopens does so before CreateWindow has returned it
+			task.defer(call, "OnToggle", options.OnToggle, open) -- a window that reopens does so before CreateWindow has returned it
 		end
 		-- Reopened while still sliding out: carry on from there
 		local midway = if drawer.Visible then drawer.AnchorPoint else nil
@@ -8410,9 +8508,9 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		clear = messages.Clear,
 		stepTab = stepTab,
 		hasFavorites = function()
-			return favorites ~= nil
+			return favorites.Tab() ~= nil
 		end,
-		favorite = favoriteFocused,
+		favorite = favorites.ToggleFocused,
 		second = second,
 		focusTab = function()
 			for _, tab in tabs do
@@ -8638,7 +8736,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 	-- --- tabs ---
 	local function applySearch()
 		local any = false
-		placeFavorites()
+		favorites.Place()
 		for _, section in sections do
 			section.fold()
 			any = any or section.hit
@@ -8674,8 +8772,9 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		if currentTab ~= name then
 			local before = currentTab
 			currentTab = name
-			if favorites and (name == favorites.name or before == favorites.name) and layout.Pages and not columns() then
-				arrangeFavorites()
+			local starred = favorites.Tab()
+			if starred and (name == starred or before == starred) and layout.Pages and not columns() then
+				favorites.Arrange()
 			end
 			for _, tab in tabs do
 				tab.paint()
@@ -8727,7 +8826,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 			end
 			match = match and not slot.hidden
 			if slot.away then
-				showAway(slot)
+				favorites.Show(slot)
 			else
 				slot.root.Visible = open and match
 			end
@@ -8807,8 +8906,8 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 				slot.Cover.Visible = on
 				if not outer then
 					entry.off = on
-					for _, other in away do -- it may be the group of one of these
-						showAway(other)
+					for _, other in favorites.Away do -- it may be the group of one of these
+						favorites.Show(other)
 					end
 				end
 			end)
@@ -8826,7 +8925,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 			if info then
 				tip(slot.Root, info)
 			end
-			arrangeFavoritesSoon()
+			favorites.ArrangeSoon()
 			return entry
 		end
 	end
@@ -8882,7 +8981,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 				if restored ~= nil and not Config.Same(restored, value) then
 					value = restored :: any
 					if callback then
-						task.defer(callback, get())
+						task.defer(call, `the Callback of "{controlName}"`, callback :: any, get())
 					end
 				end
 			end
@@ -8985,9 +9084,8 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		end
 
 		-- ownsRow: nothing else in its row can be pressed, so a gamepad stops on the row
-		local function bindSlider(o: SliderOptions, ui: Builder.Slider, ownsRow: boolean): Element<number>
+		local function bindSlider(o: SliderOptions, ui: Builder.Slider, show_: (value: number) -> string, ownsRow: boolean): Element<number>
 			local increment = o.Increment or 1
-			local show_ = numberText(o.Name, o.Format, o.Suffix)
 			local presets = o.Presets or {}
 			local lights: { (lit: boolean) -> () } = {}
 			for index, chip in ui.Presets do
@@ -9091,7 +9189,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 				end
 				local ui = Builder.Slider(o.Name, texts)
 				mount(ui.Row, o)
-				local element = bindSlider(o, ui, #presets == 0)
+				local element = bindSlider(o, ui, show_, #presets == 0)
 				hoverRow(ui.Row)
 				return element
 			end,
@@ -9465,7 +9563,8 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 					seconds[ui.Slider.Bar.Hit] = seconds[ui.Button]
 				end
 				mount(ui.Row, o)
-				local slider = if o.Slider and ui.Slider then bindSlider(o.Slider, ui.Slider, false) else nil
+				local side = o.Slider
+				local slider = if side and ui.Slider then bindSlider(side, ui.Slider, numberText(side.Name, side.Format, side.Suffix), false) else nil
 				local buttons: { TextButton } = {}
 				local lights: { (lit: boolean) -> () } = {}
 				local function paintButton()
@@ -10043,15 +10142,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 	window.AddFavoritesTab = function()
 		local tab = addTab(nil, { Name = "Favorites", Icon = "⭐", Open = true })
 		local section = sections[#sections]
-		local fold_ = section.fold
-		section.fold = function()
-			fold_()
-			for _, slot in away do
-				showAway(slot)
-			end
-			section.hit = section.hit or #away > 0
-		end
-		favorites = section
+		favorites.Use(section)
 		if currentTab == section.name and saved.page ~= section.name and next(saved.favorites) == nil then
 			currentTab = nil -- nothing to see yet: start on the next tab
 		end
@@ -10061,7 +10152,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 			return `No favorites yet. Put the mouse on a control or a group in another tab, and click the ⭐ at its left edge.{onPad}`
 		end, {
 			Hidden = function()
-				return anyFavorite
+				return favorites.Any()
 			end,
 		})
 	end

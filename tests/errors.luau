@@ -7,6 +7,21 @@ local is, click = h.is, h.click
 h.test(function()
 	local warned = {}
 	env.warn = function(text) table.insert(warned, text) end
+
+	-- from the start: a saved value that runs a Callback, and what opens the window
+	files["DrawerUI/r.json"] = '{"open":true,"profiles":{"Default":{"t":true}}}'
+	env.loadstring([[local DrawerUI = loadstring(game:HttpGet(""))()
+		local function quick() error("oops", 0) end
+		local W = DrawerUI:CreateWindow({ Title = "r", Store = DrawerUI.FileStore("r"), OnToggle = quick })
+		local T = W:AddTab({ Name = "Main" })
+		T:AddToggle({ Name = "toggle", Flag = "t", Callback = quick })
+		T:AddSlider({ Name = "slider", Min = 0, Max = 9, Presets = { 1, 2 }, Format = quick })]])()
+	task.wait(0.05)
+	table.sort(warned)
+	is(table.concat(warned, "; "), `DrawerUI: OnToggle failed: oops; DrawerUI: the Callback of "toggle" failed: oops; DrawerUI: the Format function of "slider" failed: oops`, "at the start, each once")
+	h.genv.DrawerUIWindows.r:Destroy()
+	table.clear(warned)
+
 	files["DrawerUI/e.json"] = "{cut"
 	local write, full = env.writefile, false
 	env.writefile = function(...) if full then error("disk full", 0) end write(...) end
@@ -42,12 +57,12 @@ h.test(function()
 		seen = #list
 		return text
 	end
-	is(new(), "ERROR DrawerUI/e.json is damaged. It was copied to DrawerUI/e.broken.json, and a new one will be made.", "from before there was a log")
+	is(new(), "ERROR DrawerUI/e.json is damaged. It was copied to DrawerUI/e.broken.json, and a new one was made.", "from before there was a log")
 
 	W:Set("t", true)
 	is(new(), "ERROR the Callback of &quot;toggle&quot; failed: oops", "a callback, also after it waited")
-	task.wait(1) -- the first save looks at the damaged file again
-	new()
+	task.wait(1)
+	is(new(), "", "the first save doesn't find the damaged file again")
 	W:Set("t", false)
 	is(new(), "ERROR the Callback of &quot;toggle&quot; failed: oops", "every time")
 	W:Set("o", true)

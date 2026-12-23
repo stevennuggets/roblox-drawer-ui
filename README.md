@@ -3,7 +3,7 @@
 A slide-in settings drawer for Roblox scripts, ported from [userscript-drawer-ui](https://github.com/stevennuggets/userscript-drawer-ui). One file, loaded with `loadstring`.
 
 ```lua
-local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.45.0/dist/DrawerUI.lua"))()
+local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.46.0/dist/DrawerUI.lua"))()
 
 local Window = DrawerUI:CreateWindow({ Title = "My menu", Store = DrawerUI.FileStore("my-menu") })
 local Main = Window:AddTab({ Name = "Main", Icon = "🏠" })
@@ -70,7 +70,7 @@ These are first-run values, which the user can change in the built-in tabs:
 | `BackgroundImageOpacity`, `CardOpacity` | 100, 60 (%). `CardOpacity`: of the cards over the image |
 | `BackgroundImageFit` | `"Fill"`, `"Fit"`, `"Stretch"`, `"Tile"` |
 | `SnapOverlays` | `true` |
-| `TabIcons` | `"Emoji"` (each tab's own `Icon`), `"Outline"`, `"Filled"`, or the name of a folder, see [Icons](#icons) |
+| `TabIcons` | `"Emoji"` (each tab's own `Icon`), `"Outline"`, `"Filled"`, `"Tabler outline"`, `"Tabler filled"`, or the name of a folder, see [Icons](#icons) |
 | `KeyIcons` | `"Text"`, `"Dark"`, `"Light"`, or the name of a folder |
 | `ButtonIcons` | `"Auto"`, `"Text"`, another one from [the list](#icons), or the name of a folder |
 | `Scale`, `Radius`, `Opacity` | 100 (%), 2, 35 (%, of a faded window) |
@@ -401,7 +401,7 @@ My script:
 Every built-in tab, with one control as an example. Fill in the tabs in the middle.
 
 ```lua
-local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.45.0/dist/DrawerUI.lua"))()
+local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.46.0/dist/DrawerUI.lua"))()
 
 local Window = DrawerUI:CreateWindow({
 	Title = "My script", -- unique per script: running it again replaces the window with this title
@@ -540,6 +540,7 @@ Settings saved by the other library aren't read. The user sets them once more, o
 
 A script keeps the version in its loadstring line until you change that line. From 1.6 or older, that line has `main` in it and always loads the newest version: replace it with the template's. When you update, check these:
 
+- **1.46:** none. Fixes: errors in a `Callback` that runs at the start, and in `OnToggle`, are in the log too; a store that takes long to save can't put older settings over newer ones.
 - **1.45:** none. New: 🔊 buttons that play a sound without picking it, or Y on a gamepad.
 - **1.44:** none, but toasts with the level `Warn` or `Error` are now also in the log: remove a `Window:Log` that wrote the same. New: errors in the script's functions are in the log.
 - **1.43:** none. New: a button can show a progress bar (`Progress = true`), and B on a gamepad clears messages that stay.
@@ -596,6 +597,7 @@ A script keeps the version in its loadstring line until you change that line. Fr
 - `icons/`: those pictures, see [its credits](icons/CREDITS.md)
 - `src/Builder.luau`: builds the instances
 - `src/BuiltinTabs.luau`: the Layout, Overlays, Profiles, Sounds and Settings tabs
+- `src/Favorites.luau`: the Favorites tab and the stars
 - `src/Cursor.luau`: shows and frees the mouse while a panel is open
 - `src/Gamepad.luau`: moving over the controls with a gamepad
 - `src/Keys.luau`: what opens the panel, what it keeps from the game, keybinds and recording them
