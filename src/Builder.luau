@@ -544,7 +544,6 @@ local function sideBySide(): UIListLayout
 	})
 end
 
--- Controls side by side; they share the width, and wrap when it is too narrow
 -- Whether a point on the screen is on it
 function Builder.Covers(object: GuiObject, point: Vector3): boolean
 	local low = object.AbsolutePosition
@@ -552,6 +551,45 @@ function Builder.Covers(object: GuiObject, point: Vector3): boolean
 	return point.X >= low.X and point.X <= high.X and point.Y >= low.Y and point.Y <= high.Y
 end
 
+export type Group = { Row: Frame, Heading: TextButton, Label: TextLabel, Arrow: TextLabel, Body: Frame }
+
+-- Controls under a heading that folds them away
+function Builder.Group(name: string): Group
+	local text = label({
+		Name = "Label",
+		Size = UDim2.new(1, -Space.Page * 2, 1, 0),
+		Font = Theme.FontBold,
+		TextTruncate = Enum.TextTruncate.AtEnd,
+		Text = name,
+	})
+	local arrow = label({
+		Name = "Arrow",
+		Size = UDim2.fromScale(1, 1),
+		TextColor3 = "Muted",
+		TextXAlignment = Enum.TextXAlignment.Right,
+	})
+	local heading = button({
+		Name = "Heading",
+		Size = UDim2.new(1, 0, 0, Size.Control),
+		BackgroundTransparency = 0,
+		BackgroundColor3 = "Card",
+	}, { padding(0, Space.Row), text, arrow })
+	local inset = padding(0, 0)
+	inset.PaddingLeft = UDim.new(0, Space.Row) -- so one can see what is in it
+	local body = frame({
+		Name = "Body",
+		Size = UDim2.fromScale(1, 0),
+		AutomaticSize = Enum.AutomaticSize.Y,
+	}, { inset, list(0) })
+	local row = frame({
+		Name = name,
+		Size = UDim2.fromScale(1, 0),
+		AutomaticSize = Enum.AutomaticSize.Y,
+	}, { list(0), heading, body })
+	return { Row = row, Heading = heading, Label = text, Arrow = arrow, Body = body }
+end
+
+-- Controls side by side; they share the width, and wrap when it is too narrow
 function Builder.Row(): Frame
 	return frame({
 		Name = "Row",

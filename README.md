@@ -3,7 +3,7 @@
 A slide-in settings drawer for Roblox scripts, ported from [userscript-drawer-ui](https://github.com/stevennuggets/userscript-drawer-ui). One file, loaded with `loadstring`.
 
 ```lua
-local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.28.0/dist/DrawerUI.lua"))()
+local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.29.0/dist/DrawerUI.lua"))()
 
 local Window = DrawerUI:CreateWindow({ Title = "My menu", Store = DrawerUI.FileStore("my-menu") })
 local Main = Window:AddTab({ Name = "Main", Icon = "🏠" })
@@ -190,6 +190,7 @@ The built-in sounds are `Click`, `Soft click`, `Bright click`, `Metal click`, `S
 | `AddLabel(text, options)` | text, or a function returning it |
 | `AddLog()` | the log viewer, if you want it outside its own tab |
 | `AddRow(options)` | returns a row; controls added to it go side by side, and wrap when it is too narrow |
+| `AddGroup` | `Open` (`true`: starts unfolded). Returns a group with the same `Add…` methods: a click on its name folds its controls away or shows them again. It stays as the user left it. The search looks inside too. `Disabled` greys out all of it. It can be in another group, but not in a row. |
 
 `Options` are values (text or numbers), or `{ value, text }` pairs: `Options = { { "a", "Option A" }, { "b", "Option B" } }`.
 
@@ -244,7 +245,7 @@ First read https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/main
 - Keep all the built-in tabs from the template (Layout, Overlays, Logs, Profiles, Sounds, Settings). They already let me change the panel's shape, theme, size, sounds and key, and save several sets of settings, so don't build your own versions of those.
 - Don't set Mode, Edge, Tabs, TabSize, Theme, PadFocus or PadTabs in CreateWindow: I want the library's default look.
 - Follow every rule in its Rules list: its own Title, FileStore name and ToggleKey, a Flag on every setting, grey out dependent settings with Disabled, call apply() at startup and on change, clean up when the window is destroyed.
-- Put every option the script has in the panel, each with a sensible default.
+- Put every option the script has in the panel, each with a sensible default. In a long tab, put what belongs together in an AddGroup.
 - Make every key the script uses an AddKeybind, and give each a gamepad button too with Pad, so I can play with either.
 - If the script plays sounds, such as a hit sound, make each one an AddSound, so I can pick another one.
 - If there is something worth seeing while playing (a counter, a status), show it in an overlay.
@@ -297,6 +298,7 @@ First read https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/main
 - Keep all the built-in tabs from the template (Layout, Overlays, Logs, Profiles, Sounds, Settings). They replace the old menu's theme, menu key, menu sounds, config and profile pages, so don't port those.
 - Make every sound the script plays in the game, such as a hit sound, an AddSound with the old sound ID as its Default. It replaces the old menu's list of sounds and volume slider for it.
 - Move on-screen counters, watermarks and status text into overlays, notifications into Window:Toast, and useful print() lines into Window:Log.
+- Turn the old menu's sections and group boxes into an AddGroup each, with Open = true unless it was folded.
 - Keep the old names, defaults, ranges, increments and options. If the old library had flags, keep the same names.
 - The one exception: combine a minimum and a maximum slider for the same thing into one AddRangeSlider, with the old two defaults as its Default. Make sure the script reads both ends from it.
 - Don't set Mode, Edge, Tabs, TabSize, Theme, PadFocus or PadTabs in CreateWindow: I want the library's default look.
@@ -316,7 +318,7 @@ My script:
 Every built-in tab, with one control as an example. Fill in the tabs in the middle.
 
 ```lua
-local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.28.0/dist/DrawerUI.lua"))()
+local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.29.0/dist/DrawerUI.lua"))()
 
 local Window = DrawerUI:CreateWindow({
 	Title = "My script", -- unique per script: running it again replaces the window with this title
@@ -381,6 +383,8 @@ Main:AddLabel(function() return if Switch:Get() then "It is on" else "It is off"
 local Row = Main:AddRow() -- side by side
 Row:AddToggle({ Name = "Left", Flag = "left" })
 Row:AddToggle({ Name = "Right", Flag = "right", Info = "A tooltip", Disabled = function() return not Switch:Get() end })
+local More = Main:AddGroup({ Name = "More options" }) -- folded until it is clicked; Open = true starts it unfolded
+More:AddToggle({ Name = "Rarely used", Flag = "rare" })
 Mode:SetOptions({ "c", "d" }) -- change a dropdown's options later
 ```
 
@@ -397,6 +401,7 @@ Mode:SetOptions({ "c", "d" }) -- change a dropdown's options later
 - Set `AutoLoad` only to a link or file the user gave you: don't make one up. With it, don't call `queue_on_teleport` yourself, or the script runs twice.
 - Leave `Sounds` and `SoundVolume` out of `CreateWindow` unless the user asks for other sounds: don't make up sound IDs.
 - Play the script's own sounds only through `AddSound` and `:Play()`, so the user can change them. Don't create `Sound` objects. As `Default`, use a name from the built-in sounds, or an ID the user or the old script has: don't make one up.
+- In a tab with more than about eight controls, put the ones that belong together in an `AddGroup`. Use `Open = true` for what is needed often. Don't rename a group in an update: it would forget whether it was folded.
 - Leave `PadToggle` out of `CreateWindow` unless the user asks for other buttons.
 - Never rename a `Flag` or the `FileStore` name in an update: the user's saved value would be lost.
 - A `Callback` runs on a change, and once shortly after the start if a saved value replaced the default. It doesn't run for a value that is still the default, so also call `apply()` once at the end of the script.
@@ -415,7 +420,7 @@ Mode:SetOptions({ "c", "d" }) -- change a dropdown's options later
 | There | Here |
 |---|---|
 | Window, tab | `CreateWindow`, `AddTab` |
-| Section, group box | a tab of its own, or an `AddLabel` above its controls |
+| Section, group box | `AddGroup`, or a tab of its own |
 | Toggle, checkbox | `AddToggle` |
 | Slider | `AddSlider` |
 | Range slider, or separate minimum and maximum sliders for one thing | `AddRangeSlider` |
@@ -446,6 +451,7 @@ Settings saved by the other library aren't read. The user sets them once more, o
 
 A script keeps the version in its loadstring line until you change that line. From 1.6 or older, that line has `main` in it and always loads the newest version: replace it with the template's. When you update, check these:
 
+- **1.29:** none. New: `AddGroup`, for controls that fold away under a name.
 - **1.28:** none. New: `AddSound`, for sounds the script plays itself.
 - **1.27:** none. New: the left mouse button can be set for a keybind, with a second click on its box.
 - **1.26:** none. A config exported to a file keeps the letters and signs of the script's title in its name now. If the title has any besides A to Z, 0 to 9, `-` and `_`, rename the old file to import it.

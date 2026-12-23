@@ -180,6 +180,7 @@ h.test(function()
 	spot(controls:find("Range"):find("Range"), 720, 560, 260, 40)
 	for index, name in { "1x", "1.5x", "2x" } do spot(presets:find(name), 720 + index * 40, 530, 30, 28) end
 	spot(controls:find("Shortcut (click to rebind)"):find("Key"), 860, 460, 116, 28)
+	spot(controls:find("More options (click to unfold)"):find("Heading"), 720, 610, 260, 34)
 	for index, name in { "Minimize", "Fade", "Full", "Close" } do spot(screen:find(name), 840 + index * 32, 10, 28, 28) end
 	spot(screen:find("Query"), 670, 56, 320, 34)
 	for index, button in tabs.children do if button.ClassName == "TextButton" then spot(button, 666, 60 + index * 40, 40, 38) end end

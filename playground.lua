@@ -1,6 +1,6 @@
 -- Try every control. Click the button top right or press Insert to open. Changes nothing in the game; every change is written to the Logs tab.
 -- Run: loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/main/playground.lua"))()
-local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.28.0/dist/DrawerUI.lua"))()
+local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.29.0/dist/DrawerUI.lua"))()
 local HttpService = game:GetService("HttpService")
 local Players = game:GetService("Players")
 
@@ -48,6 +48,10 @@ Controls:AddKeybind({
 	Name = "Shortcut (click to rebind)", Default = "Alt+Shift+T", -- Backspace clears it
 	Flag = "shortcut", Pressed = function() Window:Toast("Your shortcut works", "Success") end,
 })
+local More = Controls:AddGroup({ Name = "More options (click to unfold)", Info = "A group folds away what is in it, and stays as you left it" })
+More:AddToggle({ Name = "Hidden until you unfold it", Flag = "hidden" })
+local Deeper = More:AddGroup({ Name = "A group in a group", Open = true })
+Deeper:AddSlider({ Name = "Deep slider", Min = 0, Max = 10, Default = 5, Flag = "deep" })
 Controls:AddLabel(function()
 	return "Values: " .. HttpService:JSONEncode({ on = Switch:Get(), amount = Amount:Get(), choice = Choice:Get(), picks = Picks:Get() })
 end)

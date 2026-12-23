@@ -165,6 +165,8 @@ export type SoundOptions = {
 export type ButtonOptions = { Name: string, Callback: () -> (), Confirm: string?, Disabled: Gate?, Info: string? }
 export type BoxOptions = { Name: string, Text: string | () -> string, Disabled: Gate?, Info: string? }
 export type Common = { Disabled: Gate?, Info: string? }
+-- Open: starts unfolded; after that the saved state decides
+export type GroupOptions = { Name: string, Open: boolean?, Disabled: Gate?, Info: string? }
 
 export type Controls = {
 	AddToggle: (self: any, options: ToggleOptions) -> Element<boolean>,
@@ -182,6 +184,7 @@ export type Controls = {
 	AddBox: (self: any, options: BoxOptions) -> (), -- a dark box for longer text, that scrolls
 	AddLog: (self: any) -> (), -- the log viewer, somewhere other than its own tab
 	AddRow: (self: any, options: Common?) -> Controls, -- add controls to it: they go side by side
+	AddGroup: (self: any, options: GroupOptions) -> Controls, -- add controls to it: a click on its name folds them away
 }
 export type Tab = Controls
 -- Open: starts expanded, when all sections are in one list ("One page per tab" off)
@@ -501,7 +504,8 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 	end
 
 	-- root: a control's slot, or the whole row it is in. text: what the search looks in.
-	type Slot = { root: Frame, text: string }
+	-- group: folds what is in it. all: its own name matches. Returns whether the search found something in it.
+	type Slot = { root: Frame, text: string, group: ((all: boolean) -> boolean)? }
 	type Section = {
 		card: Frame,
 		pane: ScrollingFrame,
@@ -1463,6 +1467,18 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		end
 	end)
 
+	local function foldSlots(slots: { Slot }, open: boolean, all: boolean): boolean
+		local hit = false
+		for _, slot in slots do
+			local match = all or string.find(slot.text, query, 1, true) ~= nil
+			if slot.group then
+				match = slot.group(match) or match
+			end
+			slot.root.Visible = open and match
+			hit = hit or match
+		end
+		return hit
+	end
 	-- Shows a section's slots: all of them, or the ones the search found, or none while it is collapsed
 	local function newSection(name: string, ui: Builder.Card, expanded: () -> boolean): Section
 		local section: Section
@@ -1473,13 +1489,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 			hit = false,
 			fold = function()
 				local all = query == "" or string.find(string.lower(name), query, 1, true) ~= nil -- its name matches
-				local open = query ~= "" or expanded()
-				section.hit = false
-				for _, slot in section.slots do
-					local match = all or string.find(slot.text, query, 1, true) ~= nil
-					slot.root.Visible = open and match
-					section.hit = section.hit or match
-				end
+				section.hit = foldSlots(section.slots, query ~= "" or expanded(), all)
 			end,
 		}
 		skin(ui.Card)
@@ -1491,7 +1501,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 	end
 
 	-- Puts controls into a card, or side by side into a row. outer: the row's own slot.
-	local function mounter(parent: Frame, section: Section?, outer: Slot?): Mount
+	local function mounter(parent: Frame, section: { slots: { Slot }, fold: () -> () }?, outer: Slot?): Mount
 		local count = 1 -- a card's heading is 1
 		return function(row: GuiObject, o: Common, text: string?): Slot
 			count += 1
@@ -1534,7 +1544,8 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		end
 	end
 
-	local function controls(mount: Mount): Controls
+	-- path: the tab, and the groups in it. fold: of the whole section. Both nil in a row.
+	local function controls(mount: Mount, path: string?, fold: (() -> ())?): Controls
 		-- The value behind a control. clean: the value if it fits the control, else nil. paint: show it.
 		local function bind<T>(
 			controlName: string,
@@ -2421,6 +2432,37 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 				local row = Builder.Row()
 				return controls(mounter(row, nil, mount(row, o or {}, "")))
 			end,
+
+			AddGroup = function(_: any, o: GroupOptions): Controls
+				local refold = assert(fold, `DrawerUI: the group "{o.Name}" can't be in a row. Put the row in the group.`)
+				local key = `{path}/{o.Name}`
+				local ui = Builder.Group(o.Name)
+				local slot = mount(ui.Row, { Disabled = o.Disabled })
+				local function isUnfolded(): boolean
+					local kept = saved.sections[key]
+					return if kept == nil then o.Open == true else kept
+				end
+				local slots: { Slot } = {}
+				slot.group = function(all)
+					local open = isUnfolded()
+					ui.Arrow.Text = if query ~= "" then "" elseif open then "▽" else "▷"
+					return foldSlots(slots, query ~= "" or open, all)
+				end
+				refold()
+				onPress(ui.Heading, function()
+					if query == "" then -- the search unfolds it anyway
+						saved.sections[key] = not isUnfolded()
+						queueSave()
+						refold()
+					end
+				end)
+				hoverRow(ui.Heading)
+				if o.Info then
+					ui.Label.Text ..= "  (i)"
+					tip(ui.Heading, o.Info)
+				end
+				return controls(mounter(ui.Body, { slots = slots, fold = refold }, nil), key, refold)
+			end,
 		}
 		return tab
 	end
@@ -2441,7 +2483,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		local slot = topMount(row, o, text)
 		applyLayout() -- it may be the first one, which adds a pane
 		return slot
-	end)
+	end, "", top.fold)
 
 	local function addTab(_: any, tabOptions: TabOptions): Tab
 		local name, icon = tabOptions.Name, tabOptions.Icon
@@ -2574,7 +2616,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		end
 		applyLayout() -- the bar shows from the second tab on
 
-		return controls(mounter(card, section, nil))
+		return controls(mounter(card, section, nil), name, section.fold)
 	end
 
 	-- --- built-in tabs ---
