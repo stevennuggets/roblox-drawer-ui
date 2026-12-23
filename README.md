@@ -3,7 +3,7 @@
 A slide-in settings drawer for Roblox scripts, ported from [userscript-drawer-ui](https://github.com/stevennuggets/userscript-drawer-ui). One file, loaded with `loadstring`.
 
 ```lua
-local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.44.0/dist/DrawerUI.lua"))()
+local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.45.0/dist/DrawerUI.lua"))()
 
 local Window = DrawerUI:CreateWindow({ Title = "My menu", Store = DrawerUI.FileStore("my-menu") })
 local Main = Window:AddTab({ Name = "Main", Icon = "🏠" })
@@ -133,7 +133,7 @@ Over a floating window, Q / E, B and Escape only count while the mouse is on it,
 
 ### Gamepad
 
-D-pad down + a press of the right stick (R3) opens and closes the panel. To choose other buttons, open Settings with the gamepad and press A on Open / close. With several scripts running, they open the one started last, so give each its own. The D-pad or left stick moves, A selects, B closes, and LB / RB switch tabs. B also cancels a question, and clears the messages that stay before it closes the panel. Y (Triangle) removes the gamepad button of the shortcut it is on, except the one that opens the panel. While you choose new buttons, Y is one of them. Left and right change a slider or dropdown; on a range slider, A switches between its two ends. Neither stick moves the character or the camera meanwhile. Roblox's own gamepad navigation is off while the panel is open, and goes on where it was afterwards. The key and the buttons that open the panel also work while a game's menu uses that navigation.
+D-pad down + a press of the right stick (R3) opens and closes the panel. To choose other buttons, open Settings with the gamepad and press A on Open / close. With several scripts running, they open the one started last, so give each its own. The D-pad or left stick moves, A selects, B closes, and LB / RB switch tabs. B also cancels a question, and clears the messages that stay before it closes the panel. Y (Triangle) removes the gamepad button of the shortcut it is on, except the one that opens the panel. While you choose new buttons, Y is one of them. On a sound, Y plays it. Left and right change a slider or dropdown; on a range slider, A switches between its two ends. Neither stick moves the character or the camera meanwhile. Roblox's own gamepad navigation is off while the panel is open, and goes on where it was afterwards. The key and the buttons that open the panel also work while a game's menu uses that navigation.
 
 A floating window that was opened with the mouse leaves the gamepad to the game. Open it with the gamepad to control it.
 
@@ -205,7 +205,7 @@ Pictures need an executor with `listfiles` and `getcustomasset`. Without them th
 
 ### Sounds
 
-The panel makes a sound when it opens and closes, for buttons, tabs, switches and sliders, and for toasts and questions. The user turns them off or changes the volume in the Settings tab, and picks another sound for each effect in the Sounds tab: one from the list, `None`, or their own. Their own are Roblox sound IDs or links pasted there, or `.mp3`, `.ogg` and `.wav` files in `DrawerUI/sounds` in the executor's workspace folder. A private sound from someone else's account doesn't play; the panel says so.
+The panel makes a sound when it opens and closes, for buttons, tabs, switches and sliders, and for toasts and questions. The user turns them off or changes the volume in the Settings tab, and picks another sound for each effect in the Sounds tab: one from the list, `None`, or their own. The 🔊 button on a list and on each sound in it plays that sound without picking it. On a gamepad, Y (Triangle) does. Their own are Roblox sound IDs or links pasted there, or `.mp3`, `.ogg` and `.wav` files in `DrawerUI/sounds` in the executor's workspace folder. A private sound from someone else's account doesn't play; the panel says so.
 
 A sound pack changes all of them at once. It is a folder in `DrawerUI/sounds` with a `pack.json` that says which sound is for what, such as `DrawerUI/sounds/My pack/pack.json`:
 
@@ -247,7 +247,7 @@ local HitSound = Main:AddSound({ Name = "Hit sound", Default = "Ping", Flag = "h
 HitSound:Play() -- where your script notices a hit
 ```
 
-It puts a list of sounds with a volume slider in your tab, and plays what the user picks. The list has the same sounds as the Sounds tab: the built-in ones or the files of the sound pack that is picked, and the user's own. `Volume` is what the slider starts at, in percent (100). The switch and the volume of the panel's sounds don't change it, so the user can turn off the clicks and still hear hits. Calling `Play` again starts the sound over. `pack.json` is only for the panel's own effects.
+It puts a list of sounds with a volume slider in your tab, and plays what the user picks. It has the 🔊 buttons too. The list has the same sounds as the Sounds tab: the built-in ones or the files of the sound pack that is picked, and the user's own. `Volume` is what the slider starts at, in percent (100). The switch and the volume of the panel's sounds don't change it, so the user can turn off the clicks and still hear hits. Calling `Play` again starts the sound over. `pack.json` is only for the panel's own effects.
 
 The built-in sounds are `Click`, `Soft click`, `Bright click`, `Metal click`, `Switch`, `Tick`, `Select`, `Pop`, `Whistle`, `Snap`, `Ping`, `Sweep`, `Swipe`, `Paper`, `Whoosh`, `Delete`, `Notification` and `Low notification`.
 
@@ -401,7 +401,7 @@ My script:
 Every built-in tab, with one control as an example. Fill in the tabs in the middle.
 
 ```lua
-local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.44.0/dist/DrawerUI.lua"))()
+local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.45.0/dist/DrawerUI.lua"))()
 
 local Window = DrawerUI:CreateWindow({
 	Title = "My script", -- unique per script: running it again replaces the window with this title
@@ -540,6 +540,7 @@ Settings saved by the other library aren't read. The user sets them once more, o
 
 A script keeps the version in its loadstring line until you change that line. From 1.6 or older, that line has `main` in it and always loads the newest version: replace it with the template's. When you update, check these:
 
+- **1.45:** none. New: 🔊 buttons that play a sound without picking it, or Y on a gamepad.
 - **1.44:** none, but toasts with the level `Warn` or `Error` are now also in the log: remove a `Window:Log` that wrote the same. New: errors in the script's functions are in the log.
 - **1.43:** none. New: a button can show a progress bar (`Progress = true`), and B on a gamepad clears messages that stay.
 - **1.42:** none. New: Y removes a gamepad shortcut. The menu keeps Y from the game while the gamepad is on a shortcut that has one.

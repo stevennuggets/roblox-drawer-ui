@@ -99,6 +99,7 @@ export type DropdownOptions = {
 	-- and whether a value that isn't in Options is fine too
 	Slider: SliderOptions?,
 	Picked: (() -> ())?,
+	Preview: ((value: any) -> ())?, -- for sounds: plays it, without picking it
 	Stays: ((value: any) -> boolean)?,
 	Default: any?,
 	Flag: string?,
@@ -1262,10 +1263,10 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		end,
 	})
 	local drawBar = icons.Row(shell.Hints, Theme.Size.HintPicture)
-	local removers: { [GuiObject]: () -> (() -> ())? } = {} -- by a shortcut's box, see Keys.Context
-	local function remover(): (() -> ())?
+	local seconds: { [GuiObject]: () -> Keys.Second? } = {} -- see Keys.Context
+	local function second(): Keys.Second?
 		local object = pad.Focused()
-		local get = if object then removers[object] else nil
+		local get = if object then seconds[object] else nil
 		return if get then get() else nil
 	end
 	local function drawHints()
@@ -1278,8 +1279,9 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		if onPad then
 			hint("DPad", "Move", true)
 			hint("ButtonA", "Select", true)
-			if remover() then
-				hint("ButtonY", "Remove", true)
+			local onY = second()
+			if onY then
+				hint("ButtonY", onY.does, true)
 			end
 			if favorites then
 				hint("ButtonX", "Favorite", true)
@@ -1690,7 +1692,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 			return favorites ~= nil
 		end,
 		favorite = favoriteFocused,
-		remover = remover,
+		second = second,
 		focusTab = function()
 			for _, tab in tabs do
 				if tab.name == currentTab then
@@ -2650,15 +2652,18 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 				end)
 				if padElement and not panel then -- without the panel's own, a gamepad couldn't open it any more
 					local shortcut = padElement
-					removers[ui.Button] = function(): (() -> ())?
+					seconds[ui.Button] = function(): Keys.Second?
 						if recording or shortcut:Get() == "None" then
 							return nil
 						end
-						return function()
-							sounds.Play("Click")
-							shortcut:Set("None")
-							drawHints()
-						end
+						return {
+							does = "Remove",
+							run = function()
+								sounds.Play("Click")
+								shortcut:Set("None")
+								drawHints()
+							end,
+						}
 					end
 				end
 				local held: { Keys.Key }? = nil
@@ -2715,12 +2720,33 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 			AddDropdown = function(_: any, o: DropdownOptions)
 				local choices = Config.Choices(o.Options, o.Placeholder)
 				assert(#choices > 0, `DrawerUI: "{o.Name}" has no Options`)
+				local current = 1
 				local ui = Builder.Dropdown(o.Name, o.Slider ~= nil)
+				local function addSpeaker(button: TextButton, value: () -> any)
+					local preview = o.Preview
+					if not preview then
+						return
+					end
+					local function run()
+						preview(value())
+					end
+					local speaker = Builder.Speaker(button)
+					speaker.Activated:Connect(run)
+					hoverBox(speaker)
+					seconds[button] = function(): Keys.Second?
+						return { does = "Play sound", run = run }
+					end
+				end
+				addSpeaker(ui.Button, function()
+					return choices[current].value
+				end)
+				if ui.Slider then
+					seconds[ui.Slider.Bar.Hit] = seconds[ui.Button]
+				end
 				mount(ui.Row, o)
 				local slider = if o.Slider and ui.Slider then bindSlider(o.Slider, ui.Slider, false) else nil
 				local buttons: { TextButton } = {}
 				local lights: { (lit: boolean) -> () } = {}
-				local current = 1
 				local function paintButton()
 					ui.Button.Text = `{choices[current].text}  {if ui.Menu.Visible then "▲" else "▼"}`
 				end
@@ -2751,6 +2777,9 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 					for index = #buttons + 1, #choices do
 						local button = Builder.Option(choices[index].text)
 						button.LayoutOrder = index
+						addSpeaker(button, function()
+							return choices[index].value
+						end)
 						button.Parent = ui.Menu
 						skin(button)
 						buttons[index], lights[index] = button, hoverBox(button)
@@ -2820,10 +2849,11 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 				local function prepare()
 					sounds.Script.Prepare(name, current())
 				end
+				local function notLoaded()
+					messages.Toast(Sounds.NotLoaded(o.Name), "Warn")
+				end
 				local function preview()
-					sounds.Script.Preview(name, current, volume(), function()
-						messages.Toast(Sounds.NotLoaded(o.Name), "Warn")
-					end)
+					sounds.Script.Preview(name, current, volume(), notLoaded)
 				end
 				local function optionsFrom(choices: { any }): { any }
 					local list = table.clone(choices)
@@ -2835,6 +2865,12 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 					Options = optionsFrom((Sounds.Choices(soundSettings.OwnSounds, soundSettings.SoundPack))),
 					Stays = Sounds.Stays,
 					Picked = preview,
+					Preview = function(value: string)
+						-- With a player of its own: this one's keeps the picked sound loaded
+						sounds.Script.Preview("Preview", function()
+							return Sounds.Usable(value, default)
+						end, volume(), notLoaded)
+					end,
 					Slider = {
 						Name = `{o.Name}: volume`,
 						Min = 0,

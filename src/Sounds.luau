@@ -199,7 +199,8 @@ export type Sounds = {
 	PackVolume: (effect: string) -> number, -- in percent
 	SavePack: () -> (), -- writes what plays now, and how loud, to the pack's pack.json. Errors if it can't.
 	LoadPack: () -> string?, -- the one in the settings. Returns what is wrong with it.
-	Preview: (effect: string, failed: () -> ()) -> (), -- failed: runs if the sound hasn't loaded after a while
+	-- failed: runs if the sound hasn't loaded after a while. sound: one that isn't picked
+	Preview: (effect: string, failed: () -> (), sound: string?) -> (),
 	-- A script's own sounds. The switch and the volume of the panel's sounds don't count for them. volume: percent
 	Script: {
 		Prepare: (name: string, sound: string) -> (), -- loads and measures it, so that the first one heard is in time
@@ -398,8 +399,8 @@ function Sounds.New(parent: Instance, settings: Settings, own: { [string]: strin
 			player:Play()
 		end
 	end
-	local function start(effect: string)
-		local id = if settings.Sounds then idOf(effect) else ""
+	local function start(effect: string, other: string?)
+		local id = if settings.Sounds then other or idOf(effect) else ""
 		if id ~= "" then
 			playNow(effect, id, math.clamp(settings.SoundVolume, 0, 100) / 100 * settings[`Volume{effect}`] / 100)
 			playedAt = os.clock()
@@ -458,11 +459,14 @@ function Sounds.New(parent: Instance, settings: Settings, own: { [string]: strin
 			measureAll()
 			return problem
 		end,
-		Preview = function(effect, failed)
-			play(effect, true)
-			watch(effect, function()
-				return idOf(effect)
-			end, failed)
+		Preview = function(effect, failed, sound)
+			local function id(): string
+				return if sound then assetOf(sound) or assetOf(defaultOf(effect)) or "" else idOf(effect)
+			end
+			queue(function()
+				start(effect, id())
+			end)
+			watch(effect, id, failed)
 		end,
 		Script = {
 			Prepare = function(name, sound)

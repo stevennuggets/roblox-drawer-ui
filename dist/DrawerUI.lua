@@ -376,7 +376,7 @@ local Config = (function()
 local HttpService = game:GetService("HttpService")
 
 
-local Config = { Version = "1.44.0" }
+local Config = { Version = "1.45.0" }
 
 local function palette(hex: { [string]: string }): { [string]: Color3 }
 	local colors = {}
@@ -1248,7 +1248,8 @@ type Sounds = {
 	PackVolume: (effect: string) -> number, -- in percent
 	SavePack: () -> (), -- writes what plays now, and how loud, to the pack's pack.json. Errors if it can't.
 	LoadPack: () -> string?, -- the one in the settings. Returns what is wrong with it.
-	Preview: (effect: string, failed: () -> ()) -> (), -- failed: runs if the sound hasn't loaded after a while
+	-- failed: runs if the sound hasn't loaded after a while. sound: one that isn't picked
+	Preview: (effect: string, failed: () -> (), sound: string?) -> (),
 	-- A script's own sounds. The switch and the volume of the panel's sounds don't count for them. volume: percent
 	Script: {
 		Prepare: (name: string, sound: string) -> (), -- loads and measures it, so that the first one heard is in time
@@ -1447,8 +1448,8 @@ function Sounds.New(parent: Instance, settings: Settings, own: { [string]: strin
 			player:Play()
 		end
 	end
-	local function start(effect: string)
-		local id = if settings.Sounds then idOf(effect) else ""
+	local function start(effect: string, other: string?)
+		local id = if settings.Sounds then other or idOf(effect) else ""
 		if id ~= "" then
 			playNow(effect, id, math.clamp(settings.SoundVolume, 0, 100) / 100 * settings[`Volume{effect}`] / 100)
 			playedAt = os.clock()
@@ -1507,11 +1508,14 @@ function Sounds.New(parent: Instance, settings: Settings, own: { [string]: strin
 			measureAll()
 			return problem
 		end,
-		Preview = function(effect, failed)
-			play(effect, true)
-			watch(effect, function()
-				return idOf(effect)
-			end, failed)
+		Preview = function(effect, failed, sound)
+			local function id(): string
+				return if sound then assetOf(sound) or assetOf(defaultOf(effect)) or "" else idOf(effect)
+			end
+			queue(function()
+				start(effect, id())
+			end)
+			watch(effect, id, failed)
 		end,
 		Script = {
 			Prepare = function(name, sound)
@@ -2600,6 +2604,22 @@ function Builder.Dropdown(name: string, withSlider: boolean): Dropdown
 end
 
 Builder.Option = optionButton
+
+-- Goes on the right end of a dropdown or an option
+function Builder.Speaker(on: TextButton): TextButton
+	local size = Size.Control - 2 * Space.Tiny
+	local inset = on:FindFirstChildOfClass("UIPadding") :: UIPadding
+	inset.PaddingRight = UDim.new(0, Size.Control) -- keeps the text off it
+	local speaker = button(boxed({
+		Name = "Preview",
+		Text = "🔊",
+		AnchorPoint = Vector2.new(0, 0.5),
+		Position = UDim2.new(1, Space.Tiny, 0.5, 0),
+		Size = UDim2.fromOffset(size, size),
+	}), { corner(), border() })
+	speaker.Parent = on
+	return speaker
+end
 
 type Chips = { Row: Frame, Options: { TextButton } }
 
@@ -3806,6 +3826,7 @@ type Keybind = {
 	press: (keys: { Key }) -> (),
 	release: (key: Key?) -> (),
 }
+type Second = { does: string, run: () -> () }
 type Context = {
 	title: string,
 	shared: any, -- one table for every script on this client
@@ -3825,7 +3846,7 @@ type Context = {
 	stepTab: (by: number) -> (),
 	hasFavorites: () -> boolean, -- there is a tab for them
 	favorite: () -> (), -- adds the control the gamepad is on, or removes it
-	remover: () -> (() -> ())?, -- removes the shortcut the gamepad is on. nil if there is none, or it is being chosen
+	second: () -> Second?, -- what Y does on the control the gamepad is on, if anything
 	focusTab: () -> (), -- puts the gamepad on the current tab's controls
 }
 type Keys = {
@@ -3860,7 +3881,7 @@ local PAD_KEYS = {
 	Enum.KeyCode.Thumbstick2,
 	Enum.KeyCode.ButtonL3,
 	Enum.KeyCode.ButtonR3,
-	-- Only for arranging the overlays, X for favorites and Y for removing a shortcut, else they are the game's
+	-- Only for arranging the overlays, X for favorites and Y where it does something, else they are the game's
 	Enum.KeyCode.ButtonX,
 	Enum.KeyCode.ButtonY,
 }
@@ -4078,9 +4099,9 @@ function Keys.New(context: Context): Keys
 		end
 		local arranging = context.arrange.Active()
 		local favors = key == Enum.KeyCode.ButtonX and pad.Active() and context.hasFavorites()
-		-- Taken: it removed one, and now it is let go
-		local removes = key == Enum.KeyCode.ButtonY and pad.Active() and (context.remover() ~= nil or shared_.DrawerUITaken == key)
-		if (key == Enum.KeyCode.ButtonX or key == Enum.KeyCode.ButtonY) and not arranging and not favors and not removes then
+		-- Taken: it did something, and now it is let go
+		local seconds = key == Enum.KeyCode.ButtonY and pad.Active() and (context.second() ~= nil or shared_.DrawerUITaken == key)
+		if (key == Enum.KeyCode.ButtonX or key == Enum.KeyCode.ButtonY) and not arranging and not favors and not seconds then
 			return Enum.ContextActionResult.Pass
 		end
 		if isStick and not rested[key] then
@@ -4117,9 +4138,9 @@ function Keys.New(context: Context): Keys
 				context.favorite()
 			end
 		elseif begin and key == Enum.KeyCode.ButtonY then
-			local remove = context.remover()
-			if remove then
-				remove()
+			local second = context.second()
+			if second then
+				second.run()
 			end
 		elseif begin and not context.asking() then
 			context.stepTab(if key == Enum.KeyCode.ButtonL1 then -1 else 1)
@@ -6339,7 +6360,7 @@ function BuiltinTabs.Sounds(
 	local function isOff(): boolean
 		return not settings.Sounds
 	end
-	tab:AddLabel("Pick a sound for each thing the panel does. It plays when you pick it. The slider next to a name is the volume of that sound. The volume of everything, and the switch for all of them, are in Settings.")
+	tab:AddLabel("Pick a sound for each thing the panel does. It plays when you pick it. 🔊 plays one without picking it, and so does Y or Triangle on a gamepad. The slider next to a name is the volume of that sound. The volume of everything, and the switch for all of them, are in Settings.")
 	local pickers: { [string]: any } = {} -- by effect
 	local volumes: { [string]: any } = {}
 	-- Changed here first, so that the control's Callback sees nothing new and doesn't play it
@@ -6417,6 +6438,11 @@ function BuiltinTabs.Sounds(
 	for _, effect in Sounds.Effects do
 		local key = `Sound{effect.key}`
 		local volumeKey = `Volume{effect.key}`
+		local function preview(value: string?)
+			sounds.Preview(effect.key, function()
+				toast(Sounds.NotLoaded(effect.name), "Warn")
+			end, value)
+		end
 		local picker = tab:AddDropdown({
 			Name = effect.name,
 			Slider = {
@@ -6441,14 +6467,13 @@ function BuiltinTabs.Sounds(
 			Picked = function()
 				sounds.Play(effect.key, true)
 			end,
+			Preview = preview,
 			Flag = `ui{key}`,
 			Disabled = isOff,
 			Callback = function(value: string)
 				if settings[key] ~= value then -- the same: it was restored at the start
 					settings[key] = value
-					sounds.Preview(effect.key, function()
-						toast(Sounds.NotLoaded(effect.name), "Warn")
-					end)
+					preview(nil)
 				end
 			end,
 		})
@@ -6795,6 +6820,7 @@ type DropdownOptions = {
 	-- and whether a value that isn't in Options is fine too
 	Slider: SliderOptions?,
 	Picked: (() -> ())?,
+	Preview: ((value: any) -> ())?, -- for sounds: plays it, without picking it
 	Stays: ((value: any) -> boolean)?,
 	Default: any?,
 	Flag: string?,
@@ -7958,10 +7984,10 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		end,
 	})
 	local drawBar = icons.Row(shell.Hints, Theme.Size.HintPicture)
-	local removers: { [GuiObject]: () -> (() -> ())? } = {} -- by a shortcut's box, see Keys.Context
-	local function remover(): (() -> ())?
+	local seconds: { [GuiObject]: () -> Keys.Second? } = {} -- see Keys.Context
+	local function second(): Keys.Second?
 		local object = pad.Focused()
-		local get = if object then removers[object] else nil
+		local get = if object then seconds[object] else nil
 		return if get then get() else nil
 	end
 	local function drawHints()
@@ -7974,8 +8000,9 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		if onPad then
 			hint("DPad", "Move", true)
 			hint("ButtonA", "Select", true)
-			if remover() then
-				hint("ButtonY", "Remove", true)
+			local onY = second()
+			if onY then
+				hint("ButtonY", onY.does, true)
 			end
 			if favorites then
 				hint("ButtonX", "Favorite", true)
@@ -8386,7 +8413,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 			return favorites ~= nil
 		end,
 		favorite = favoriteFocused,
-		remover = remover,
+		second = second,
 		focusTab = function()
 			for _, tab in tabs do
 				if tab.name == currentTab then
@@ -9346,15 +9373,18 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 				end)
 				if padElement and not panel then -- without the panel's own, a gamepad couldn't open it any more
 					local shortcut = padElement
-					removers[ui.Button] = function(): (() -> ())?
+					seconds[ui.Button] = function(): Keys.Second?
 						if recording or shortcut:Get() == "None" then
 							return nil
 						end
-						return function()
-							sounds.Play("Click")
-							shortcut:Set("None")
-							drawHints()
-						end
+						return {
+							does = "Remove",
+							run = function()
+								sounds.Play("Click")
+								shortcut:Set("None")
+								drawHints()
+							end,
+						}
 					end
 				end
 				local held: { Keys.Key }? = nil
@@ -9411,12 +9441,33 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 			AddDropdown = function(_: any, o: DropdownOptions)
 				local choices = Config.Choices(o.Options, o.Placeholder)
 				assert(#choices > 0, `DrawerUI: "{o.Name}" has no Options`)
+				local current = 1
 				local ui = Builder.Dropdown(o.Name, o.Slider ~= nil)
+				local function addSpeaker(button: TextButton, value: () -> any)
+					local preview = o.Preview
+					if not preview then
+						return
+					end
+					local function run()
+						preview(value())
+					end
+					local speaker = Builder.Speaker(button)
+					speaker.Activated:Connect(run)
+					hoverBox(speaker)
+					seconds[button] = function(): Keys.Second?
+						return { does = "Play sound", run = run }
+					end
+				end
+				addSpeaker(ui.Button, function()
+					return choices[current].value
+				end)
+				if ui.Slider then
+					seconds[ui.Slider.Bar.Hit] = seconds[ui.Button]
+				end
 				mount(ui.Row, o)
 				local slider = if o.Slider and ui.Slider then bindSlider(o.Slider, ui.Slider, false) else nil
 				local buttons: { TextButton } = {}
 				local lights: { (lit: boolean) -> () } = {}
-				local current = 1
 				local function paintButton()
 					ui.Button.Text = `{choices[current].text}  {if ui.Menu.Visible then "▲" else "▼"}`
 				end
@@ -9447,6 +9498,9 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 					for index = #buttons + 1, #choices do
 						local button = Builder.Option(choices[index].text)
 						button.LayoutOrder = index
+						addSpeaker(button, function()
+							return choices[index].value
+						end)
 						button.Parent = ui.Menu
 						skin(button)
 						buttons[index], lights[index] = button, hoverBox(button)
@@ -9516,10 +9570,11 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 				local function prepare()
 					sounds.Script.Prepare(name, current())
 				end
+				local function notLoaded()
+					messages.Toast(Sounds.NotLoaded(o.Name), "Warn")
+				end
 				local function preview()
-					sounds.Script.Preview(name, current, volume(), function()
-						messages.Toast(Sounds.NotLoaded(o.Name), "Warn")
-					end)
+					sounds.Script.Preview(name, current, volume(), notLoaded)
 				end
 				local function optionsFrom(choices: { any }): { any }
 					local list = table.clone(choices)
@@ -9531,6 +9586,12 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 					Options = optionsFrom((Sounds.Choices(soundSettings.OwnSounds, soundSettings.SoundPack))),
 					Stays = Sounds.Stays,
 					Picked = preview,
+					Preview = function(value: string)
+						-- With a player of its own: this one's keeps the picked sound loaded
+						sounds.Script.Preview("Preview", function()
+							return Sounds.Usable(value, default)
+						end, volume(), notLoaded)
+					end,
 					Slider = {
 						Name = `{o.Name}: volume`,
 						Min = 0,

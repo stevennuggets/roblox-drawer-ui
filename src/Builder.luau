@@ -1012,6 +1012,22 @@ end
 
 Builder.Option = optionButton
 
+-- Goes on the right end of a dropdown or an option
+function Builder.Speaker(on: TextButton): TextButton
+	local size = Size.Control - 2 * Space.Tiny
+	local inset = on:FindFirstChildOfClass("UIPadding") :: UIPadding
+	inset.PaddingRight = UDim.new(0, Size.Control) -- keeps the text off it
+	local speaker = button(boxed({
+		Name = "Preview",
+		Text = "🔊",
+		AnchorPoint = Vector2.new(0, 0.5),
+		Position = UDim2.new(1, Space.Tiny, 0.5, 0),
+		Size = UDim2.fromOffset(size, size),
+	}), { corner(), border() })
+	speaker.Parent = on
+	return speaker
+end
+
 export type Chips = { Row: Frame, Options: { TextButton } }
 
 function Builder.Chips(name: string, options: { string }): Chips

@@ -575,7 +575,7 @@ function BuiltinTabs.Sounds(
 	local function isOff(): boolean
 		return not settings.Sounds
 	end
-	tab:AddLabel("Pick a sound for each thing the panel does. It plays when you pick it. The slider next to a name is the volume of that sound. The volume of everything, and the switch for all of them, are in Settings.")
+	tab:AddLabel("Pick a sound for each thing the panel does. It plays when you pick it. 🔊 plays one without picking it, and so does Y or Triangle on a gamepad. The slider next to a name is the volume of that sound. The volume of everything, and the switch for all of them, are in Settings.")
 	local pickers: { [string]: any } = {} -- by effect
 	local volumes: { [string]: any } = {}
 	-- Changed here first, so that the control's Callback sees nothing new and doesn't play it
@@ -653,6 +653,11 @@ function BuiltinTabs.Sounds(
 	for _, effect in Sounds.Effects do
 		local key = `Sound{effect.key}`
 		local volumeKey = `Volume{effect.key}`
+		local function preview(value: string?)
+			sounds.Preview(effect.key, function()
+				toast(Sounds.NotLoaded(effect.name), "Warn")
+			end, value)
+		end
 		local picker = tab:AddDropdown({
 			Name = effect.name,
 			Slider = {
@@ -677,14 +682,13 @@ function BuiltinTabs.Sounds(
 			Picked = function()
 				sounds.Play(effect.key, true)
 			end,
+			Preview = preview,
 			Flag = `ui{key}`,
 			Disabled = isOff,
 			Callback = function(value: string)
 				if settings[key] ~= value then -- the same: it was restored at the start
 					settings[key] = value
-					sounds.Preview(effect.key, function()
-						toast(Sounds.NotLoaded(effect.name), "Warn")
-					end)
+					preview(nil)
 				end
 			end,
 		})

@@ -24,6 +24,7 @@ export type Keybind = {
 	press: (keys: { Key }) -> (),
 	release: (key: Key?) -> (),
 }
+export type Second = { does: string, run: () -> () }
 export type Context = {
 	title: string,
 	shared: any, -- one table for every script on this client
@@ -43,7 +44,7 @@ export type Context = {
 	stepTab: (by: number) -> (),
 	hasFavorites: () -> boolean, -- there is a tab for them
 	favorite: () -> (), -- adds the control the gamepad is on, or removes it
-	remover: () -> (() -> ())?, -- removes the shortcut the gamepad is on. nil if there is none, or it is being chosen
+	second: () -> Second?, -- what Y does on the control the gamepad is on, if anything
 	focusTab: () -> (), -- puts the gamepad on the current tab's controls
 }
 export type Keys = {
@@ -78,7 +79,7 @@ local PAD_KEYS = {
 	Enum.KeyCode.Thumbstick2,
 	Enum.KeyCode.ButtonL3,
 	Enum.KeyCode.ButtonR3,
-	-- Only for arranging the overlays, X for favorites and Y for removing a shortcut, else they are the game's
+	-- Only for arranging the overlays, X for favorites and Y where it does something, else they are the game's
 	Enum.KeyCode.ButtonX,
 	Enum.KeyCode.ButtonY,
 }
@@ -296,9 +297,9 @@ function Keys.New(context: Context): Keys
 		end
 		local arranging = context.arrange.Active()
 		local favors = key == Enum.KeyCode.ButtonX and pad.Active() and context.hasFavorites()
-		-- Taken: it removed one, and now it is let go
-		local removes = key == Enum.KeyCode.ButtonY and pad.Active() and (context.remover() ~= nil or shared_.DrawerUITaken == key)
-		if (key == Enum.KeyCode.ButtonX or key == Enum.KeyCode.ButtonY) and not arranging and not favors and not removes then
+		-- Taken: it did something, and now it is let go
+		local seconds = key == Enum.KeyCode.ButtonY and pad.Active() and (context.second() ~= nil or shared_.DrawerUITaken == key)
+		if (key == Enum.KeyCode.ButtonX or key == Enum.KeyCode.ButtonY) and not arranging and not favors and not seconds then
 			return Enum.ContextActionResult.Pass
 		end
 		if isStick and not rested[key] then
@@ -335,9 +336,9 @@ function Keys.New(context: Context): Keys
 				context.favorite()
 			end
 		elseif begin and key == Enum.KeyCode.ButtonY then
-			local remove = context.remover()
-			if remove then
-				remove()
+			local second = context.second()
+			if second then
+				second.run()
 			end
 		elseif begin and not context.asking() then
 			context.stepTab(if key == Enum.KeyCode.ButtonL1 then -1 else 1)
