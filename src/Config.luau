@@ -4,7 +4,7 @@ local HttpService = game:GetService("HttpService")
 
 local Shades = require("./Shades")
 
-local Config = { Version = "1.46.0" }
+local Config = { Version = "1.47.0" }
 
 local function palette(hex: { [string]: string }): { [string]: Color3 }
 	local colors = {}
@@ -86,6 +86,7 @@ Config.Theme = {
 		SliderThumb = Vector2.new(10, 18),
 		ValueBox = Vector2.new(76, 24),
 		SideSlider = 70, -- on the line with a dropdown's name
+		SideValue = 46, -- its number
 		RangeBox = 58, -- one of the two of a range slider
 		Scrollbar = 4,
 		Handle = 32,

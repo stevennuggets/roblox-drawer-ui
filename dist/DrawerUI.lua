@@ -376,7 +376,7 @@ local Config = (function()
 local HttpService = game:GetService("HttpService")
 
 
-local Config = { Version = "1.46.0" }
+local Config = { Version = "1.47.0" }
 
 local function palette(hex: { [string]: string }): { [string]: Color3 }
 	local colors = {}
@@ -458,6 +458,7 @@ Config.Theme = {
 		SliderThumb = Vector2.new(10, 18),
 		ValueBox = Vector2.new(76, 24),
 		SideSlider = 70, -- on the line with a dropdown's name
+		SideValue = 46, -- its number
 		RangeBox = 58, -- one of the two of a range slider
 		Scrollbar = 4,
 		Handle = 32,
@@ -2583,8 +2584,12 @@ function Builder.Keybind(name: string): Keybind
 	}
 end
 
--- Slider: its row is the dropdown's
-type Dropdown = { Row: Frame, Button: TextButton, Menu: Frame, Slider: Slider? }
+local function speakerButton(size: number): TextButton
+	return button(boxed({ Name = "Preview", Text = "🔊", Size = UDim2.fromOffset(size, size) }), { corner(), border() })
+end
+
+-- For a list of sounds. Slider: its row is the dropdown's
+type Dropdown = { Row: Frame, Button: TextButton, Menu: Frame, Slider: Slider?, Speaker: TextButton? }
 
 function Builder.Dropdown(name: string, withSlider: boolean): Dropdown
 	local menu = frame({
@@ -2597,27 +2602,28 @@ function Builder.Dropdown(name: string, withSlider: boolean): Dropdown
 	if not withSlider then
 		return { Row = column(name, { caption(name), current, menu }), Button = current, Menu = menu }
 	end
-	local value, slider = valueBox(nil, Size.RangeBox), bar()
+	local speaker, value, slider = speakerButton(Size.ValueBox.Y), valueBox(nil, Size.SideValue), bar()
 	slider.Hit.Size = UDim2.fromOffset(Size.SideSlider, Size.SliderHit)
-	local top = lineOf({ caption(name, Size.SideSlider + Size.RangeBox + 2 * Space.Small), slider.Hit, value })
+	local top = lineOf({ caption(name, Size.ValueBox.Y + Size.SideSlider + Size.SideValue + 3 * Space.Small), speaker, slider.Hit, value })
 	local row = column(name, { top, current, menu })
-	return { Row = row, Button = current, Menu = menu, Slider = { Row = row, Value = value, Bar = slider, Presets = {} } }
+	return {
+		Row = row,
+		Button = current,
+		Menu = menu,
+		Slider = { Row = row, Value = value, Bar = slider, Presets = {} },
+		Speaker = speaker,
+	}
 end
 
 Builder.Option = optionButton
 
--- Goes on the right end of a dropdown or an option
+-- Goes on the right end of an option
 function Builder.Speaker(on: TextButton): TextButton
-	local size = Size.Control - 2 * Space.Tiny
 	local inset = on:FindFirstChildOfClass("UIPadding") :: UIPadding
 	inset.PaddingRight = UDim.new(0, Size.Control) -- keeps the text off it
-	local speaker = button(boxed({
-		Name = "Preview",
-		Text = "🔊",
-		AnchorPoint = Vector2.new(0, 0.5),
-		Position = UDim2.new(1, Space.Tiny, 0.5, 0),
-		Size = UDim2.fromOffset(size, size),
-	}), { corner(), border() })
+	local speaker = speakerButton(Size.Control - 2 * Space.Tiny)
+	speaker.AnchorPoint = Vector2.new(0, 0.5)
+	speaker.Position = UDim2.new(1, Space.Tiny, 0.5, 0)
 	speaker.Parent = on
 	return speaker
 end
@@ -6588,7 +6594,7 @@ function BuiltinTabs.Sounds(
 	local function isOff(): boolean
 		return not settings.Sounds
 	end
-	tab:AddLabel("Pick a sound for each thing the panel does. It plays when you pick it. 🔊 plays one without picking it, and so does Y or Triangle on a gamepad. The slider next to a name is the volume of that sound. The volume of everything, and the switch for all of them, are in Settings.")
+	tab:AddLabel("Pick a sound for each thing the panel does. It plays when you pick it. 🔊 next to the volume plays it again, and 🔊 in an open list plays one without picking it. On a gamepad, Y or Triangle does. The slider next to a name is the volume of that sound. The volume of everything, and the switch for all of them, are in Settings.")
 	local pickers: { [string]: any } = {} -- by effect
 	local volumes: { [string]: any } = {}
 	-- Changed here first, so that the control's Callback sees nothing new and doesn't play it
@@ -9541,26 +9547,26 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 				assert(#choices > 0, `DrawerUI: "{o.Name}" has no Options`)
 				local current = 1
 				local ui = Builder.Dropdown(o.Name, o.Slider ~= nil)
-				local function addSpeaker(button: TextButton, value: () -> any)
-					local preview = o.Preview
-					if not preview then
-						return
-					end
+				local preview = o.Preview
+				-- on: what a gamepad can be on for it
+				local function addPreview(speaker: TextButton, on: { GuiObject }, value: () -> any)
 					local function run()
-						preview(value())
+						if preview then
+							preview(value())
+						end
 					end
-					local speaker = Builder.Speaker(button)
 					speaker.Activated:Connect(run)
 					hoverBox(speaker)
-					seconds[button] = function(): Keys.Second?
-						return { does = "Play sound", run = run }
+					for _, object in on do
+						seconds[object] = function(): Keys.Second?
+							return { does = "Play sound", run = run }
+						end
 					end
 				end
-				addSpeaker(ui.Button, function()
-					return choices[current].value
-				end)
-				if ui.Slider then
-					seconds[ui.Slider.Bar.Hit] = seconds[ui.Button]
+				if ui.Slider and ui.Speaker then
+					addPreview(ui.Speaker, { ui.Button, ui.Slider.Bar.Hit }, function()
+						return choices[current].value
+					end)
 				end
 				mount(ui.Row, o)
 				local side = o.Slider
@@ -9597,9 +9603,11 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 					for index = #buttons + 1, #choices do
 						local button = Builder.Option(choices[index].text)
 						button.LayoutOrder = index
-						addSpeaker(button, function()
-							return choices[index].value
-						end)
+						if preview then
+							addPreview(Builder.Speaker(button), { button }, function()
+								return choices[index].value
+							end)
+						end
 						button.Parent = ui.Menu
 						skin(button)
 						buttons[index], lights[index] = button, hoverBox(button)

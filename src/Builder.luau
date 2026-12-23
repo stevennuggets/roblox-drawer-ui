@@ -989,8 +989,12 @@ function Builder.Keybind(name: string): Keybind
 	}
 end
 
--- Slider: its row is the dropdown's
-export type Dropdown = { Row: Frame, Button: TextButton, Menu: Frame, Slider: Slider? }
+local function speakerButton(size: number): TextButton
+	return button(boxed({ Name = "Preview", Text = "🔊", Size = UDim2.fromOffset(size, size) }), { corner(), border() })
+end
+
+-- For a list of sounds. Slider: its row is the dropdown's
+export type Dropdown = { Row: Frame, Button: TextButton, Menu: Frame, Slider: Slider?, Speaker: TextButton? }
 
 function Builder.Dropdown(name: string, withSlider: boolean): Dropdown
 	local menu = frame({
@@ -1003,27 +1007,28 @@ function Builder.Dropdown(name: string, withSlider: boolean): Dropdown
 	if not withSlider then
 		return { Row = column(name, { caption(name), current, menu }), Button = current, Menu = menu }
 	end
-	local value, slider = valueBox(nil, Size.RangeBox), bar()
+	local speaker, value, slider = speakerButton(Size.ValueBox.Y), valueBox(nil, Size.SideValue), bar()
 	slider.Hit.Size = UDim2.fromOffset(Size.SideSlider, Size.SliderHit)
-	local top = lineOf({ caption(name, Size.SideSlider + Size.RangeBox + 2 * Space.Small), slider.Hit, value })
+	local top = lineOf({ caption(name, Size.ValueBox.Y + Size.SideSlider + Size.SideValue + 3 * Space.Small), speaker, slider.Hit, value })
 	local row = column(name, { top, current, menu })
-	return { Row = row, Button = current, Menu = menu, Slider = { Row = row, Value = value, Bar = slider, Presets = {} } }
+	return {
+		Row = row,
+		Button = current,
+		Menu = menu,
+		Slider = { Row = row, Value = value, Bar = slider, Presets = {} },
+		Speaker = speaker,
+	}
 end
 
 Builder.Option = optionButton
 
--- Goes on the right end of a dropdown or an option
+-- Goes on the right end of an option
 function Builder.Speaker(on: TextButton): TextButton
-	local size = Size.Control - 2 * Space.Tiny
 	local inset = on:FindFirstChildOfClass("UIPadding") :: UIPadding
 	inset.PaddingRight = UDim.new(0, Size.Control) -- keeps the text off it
-	local speaker = button(boxed({
-		Name = "Preview",
-		Text = "🔊",
-		AnchorPoint = Vector2.new(0, 0.5),
-		Position = UDim2.new(1, Space.Tiny, 0.5, 0),
-		Size = UDim2.fromOffset(size, size),
-	}), { corner(), border() })
+	local speaker = speakerButton(Size.Control - 2 * Space.Tiny)
+	speaker.AnchorPoint = Vector2.new(0, 0.5)
+	speaker.Position = UDim2.new(1, Space.Tiny, 0.5, 0)
 	speaker.Parent = on
 	return speaker
 end

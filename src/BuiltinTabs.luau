@@ -575,7 +575,7 @@ function BuiltinTabs.Sounds(
 	local function isOff(): boolean
 		return not settings.Sounds
 	end
-	tab:AddLabel("Pick a sound for each thing the panel does. It plays when you pick it. 🔊 plays one without picking it, and so does Y or Triangle on a gamepad. The slider next to a name is the volume of that sound. The volume of everything, and the switch for all of them, are in Settings.")
+	tab:AddLabel("Pick a sound for each thing the panel does. It plays when you pick it. 🔊 next to the volume plays it again, and 🔊 in an open list plays one without picking it. On a gamepad, Y or Triangle does. The slider next to a name is the volume of that sound. The volume of everything, and the switch for all of them, are in Settings.")
 	local pickers: { [string]: any } = {} -- by effect
 	local volumes: { [string]: any } = {}
 	-- Changed here first, so that the control's Callback sees nothing new and doesn't play it

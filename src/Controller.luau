@@ -2593,26 +2593,26 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 				assert(#choices > 0, `DrawerUI: "{o.Name}" has no Options`)
 				local current = 1
 				local ui = Builder.Dropdown(o.Name, o.Slider ~= nil)
-				local function addSpeaker(button: TextButton, value: () -> any)
-					local preview = o.Preview
-					if not preview then
-						return
-					end
+				local preview = o.Preview
+				-- on: what a gamepad can be on for it
+				local function addPreview(speaker: TextButton, on: { GuiObject }, value: () -> any)
 					local function run()
-						preview(value())
+						if preview then
+							preview(value())
+						end
 					end
-					local speaker = Builder.Speaker(button)
 					speaker.Activated:Connect(run)
 					hoverBox(speaker)
-					seconds[button] = function(): Keys.Second?
-						return { does = "Play sound", run = run }
+					for _, object in on do
+						seconds[object] = function(): Keys.Second?
+							return { does = "Play sound", run = run }
+						end
 					end
 				end
-				addSpeaker(ui.Button, function()
-					return choices[current].value
-				end)
-				if ui.Slider then
-					seconds[ui.Slider.Bar.Hit] = seconds[ui.Button]
+				if ui.Slider and ui.Speaker then
+					addPreview(ui.Speaker, { ui.Button, ui.Slider.Bar.Hit }, function()
+						return choices[current].value
+					end)
 				end
 				mount(ui.Row, o)
 				local side = o.Slider
@@ -2649,9 +2649,11 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 					for index = #buttons + 1, #choices do
 						local button = Builder.Option(choices[index].text)
 						button.LayoutOrder = index
-						addSpeaker(button, function()
-							return choices[index].value
-						end)
+						if preview then
+							addPreview(Builder.Speaker(button), { button }, function()
+								return choices[index].value
+							end)
+						end
 						button.Parent = ui.Menu
 						skin(button)
 						buttons[index], lights[index] = button, hoverBox(button)

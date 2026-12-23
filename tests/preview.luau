@@ -28,7 +28,7 @@ h.test(function()
 
 	-- a script's sound
 	local hit = pages:find("Main"):find("Hit")
-	click(hit:find("Current"):find("Preview"))
+	click(hit:find("Top"):find("Preview"))
 	SNAP = heard()
 	is(string.match(SNAP, " at %d+$"), " at 60", "what is picked, at its volume")
 	is(hit:find("Menu").Visible, false, "the list stays closed")
@@ -54,7 +54,7 @@ h.test(function()
 	is(`{string.match(half, "^%d+")} {W:Get("uiSoundMessage") == ""}`, `{POP} true`, "without picking it")
 	W:Set("uiSoundMessage", "Pop")
 	is(heard(), half, "as loud as when it is picked")
-	click(row:find("Current"):find("Preview"))
+	click(row:find("Top"):find("Preview"))
 	is(heard(), half, "the picked one")
 
 	-- a gamepad

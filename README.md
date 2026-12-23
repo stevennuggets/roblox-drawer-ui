@@ -3,7 +3,7 @@
 A slide-in settings drawer for Roblox scripts, ported from [userscript-drawer-ui](https://github.com/stevennuggets/userscript-drawer-ui). One file, loaded with `loadstring`.
 
 ```lua
-local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.46.0/dist/DrawerUI.lua"))()
+local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.47.0/dist/DrawerUI.lua"))()
 
 local Window = DrawerUI:CreateWindow({ Title = "My menu", Store = DrawerUI.FileStore("my-menu") })
 local Main = Window:AddTab({ Name = "Main", Icon = "🏠" })
@@ -205,7 +205,7 @@ Pictures need an executor with `listfiles` and `getcustomasset`. Without them th
 
 ### Sounds
 
-The panel makes a sound when it opens and closes, for buttons, tabs, switches and sliders, and for toasts and questions. The user turns them off or changes the volume in the Settings tab, and picks another sound for each effect in the Sounds tab: one from the list, `None`, or their own. The 🔊 button on a list and on each sound in it plays that sound without picking it. On a gamepad, Y (Triangle) does. Their own are Roblox sound IDs or links pasted there, or `.mp3`, `.ogg` and `.wav` files in `DrawerUI/sounds` in the executor's workspace folder. A private sound from someone else's account doesn't play; the panel says so.
+The panel makes a sound when it opens and closes, for buttons, tabs, switches and sliders, and for toasts and questions. The user turns them off or changes the volume in the Settings tab, and picks another sound for each effect in the Sounds tab: one from the list, `None`, or their own. The 🔊 button next to a volume slider plays the picked sound, and the one on each sound in an open list plays that one without picking it. On a gamepad, Y (Triangle) does. Their own are Roblox sound IDs or links pasted there, or `.mp3`, `.ogg` and `.wav` files in `DrawerUI/sounds` in the executor's workspace folder. A private sound from someone else's account doesn't play; the panel says so.
 
 A sound pack changes all of them at once. It is a folder in `DrawerUI/sounds` with a `pack.json` that says which sound is for what, such as `DrawerUI/sounds/My pack/pack.json`:
 
@@ -401,7 +401,7 @@ My script:
 Every built-in tab, with one control as an example. Fill in the tabs in the middle.
 
 ```lua
-local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.46.0/dist/DrawerUI.lua"))()
+local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.47.0/dist/DrawerUI.lua"))()
 
 local Window = DrawerUI:CreateWindow({
 	Title = "My script", -- unique per script: running it again replaces the window with this title
@@ -540,6 +540,7 @@ Settings saved by the other library aren't read. The user sets them once more, o
 
 A script keeps the version in its loadstring line until you change that line. From 1.6 or older, that line has `main` in it and always loads the newest version: replace it with the template's. When you update, check these:
 
+- **1.47:** none. The 🔊 button of a sound is next to its volume slider.
 - **1.46:** none. Fixes: errors in a `Callback` that runs at the start, and in `OnToggle`, are in the log too; a store that takes long to save can't put older settings over newer ones.
 - **1.45:** none. New: 🔊 buttons that play a sound without picking it, or Y on a gamepad.
 - **1.44:** none, but toasts with the level `Warn` or `Error` are now also in the log: remove a `Window:Log` that wrote the same. New: errors in the script's functions are in the log.
