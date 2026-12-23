@@ -253,12 +253,18 @@ export type WindowOptions = {
 	ToggleKey: (string | Enum.KeyCode)?, -- default RightControl; "Ctrl+Shift+M" works too
 	Theme: string?, -- "Midnight" (default) | "Dark" | "Light"
 	Accent: Color3?,
-	-- "Solid" (default) | "Gradient" | "Rainbow". A gradient goes from its From to its To; the accent's from Accent.
+	-- One of Shades.Styles, default "Solid". Those with two colors go from its From to its To; the accent's from Accent.
 	AccentStyle: string?,
 	AccentTo: Color3?,
 	TextStyle: string?,
+	TextLetters: boolean?, -- color each letter
 	TextFrom: Color3?,
 	TextTo: Color3?,
+	TextOutlineStyle: string?,
+	TextOutlineFrom: Color3?, -- also the solid color, default black
+	TextOutlineTo: Color3?,
+	TextOutlineSize: number?, -- pixels, 0 to 4, default 0
+	TextOutlineOpacity: number?, -- percent, default 100
 	OutlineStyle: string?,
 	OutlineFrom: Color3?,
 	OutlineTo: Color3?,
@@ -270,7 +276,8 @@ export type WindowOptions = {
 	CardFrom: Color3?,
 	CardTo: Color3?,
 	GradientAngle: number?, -- degrees, default 0: left to right
-	RainbowSpeed: number?, -- percent, default 100
+	RainbowSpeed: number?, -- percent, default 100, also of moving gradients
+	RainbowColors: string?, -- one of Shades.Rainbows, default "Rainbow"
 	SnapOverlays: boolean?, -- default true
 	Mode: string?, -- "Drawer" (default) | "Floating"
 	Edge: string?, -- "Right" (default) | "Left" | "Top" | "Bottom"
@@ -393,8 +400,14 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		AccentStyle = "Solid",
 		AccentTo = Color3.fromHex("#b44dff"),
 		TextStyle = "Solid",
+		TextLetters = false,
 		TextFrom = Color3.fromHex("#7cc7ff"),
 		TextTo = Color3.fromHex("#e0a3ff"),
+		TextOutlineStyle = "Solid",
+		TextOutlineFrom = Color3.new(),
+		TextOutlineTo = Color3.fromHex("#b44dff"),
+		TextOutlineSize = 0,
+		TextOutlineOpacity = 100,
 		OutlineStyle = "Solid",
 		OutlineFrom = Color3.fromHex("#1a9fff"),
 		OutlineTo = Color3.fromHex("#b44dff"),
@@ -407,6 +420,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		CardTo = Color3.fromHex("#25113a"),
 		GradientAngle = 0,
 		RainbowSpeed = 100,
+		RainbowColors = "Rainbow",
 		SnapOverlays = true,
 		Accent = Theme.Accent,
 		Scale = 100,
@@ -433,8 +447,9 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 	assert(layout.Mode == "Drawer" or layout.Mode == "Floating", "DrawerUI: Mode is Drawer or Floating")
 	assert(Config.Palettes[look.Theme], "DrawerUI: Theme is Midnight, Dark or Light")
 	for key, value in look :: any do
-		assert(not string.find(key, "Style$") or table.find(Shades.Styles, value), `DrawerUI: {key} is Solid, Gradient or Rainbow`)
+		assert(not string.find(key, "Style$") or table.find(Shades.Styles, value), `DrawerUI: {key} is one of {table.concat(Shades.Styles, ", ")}`)
 	end
+	assert(table.find(Shades.Rainbows, look.RainbowColors), `DrawerUI: RainbowColors is one of {table.concat(Shades.Rainbows, ", ")}`)
 	assert(layout.TabSize == "Fill" or layout.TabSize == "Fixed", "DrawerUI: TabSize is Fill or Fixed")
 	assert(look.PadFocus == "Fill" or look.PadFocus == "Outline", "DrawerUI: PadFocus is Fill or Outline")
 
@@ -649,52 +664,42 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		speed = function()
 			return look.RainbowSpeed
 		end,
+		rainbow = function()
+			return look.RainbowColors
+		end,
 		shown = function()
 			return isOpen
 		end,
 	})
 	local specs: { [string]: Shades.Spec? } = {} -- by color name, for the ones that aren't solid
 	local function readSpecs()
-		local parts: { [string]: string } =
-			{ Accent = "Accent", Text = "Text", Border = "Outline", Background = "Background", Card = "Card" }
+		local parts: { [string]: string } = {
+			Accent = "Accent",
+			Text = "Text",
+			TextOutline = "TextOutline",
+			Border = "Outline",
+			Background = "Background",
+			Card = "Card",
+		}
 		for role, part in parts do
 			local from = if part == "Accent" then look.Accent else (look :: any)[`{part}From`]
 			specs[role] = shades.Spec((look :: any)[`{part}Style`], role, from, (look :: any)[`{part}To`])
 		end
 	end
 	readSpecs()
-	-- A gradient colors an object's background and its text alike, so one that has both can't have one
-	local function canShade(object: any, property: string): boolean
-		if object:IsA("TextLabel") then
-			return property == "TextColor3" and object.BackgroundTransparency == 1
-		elseif object:IsA("TextButton") then
-			return property == "BackgroundColor3" and object.Text == ""
-		end
-		return object:IsA("UIStroke") or (object:IsA("Frame") and property == "BackgroundColor3")
-	end
 	-- Gives something one of the theme's colors by name, or the gradient or rainbow that is set for it
 	local function put(object: any, property: string, role: string, info: TweenInfo?)
-		local spec: Shades.Spec? = nil
-		local had = false
-		if canShade(object, property) then
-			spec = if role == "Text" and property ~= "TextColor3" then nil else specs[role]
-			had = shades.Set(object, spec)
-		else
-			local follows = role == "Accent" and look.AccentStyle == "Rainbow"
-			shades.Follow(object, property, follows)
-			if follows then
-				return
-			end
-		end
+		local spec = if role == "Text" and property ~= "TextColor3" then nil else specs[role]
+		local medium, before = shades.Set(object, property, spec, look.TextLetters)
 		if object:IsA("UIStroke") then
 			object.Transparency = if role == "Border" then 1 - look.OutlineOpacity / 100 else 0
 		elseif role == "Border" then
 			object.BackgroundTransparency = 1 - look.OutlineOpacity / 100
 		end
-		local value = if spec then Color3.new(1, 1, 1) else color[role]
+		local value = if medium == "Gradient" then Color3.new(1, 1, 1) elseif medium == "Follow" then object[property] else color[role]
 		if info then
 			-- Not slowly from or to the white under a gradient. Still a tween, as it ends one that is going on.
-			tween(object, if spec or had then TweenInfo.new(0) else info, { [property] = value })
+			tween(object, if medium == "Gradient" or medium == "Follow" or before == "Gradient" then TweenInfo.new(0) else info, { [property] = value })
 		else
 			object[property] = value
 		end
@@ -708,6 +713,14 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 					(instance :: UICorner).CornerRadius = UDim.new(0, look.Radius * (value :: any))
 				else
 					put(instance, name, value :: any)
+				end
+				if name == "TextColor3" and not (instance:IsA("TextButton") and instance.Text == "") then
+					shades.Outline(instance, {
+						size = look.TextOutlineSize,
+						opacity = look.TextOutlineOpacity,
+						color = look.TextOutlineFrom,
+						spec = specs.TextOutline,
+					})
 				end
 			end
 		end
@@ -2278,7 +2291,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 						return
 					end
 					for index = #buttons + 1, #choices do
-						local button = Builder.Option("")
+						local button = Builder.Option(choices[index].text)
 						button.LayoutOrder = index
 						button.Parent = ui.Menu
 						skin(button)

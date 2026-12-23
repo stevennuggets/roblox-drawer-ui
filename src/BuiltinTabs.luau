@@ -42,8 +42,14 @@ export type Look = {
 	AccentStyle: string,
 	AccentTo: Color3,
 	TextStyle: string,
+	TextLetters: boolean, -- color each letter
 	TextFrom: Color3,
 	TextTo: Color3,
+	TextOutlineStyle: string,
+	TextOutlineFrom: Color3, -- also the solid color
+	TextOutlineTo: Color3,
+	TextOutlineSize: number, -- pixels, 0 for none
+	TextOutlineOpacity: number, -- percent
 	OutlineStyle: string,
 	OutlineFrom: Color3,
 	OutlineTo: Color3,
@@ -55,7 +61,8 @@ export type Look = {
 	CardFrom: Color3,
 	CardTo: Color3,
 	GradientAngle: number, -- degrees
-	RainbowSpeed: number, -- percent
+	RainbowSpeed: number, -- percent, also of moving gradients
+	RainbowColors: string, -- one of Shades.Rainbows
 	SnapOverlays: boolean,
 }
 export type Actions = {
@@ -242,6 +249,10 @@ function BuiltinTabs.Overlays(tab: any, look: Look, defaults: Look)
 	}))
 end
 
+local function outlineSize(value: number): string
+	return if value == 0 then "Off" else `{value}px`
+end
+
 -- The controls of one overlay. all: every overlay of the script, also ones that are added later.
 function BuiltinTabs.Overlay(tab: any, overlay: Overlays.Overlay, all: { Overlays.Overlay })
 	local shown: { [string]: any } = {}
@@ -269,6 +280,9 @@ function BuiltinTabs.Overlay(tab: any, overlay: Overlays.Overlay, all: { Overlay
 				return if value == 0 then "Fits" else `{value}px`
 			end
 		end
+		if key == "TextOutline" then
+			options.Format = outlineSize
+		end
 		add(where, "AddSlider", key, options)
 	end
 	-- key: of the first color
@@ -277,14 +291,14 @@ function BuiltinTabs.Overlay(tab: any, overlay: Overlays.Overlay, all: { Overlay
 		add(where, "AddColorPicker", key, {
 			Name = `{name} color`,
 			Disabled = function()
-				return overlay.get(style) == "Rainbow"
+				return overlay.get(style) ~= "Solid" and not Shades.HasColors(overlay.get(style))
 			end,
 		})
 		add(where, "AddColorPicker", `{key}2`, {
 			Name = `{name} color 2`,
-			Info = "The other end of the gradient. Its direction is in Settings, under Gradients and rainbow.",
+			Info = "The other end of the gradient. Its direction and speed are in Settings, under Gradients and rainbow.",
 			Disabled = function()
-				return overlay.get(style) ~= "Gradient"
+				return not Shades.HasColors(overlay.get(style))
 			end,
 		})
 	end
@@ -301,7 +315,13 @@ function BuiltinTabs.Overlay(tab: any, overlay: Overlays.Overlay, all: { Overlay
 	local switches = group:AddRow()
 	add(switches, "AddToggle", "Bold", { Name = "Bold" })
 	add(switches, "AddToggle", "Title", { Name = "Always show its name" })
-	colors(group:AddGroup({ Name = "Text colors" }), "Text", "TextStyle", "TextColor")
+	local text = group:AddGroup({ Name = "Text colors" })
+	colors(text, "Text", "TextStyle", "TextColor")
+	add(text, "AddToggle", "TextLetters", { Name = "Color each letter", Info = "Fits the colors to the text instead of the overlay" })
+	local around = group:AddGroup({ Name = "Text outline" })
+	slider(around, "TextOutline", "Text outline", "px")
+	slider(around, "TextOutlineOpacity", "Text outline opacity", "%")
+	colors(around, "Text outline", "TextOutlineStyle", "TextOutlineColor")
 	local background = group:AddGroup({ Name = "Background" })
 	slider(background, "Opacity", "Background opacity", "%")
 	colors(background, "Background", "BackgroundStyle", "Background")
@@ -558,30 +578,41 @@ function BuiltinTabs.Settings(
 	for _, part in {
 		{ "Accent", "Accent" },
 		{ "Text", "Text" },
+		{ "TextOutline", "Text outline" },
 		{ "Outline", "Outlines" },
 		{ "Background", "Background" },
 		{ "Card", "Cards" },
 	} do
 		local key, name = part[1], part[2]
 		local group = shades:AddGroup({ Name = name })
-		local function isSolid(): boolean
-			return (look :: any)[`{key}Style`] ~= "Gradient"
+		local function hasNone(): boolean
+			return not Shades.HasColors((look :: any)[`{key}Style`])
+		end
+		if key == "TextOutline" then
+			addTo(group, "AddSlider", "TextOutlineSize", { Name = "Text outline: size", Min = 0, Max = 4, Increment = 0.5, Format = outlineSize })
+			addTo(group, "AddSlider", "TextOutlineOpacity", { Name = "Text outline: opacity", Min = 0, Max = 100, Increment = 5, Suffix = "%" })
 		end
 		addTo(group, "AddDropdown", `{key}Style`, { Name = `{name}: style`, Options = Shades.Styles })
 		if key ~= "Accent" then
-			addTo(group, "AddColorPicker", `{key}From`, { Name = `{name}: first color`, Disabled = isSolid })
+			addTo(group, "AddColorPicker", `{key}From`, { Name = `{name}: first color`, Disabled = function()
+				return hasNone() and not (key == "TextOutline" and look.TextOutlineStyle == "Solid")
+			end })
 		end
 		addTo(group, "AddColorPicker", `{key}To`, {
 			Name = `{name}: second color`,
 			Info = if key == "Accent" then "The gradient starts at the accent color above" else nil,
-			Disabled = isSolid,
+			Disabled = hasNone,
 		})
+		if key == "Text" then
+			addTo(group, "AddToggle", "TextLetters", { Name = "Text: color each letter", Info = "Fits the colors to the text instead of the space it is in. Buttons get them too." })
+		end
 		if key == "Outline" then
 			addTo(group, "AddSlider", "OutlineOpacity", { Name = "Outlines: opacity", Min = 0, Max = 100, Increment = 5, Suffix = "%" })
 		end
 	end
-	addTo(shades, "AddSlider", "GradientAngle", { Name = "Direction", Min = 0, Max = 360, Increment = 15, Suffix = "°", Presets = { 0, 45, 90 }, Info = "0 is left to right, 90 is top to bottom. Overlays use it too." })
-	addTo(shades, "AddSlider", "RainbowSpeed", { Name = "Rainbow speed", Min = 10, Max = 300, Increment = 10, Suffix = "%", Info = "It stands still with Reduce motion on. Overlays use it too." })
+	addTo(shades, "AddDropdown", "RainbowColors", { Name = "Rainbow colors", Options = Shades.Rainbows, Info = "What every rainbow goes through. Overlays use it too." })
+	addTo(shades, "AddSlider", "GradientAngle", { Name = "Direction", Min = 0, Max = 360, Increment = 15, Suffix = "°", Presets = { 0, 45, 90, 180 }, Info = "0 is left to right, 90 is top to bottom, 180 is right to left. Overlays use it too." })
+	addTo(shades, "AddSlider", "RainbowSpeed", { Name = "Speed", Min = 10, Max = 300, Increment = 10, Suffix = "%", Info = "Of everything that moves. It stands still with Reduce motion on. Overlays use it too." })
 	add("AddSlider", "Scale", { Name = "Size", Min = 50, Max = 200, Increment = 5, Suffix = "%", Live = false, Presets = { 100, 125, 150 }, Info = "Makes the whole panel bigger or smaller, like a display scaling setting" })
 	add("AddSlider", "Radius", { Name = "Corner radius", Min = 0, Max = 12, Suffix = "px", Presets = { 0, 2, 6 }, Info = "0 is square; the window, cards and controls round together" })
 	add("AddToggle", "ReduceMotion", { Name = "Reduce motion", Info = "Turns off every animation in the panel. Always so when your system asks for reduced motion." })

@@ -25,13 +25,19 @@ export type First = {
 	Border: boolean?, -- default true
 	BorderOpacity: number?, -- percent, default 100
 	BorderColor: Color3?, -- the theme's if left out
-	-- "Solid" (default) | "Gradient" | "Rainbow". A gradient goes from the color to the one with a 2.
+	-- One of Shades.Styles, default "Solid". Those with two colors go from the color to the one with a 2.
 	TextStyle: string?,
+	TextLetters: boolean?, -- color each letter
 	TextColor2: Color3?,
 	BackgroundStyle: string?,
 	Background2: Color3?,
 	BorderStyle: string?,
 	BorderColor2: Color3?,
+	TextOutline: number?, -- pixels, 0 to 4, default 0
+	TextOutlineOpacity: number?, -- percent, default 100
+	TextOutlineStyle: string?,
+	TextOutlineColor: Color3?, -- default black
+	TextOutlineColor2: Color3?,
 	Title: boolean?, -- its name also shows while the panel is closed
 	Lines: { string }?, -- for the performance overlay, see Config.OverlayLines
 }
@@ -102,7 +108,7 @@ function Overlays.Snap(at: number, length: number, screen: number, others: { { n
 	return math.round(best)
 end
 
-local THEMES = { TextColor = "Text", Background = "Background", BorderColor = "Border" } -- colors that follow the theme
+local THEMES = { TextColor = "Text", Background = "Background", BorderColor = "Border", TextOutlineColor = "TextOutline" } -- their names in the theme, if it has them
 
 function Overlays.New(context: Context): Overlays
 	type Entry = { overlay: Overlay, layout: () -> (), update: () -> (), reset: () -> (), visible: () -> boolean, frame: Frame }
@@ -188,11 +194,17 @@ function Overlays.New(context: Context): Overlays
 			BorderOpacity = 100,
 			Title = false,
 			TextStyle = "Solid",
+			TextLetters = false,
 			TextColor2 = Color3.fromHex("#b44dff"),
 			BackgroundStyle = "Solid",
 			Background2 = Color3.fromHex("#1d0a2e"),
 			BorderStyle = "Solid",
 			BorderColor2 = Color3.fromHex("#b44dff"),
+			TextOutline = 0,
+			TextOutlineOpacity = 100,
+			TextOutlineStyle = "Solid",
+			TextOutlineColor = Color3.new(),
+			TextOutlineColor2 = Color3.fromHex("#b44dff"),
 		}
 		for _, key in Config.OverlayLook do
 			local value = (options :: any)[key]
@@ -220,10 +232,14 @@ function Overlays.New(context: Context): Overlays
 		local function visible(): boolean
 			return get("show") and (context.isOpen() or get("pin"))
 		end
+		local function specOf(style: string, from: string): Shades.Spec?
+			return context.shades.Spec(get(style), THEMES[from], get(from), get(`{from}2`))
+		end
 		local function paint(target: Instance, property: string, style: string, from: string)
-			local spec = context.shades.Spec(get(style), THEMES[from], get(from), get(`{from}2`))
-			context.shades.Set(target, spec, visible);
-			(target :: any)[property] = if spec then Color3.new(1, 1, 1) else get(from)
+			local medium = context.shades.Set(target, property, specOf(style, from), get("TextLetters"), visible)
+			if medium ~= "Follow" then
+				(target :: any)[property] = if medium == "Gradient" then Color3.new(1, 1, 1) else get(from)
+			end
 		end
 		local paintPin: () -> ()
 		local function changed()
@@ -349,7 +365,15 @@ function Overlays.New(context: Context): Overlays
 				ui.Stroke.Transparency = 1 - get("BorderOpacity") / 100
 				paint(ui.Stroke, "Color", "BorderStyle", "BorderColor")
 				ui.Text.TextSize = get("TextSize")
-				paint(ui.Text, "TextColor3", "TextStyle", "TextColor")
+				for _, text in { ui.Title, ui.Text } do
+					paint(text, "TextColor3", "TextStyle", "TextColor")
+					context.shades.Outline(text, {
+						size = get("TextOutline"),
+						opacity = get("TextOutlineOpacity"),
+						color = get("TextOutlineColor"),
+						spec = specOf("TextOutlineStyle", "TextOutlineColor"),
+					}, visible)
+				end
 				ui.Text.Font = if get("Bold") then Config.Theme.FontBold else Config.Theme.Font
 				ui.Text.TextXAlignment = (Enum.TextXAlignment :: any)[get("Align")]
 				if state.x and state.y then

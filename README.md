@@ -3,7 +3,7 @@
 A slide-in settings drawer for Roblox scripts, ported from [userscript-drawer-ui](https://github.com/stevennuggets/userscript-drawer-ui). One file, loaded with `loadstring`.
 
 ```lua
-local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.31.0/dist/DrawerUI.lua"))()
+local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.32.0/dist/DrawerUI.lua"))()
 
 local Window = DrawerUI:CreateWindow({ Title = "My menu", Store = DrawerUI.FileStore("my-menu") })
 local Main = Window:AddTab({ Name = "Main", Icon = "🏠" })
@@ -60,15 +60,29 @@ These are first-run values, which the user can change in the built-in tabs:
 | `Width`, `Height` | 340, 480 |
 | `Theme` | `"Midnight"`, `"Dark"`, `"Light"` |
 | `Accent` | a `Color3` |
-| `AccentStyle`, `TextStyle`, `OutlineStyle`, `BackgroundStyle`, `CardStyle` | `"Solid"`; or `"Gradient"`, `"Rainbow"` (it moves) |
+| `AccentStyle`, `TextStyle`, `TextOutlineStyle`, `OutlineStyle`, `BackgroundStyle`, `CardStyle` | `"Solid"`; or a style from the table below |
 | `AccentTo`, and `TextFrom`, `TextTo` and so on | the two colors of each gradient. The accent's starts at `Accent` |
-| `GradientAngle`, `RainbowSpeed`, `OutlineOpacity` | 0 (left to right), 100 (%), 100 (%) |
+| `TextLetters` | `false`; `true` colors each letter, so the colors fit the text, also on buttons |
+| `TextOutlineSize`, `TextOutlineOpacity` | 0 (pixels; up to 4), 100 (%). Its solid color is `TextOutlineFrom`, black |
+| `RainbowColors` | `"Rainbow"`, `"Pastel"`, `"Sunset"`, `"Fire"`, `"Ocean"`, `"Candy"` |
+| `GradientAngle`, `RainbowSpeed`, `OutlineOpacity` | 0 (left to right), 100 (%, of everything that moves), 100 (%) |
 | `SnapOverlays` | `true` |
 | `Scale`, `Radius`, `Opacity` | 100 (%), 2, 35 (%, of a faded window) |
 | `ReduceMotion` | `false` |
 | `PadToggle` | `"DPadDown+ButtonR3"`; any gamepad buttons joined with `+`, or one the panel doesn't use, such as `"ButtonR3"` |
 | `PadFocus`, `PadTabs` | `"Fill"` or `"Outline"`; `false` |
 | `Sounds`, `SoundVolume` | on, 50 (%): see [Sounds](#sounds) |
+
+| Style | Looks like |
+|---|---|
+| `"Solid"` | one color |
+| `"Gradient"` | from one color to another |
+| `"Moving gradient"` | the same, flowing along |
+| `"Shine"` | one color, with a streak of the other going by |
+| `"Pulse"` | all of it fades between two colors |
+| `"Rainbow"` | a rainbow, flowing along |
+| `"Still rainbow"` | a rainbow that stands still |
+| `"Rainbow fade"` | all of it goes through the rainbow, one color at a time |
 
 Methods:
 
@@ -91,11 +105,11 @@ Methods:
 Call the built-in tabs last, so they come after your own:
 
 - **Logs:** what `Window:Log` wrote, with a filter, copy and clear.
-- **Overlays:** switches to show and pin each overlay, snapping, and each one's look: text size, width, height, alignment, bold, name, and the colors, gradient or rainbow and opacity of its text, background and outline. For the performance overlay also what it shows.
+- **Overlays:** switches to show and pin each overlay, snapping, and each one's look: text size, width, height, alignment, bold, name, and the colors, gradient or rainbow and opacity of its text, text outline, background and outline. For the performance overlay also what it shows.
 - **Layout:** drawer or floating window, edge, tab bar side, tab sizes and names, one page per tab or one long list, pane sizes, width and height, faded opacity.
 - **Profiles:** switch between sets of settings; make, rename, delete, export and import them.
 - **Sounds:** pick a sound pack, or the sound of each effect, from a list or your own.
-- **Settings:** theme, accent color, gradients and rainbow, size, corner radius, reduce motion, sound effects and their volume, the open / close key and gamepad buttons, gamepad highlight, auto load and reset.
+- **Settings:** theme, accent color, gradients, rainbows and text outline, size, corner radius, reduce motion, sound effects and their volume, the open / close key and gamepad buttons, gamepad highlight, auto load and reset.
 
 Opens with the key or the button at the top right. Closes with the key, ×, a click outside, or Escape. Q / E switch tabs.
 Scripts can't take Escape over, so it opens the Roblox menu as well as closing the drawer.
@@ -137,8 +151,10 @@ The user can change each overlay's look in the Overlays tab. What it starts with
 | `Width`, `Height` | 200, 0 (pixels); up to 600. It is always tall enough for its text |
 | `Opacity` | 90 (%), of the background; 0 shows only the text |
 | `TextColor`, `Background`, `BorderColor` | the theme's; a `Color3` |
-| `TextStyle`, `BackgroundStyle`, `BorderStyle` | `"Solid"`; or `"Gradient"`, `"Rainbow"` |
-| `TextColor2`, `Background2`, `BorderColor2` | the other end of a gradient |
+| `TextStyle`, `TextOutlineStyle`, `BackgroundStyle`, `BorderStyle` | `"Solid"`; or another style, as for `CreateWindow` |
+| `TextColor2`, `TextOutlineColor2`, `Background2`, `BorderColor2` | the second color of a style |
+| `TextLetters` | `false`; `true` colors each letter |
+| `TextOutline`, `TextOutlineOpacity`, `TextOutlineColor` | 0 (pixels; up to 4), 100 (%), black |
 | `BorderOpacity` | 100 (%) |
 | `Align` | `"Left"`, `"Center"`, `"Right"` |
 | `Bold`, `Border`, `Title` | `false`, `true`, `false`. `Title`: its name also shows while the panel is closed |
@@ -339,7 +355,7 @@ My script:
 Every built-in tab, with one control as an example. Fill in the tabs in the middle.
 
 ```lua
-local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.31.0/dist/DrawerUI.lua"))()
+local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.32.0/dist/DrawerUI.lua"))()
 
 local Window = DrawerUI:CreateWindow({
 	Title = "My script", -- unique per script: running it again replaces the window with this title
@@ -473,6 +489,7 @@ Settings saved by the other library aren't read. The user sets them once more, o
 
 A script keeps the version in its loadstring line until you change that line. From 1.6 or older, that line has `main` in it and always loads the newest version: replace it with the template's. When you update, check these:
 
+- **1.32:** none. New: moving gradients, shine, pulse, more rainbows, colors for each letter, and text outlines. An overlay's name now has the look of its text.
 - **1.31:** none. New: gradients and a rainbow for the panel and for overlays, off at first. Overlays snap, can be resized with the mouse, and show their buttons only with the mouse on them.
 - **1.30:** none. New: the user can change each overlay's look in the Overlays tab, and a script can set how it starts.
 - **1.29:** none. New: `AddGroup`, for controls that fold away under a name.
@@ -511,7 +528,7 @@ A script keeps the version in its loadstring line until you change that line. Fr
 - `src/Cursor.luau`: shows and frees the mouse while a panel is open
 - `src/Gamepad.luau`: moving over the controls with a gamepad
 - `src/Keys.luau`: what opens the panel, what it keeps from the game, keybinds and recording them
-- `src/Shades.luau`: gradients and the rainbow
+- `src/Shades.luau`: gradients, rainbows and text outlines
 - `src/Overlays.luau`: the small windows over the game
 - `src/Messages.luau`: toasts and questions
 - `src/Logs.luau`: the log and its viewers

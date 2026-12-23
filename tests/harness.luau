@@ -187,6 +187,15 @@ env = {
 	TweenInfo = { new = function(...) return { ... } end },
 	task = task,
 	os = os,
+	utf8 = setmetatable({ graphemes = function(text) -- Lune has none. Here every character is one
+		local starts, index = {}, 0
+		for at in utf8.codes(text) do table.insert(starts, at) end
+		return function()
+			index += 1
+			if starts[index] then return starts[index], (starts[index + 1] or #text + 1) - 1 end
+			return nil
+		end
+	end }, { __index = utf8 }),
 	getgenv = function() return genv end,
 	gethui = function() return root end,
 	isfile = function(path) return files[path] ~= nil end,

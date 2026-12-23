@@ -135,6 +135,121 @@ h.test(function()
 	is(first(), was, "and while the panel is closed")
 	W:Open()
 
+	-- the other styles
+	local function points(object) return shade(object).Color.Keypoints end
+	set("uiAccentStyle", "Still rainbow")
+	was = points(track)[1].Value
+	step(1)
+	is(`{#points(track) > 2} {points(track)[1].Value == was} {h.frame.Count()}`, `true true {frames}`, "a still rainbow, for free")
+	is(#points(track) <= 20, true, "Roblox takes no more")
+	click(x)
+	is(`{look(x)} {x.BackgroundColor3:ToHex()}`, "solid ff0000", "and none on a lit box with text")
+	click(x)
+	set("uiAccentStyle", "Moving gradient")
+	is(#points(track) > 2, true, "a moving gradient")
+	was = points(track)[1].Value
+	step(1)
+	is(points(track)[1].Value ~= was, true, "moves")
+	is(points(track)[1].Value:ToHex(), points(track)[#points(track)].Value:ToHex(), "and has no edge where it starts over")
+	set("uiAccentStyle", "Shine")
+	set("uiRainbowSpeed", 100)
+	local lit, red = false, true
+	for _ = 1, 25 do
+		step(0.1)
+		local all = 0
+		for _, point in points(track) do if point.Value:ToHex() ~= "ff0000" then all += 1 end end
+		lit, red = lit or all > 0, red and all < 10
+	end
+	is(`{lit} {red}`, "true true", "a streak goes by, the rest keeps its color")
+	set("uiAccentStyle", "Pulse")
+	is(look(track), "solid", "a pulse needs no gradient")
+	now = 100
+	h.frame:Fire(0) step(0)
+	now = 1000 step(0)
+	is(track.BackgroundColor3:ToHex(), "ff0000", "it starts at the first color")
+	step(2.5)
+	is(track.BackgroundColor3:ToHex(), "0000ff", "to the second")
+	click(x)
+	is(x.BackgroundColor3:ToHex(), "0000ff", "a box with text too")
+	click(x)
+	set("uiAccentStyle", "Rainbow fade")
+	was = track.BackgroundColor3
+	step(1)
+	is(`{look(track)} {track.BackgroundColor3 ~= was}`, "solid true", "one color at a time")
+	set("uiRainbowColors", "Fire")
+	for _ = 1, 10 do
+		step(0.5)
+		local hue = track.BackgroundColor3:ToHSV()
+		is(hue <= 0.15, true, "only the hues that were picked")
+	end
+	set("uiRainbowColors", "Rainbow")
+	set("uiAccentStyle", "Rainbow")
+	-- hovering takes a gradient away and gives it back: nothing may be left behind each time
+	local function connections() return toggle.Destroying.Count() end
+	toggle.MouseEnter:Fire() toggle.MouseLeave:Fire()
+	was = connections()
+	for _ = 1, 5 do toggle.MouseEnter:Fire() toggle.MouseLeave:Fire() end
+	is(connections(), was, "no connections pile up")
+
+	-- each letter
+	local function letters(object)
+		local list = {}
+		for color, text in string.gmatch(object.Text, '<font color="#(%x+)">(.-)</font>') do table.insert(list, { color = color, text = text }) end
+		return list
+	end
+	label.Text = "a <b>é"
+	task.wait(0.05)
+	set("uiTextLetters", true)
+	is(`{label.RichText} {shade(label)}`, "true nil", "letters instead of a gradient")
+	local list = letters(label)
+	is(`{#list} {list[1].text}{list[2].text}{list[3].text}{list[4].text}{list[5].text}`, "5 a&lt;b&gt;é", "each one, but not the space")
+	is(`{list[1].color} {list[5].color}`, "7cc7ff e0a3ff", "from the first color to the second")
+	is(#letters(x), 1, "on buttons too")
+	is(letters(x)[1].text, "x", "with their text")
+	label.Text = "new"
+	task.wait(0.05)
+	is(`{#letters(label)} {letters(label)[1].text}`, "3 n", "and a new text")
+	label.Text = string.rep("ab", 500)
+	task.wait(0.05)
+	is(`{#letters(label)} {#letters(label)[1].text}`, "200 5", "a long one shares colors")
+	label.Text = "one\ntwo"
+	task.wait(0.05)
+	is(letters(label)[1].color == letters(label)[4].color, true, "lines start with the same color")
+	is(string.find(label.Text, "\n") ~= nil, true, "and stay lines")
+	set("uiTextStyle", "Rainbow")
+	was = label.Text
+	step(1) step(1)
+	is(label.Text ~= was, true, "they move")
+	is(letters(label)[1].color ~= letters(label)[3].color, true, "the last isn't the first again")
+	toggle.Visible = false
+	was = label.Text
+	step(1) step(1)
+	is(label.Text, was, "not while it is hidden")
+	toggle.Visible = true
+	set("uiTextLetters", false)
+	is(`{label.Text} {label.RichText} {look(label, "TextColor3")}`, "one\ntwo false rainbow", "and back")
+	is(`{x.Text} {x.RichText}`, "x false", "on buttons")
+	set("uiTextStyle", "Gradient")
+	label.Text = "tog"
+
+	-- text outline
+	local function around(object) return object:FindFirstChild("TextOutline") end
+	is(around(label), nil, "none at first")
+	set("uiTextOutlineSize", 1.5)
+	is(`{around(label).Thickness} {around(label).Color:ToHex()} {around(label).ApplyStrokeMode.Name}`, "1.5 000000 Contextual", "black")
+	is(outline(x).Name == "TextOutline" or not around(x), false, "a button keeps its border next to it")
+	set("uiTextOutlineOpacity", 50)
+	set("uiTextOutlineStyle", "Gradient")
+	is(`{look(around(label), "Color")} {around(label).Transparency}`, "#000000 #b44dff 0.5", "a gradient")
+	local menu = h.open(pages:find("Text alignment"))
+	local missing = 0
+	for _, object in pages:GetDescendants() do
+		if (object.real:IsA("TextLabel") or object.real:IsA("TextButton")) and object.Text ~= "" and not around(object) then missing += 1 end
+	end
+	is(missing, 0, "on every text, also one that was just made")
+	set("uiTextOutlineSize", 0)
+	is(around(label), nil, "off")
+
 	-- an overlay
 	local overlay
 	for _, object in screen:GetDescendants() do if object.Name == "O" and object:find("Controls") then overlay = object end end
@@ -153,7 +268,27 @@ h.test(function()
 	step(1)
 	is(shade(text).Color.Keypoints[1].Value:ToHex() ~= was, true, "a pinned one moves while the panel is closed")
 	W:Open()
+	click(group:find("Color each letter"):find("Color each letter"))
+	step(1) step(1)
+	is(`{#letters(text)} {letters(text)[1].text}`, "1 o", "each letter")
+	pick("Text outline style", "Rainbow")
+	local function type_(name, value)
+		for _, object in group:GetDescendants() do
+			if object.Name == name and object:FindFirstChild("Top") then
+				object:find("Value").Text = value
+				object:find("Value").FocusLost:Fire()
+				task.wait(0.05)
+				return
+			end
+		end
+		error(name)
+	end
+	type_("Text outline", "2")
+	is(`{around(text).Thickness} {look(around(text), "Color")} {around(overlay:find("Title")).Thickness}`, "2 rainbow 2", "text outline, on its name too")
+	is(around(label), nil, "not on the panel")
+	pick("Text outline style", "Solid")
 	pick("Text style", "Solid")
+	is(`{text.Text} {text.RichText}`, "o false", "plain again")
 	set("uiAccentStyle", "Solid")
 	step(1)
 	is(h.frame.Count(), frames, "nothing runs without a rainbow")
@@ -195,5 +330,8 @@ h.test(function()
 	is(math.min(light.R, light.G, light.B) >= 0.79, true, "a pale one, for dark text")
 	W:Destroy()
 	is(h.frame.Count(), 0, "gone with the window")
-	is(pcall(start, ', TextStyle = "Rainbows"'), false, "mistake reported")
+	for key, message in { TextStyle = "TextStyle is one of Solid", RainbowColors = "RainbowColors is one of Rainbow" } do
+		local ok, problem = pcall(start, `, {key} = "Rainbows"`)
+		is(not ok and string.find(tostring(problem), message) ~= nil, true, `mistake in {key} reported`)
+	end
 end)

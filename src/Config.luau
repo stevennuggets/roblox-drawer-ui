@@ -2,7 +2,9 @@
 -- Theme tokens, saved-state types and value checks. Nothing in here touches the UI.
 local HttpService = game:GetService("HttpService")
 
-local Config = { Version = "1.31.0" }
+local Shades = require("./Shades")
+
+local Config = { Version = "1.32.0" }
 
 local function palette(hex: { [string]: string }): { [string]: Color3 }
 	local colors = {}
@@ -427,7 +429,8 @@ end
 -- A style is one of Shades.Styles; the color with a 2 is the other end of a gradient.
 Config.OverlayLook = {
 	"TextSize", "Width", "Height", "Align", "Bold", "Title", "Lines",
-	"TextStyle", "TextColor", "TextColor2",
+	"TextStyle", "TextLetters", "TextColor", "TextColor2",
+	"TextOutline", "TextOutlineOpacity", "TextOutlineStyle", "TextOutlineColor", "TextOutlineColor2",
 	"Opacity", "BackgroundStyle", "Background", "Background2",
 	"Border", "BorderOpacity", "BorderStyle", "BorderColor", "BorderColor2",
 }
@@ -437,6 +440,8 @@ Config.OverlayNumbers = {
 	Height = { Min = 0, Max = 600, Increment = 5 }, -- at least: it always fits its text
 	Opacity = { Min = 0, Max = 100, Increment = 5 },
 	BorderOpacity = { Min = 0, Max = 100, Increment = 5 },
+	TextOutline = { Min = 0, Max = 4, Increment = 0.5 }, -- pixels
+	TextOutlineOpacity = { Min = 0, Max = 100, Increment = 5 },
 } :: { [string]: { Min: number, Max: number, Increment: number } }
 Config.OverlayAligns = { "Left", "Center", "Right" }
 Config.OverlayLines = { "FPS", "Frame", "Slowest", "Memory", "Ping" }
@@ -447,7 +452,7 @@ function Config.CleanOverlay(key: string, value: any): any
 	elseif string.find(key, "Color") or string.find(key, "^Background2?$") then
 		return Config.CleanColor(value)
 	elseif string.find(key, "Style$") then
-		return if table.find({ "Solid", "Gradient", "Rainbow" }, value) then value else nil
+		return if table.find(Shades.Styles, value) then value else nil
 	elseif key == "Align" then
 		return if table.find(Config.OverlayAligns, value) then value else nil
 	elseif key == "Lines" then

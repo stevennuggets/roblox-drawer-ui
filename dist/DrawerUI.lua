@@ -1,9 +1,380 @@
 -- Generated from src/ by build.mjs, don't edit
+local Shades = (function()
+-- Gradients and rainbows, for anything that has a color, and outlines around text.
+local RunService = game:GetService("RunService")
+
+local Shades = {}
+
+-- Along something and over time. at: 0 to 1, from its start to its end; time: 0 to 1, over and over
+type Kind = {
+	two: boolean, -- between two colors, else through the rainbow's
+	moves: boolean,
+	whole: boolean, -- all of it has one color at a time
+	place: (at: number, time: number) -> number, -- which color: 0 to 1
+}
+
+local function wave(value: number): number -- 0 to 1 and back, without an edge
+	return (1 - math.cos(value * math.pi * 2)) / 2
+end
+
+local KINDS: { [string]: Kind } = {
+	Gradient = { two = true, moves = false, whole = false, place = function(at)
+		return at
+	end },
+	["Moving gradient"] = { two = true, moves = true, whole = false, place = function(at, time)
+		return wave(at - time)
+	end },
+	Shine = { two = true, moves = true, whole = false, place = function(at, time) -- a streak of the second color goes by, twice
+		return math.max(0, 1 - math.abs(at + 0.3 - time * 2 % 1 * 1.6) / 0.2)
+	end },
+	Pulse = { two = true, moves = true, whole = true, place = function(_, time)
+		return wave(time)
+	end },
+	Rainbow = { two = false, moves = true, whole = false, place = function(at, time)
+		return at - time
+	end },
+	["Still rainbow"] = { two = false, moves = false, whole = false, place = function(at)
+		return at
+	end },
+	["Rainbow fade"] = { two = false, moves = true, whole = true, place = function(_, time)
+		return time
+	end },
+}
+Shades.Styles = { "Solid", "Gradient", "Moving gradient", "Shine", "Pulse", "Rainbow", "Still rainbow", "Rainbow fade" }
+
+-- The hues a rainbow goes through, from and to, and how strong its colors are. All but a full circle go there and back.
+local PALETTES: { [string]: { number } } = {
+	Rainbow = { 0, 1, 1 },
+	Pastel = { 0, 1, 0.55 },
+	Sunset = { 0.75, 1.1, 1 },
+	Fire = { 0, 0.14, 1.2 },
+	Ocean = { 0.45, 0.66, 1 },
+	Candy = { 0.53, 0.92, 0.75 },
+}
+Shades.Rainbows = { "Rainbow", "Pastel", "Sunset", "Fire", "Ocean", "Candy" }
+
+-- Whether a style goes between two colors that can be picked
+function Shades.HasColors(style: string): boolean
+	return KINDS[style] ~= nil and KINDS[style].two
+end
+
+type Spec = { kind: Kind, role: string, from: Color3, to: Color3 }
+-- How something got its colors. "Gradient": a UIGradient, which multiplies the color of what it is on, so that has to
+-- be white. "Letters": each letter its own, as rich text. "Follow": all of it goes through the colors, set from here.
+type Medium = "Gradient" | "Letters" | "Follow"
+type Outline = { size: number, opacity: number, color: Color3, spec: Spec? } -- pixels, percent
+type Context = {
+	light: () -> boolean, -- the theme
+	still: () -> boolean, -- the user asked for no motion
+	angle: () -> number,
+	speed: () -> number, -- percent
+	rainbow: () -> string, -- one of Shades.Rainbows
+	shown: () -> boolean, -- the panel
+}
+type Shades = {
+	-- nil for "Solid". role: the name of a theme color, for how bright a rainbow is
+	Spec: (style: string, role: string, from: Color3, to: Color3) -> Spec?,
+	-- Gives a property its colors, or takes them away. Returns how, and how it was before. nil: a solid color, which is
+	-- the caller's to set. shown: whether it can be seen, else the panel's. letters: color each one, if it is text
+	Set: (target: Instance, property: string, spec: Spec?, letters: boolean, shown: (() -> boolean)?) -> (Medium?, Medium?),
+	-- Around text. No size: none
+	Outline: (target: Instance, outline: Outline, shown: (() -> boolean)?) -> (),
+	Destroy: () -> (),
+}
+
+local STEP = 1 / 30 -- seconds between two changes. Letters change every second time.
+local TURN = 5 -- seconds for all colors at normal speed
+local MAX_LETTERS = 200 -- a longer text has several letters in one color
+local WHITE = Color3.new(1, 1, 1)
+
+type Run = { text: string, at: number? } -- at: nil for what has no color, such as a space
+
+-- The parts of a text that get a color, as rich text. Lines count from the same start.
+-- ends: the last letter is at 1, else just before it, for colors that start over there
+local function split(text: string, ends: boolean): { Run }
+	local function escape(part: string): string
+		return (string.gsub(part, "[&<>]", { ["&"] = "&amp;", ["<"] = "&lt;", [">"] = "&gt;" }))
+	end
+	if not utf8.len(text) then
+		return { { text = escape(text) } }
+	end
+	local lines: { { string } } = {}
+	local total, longest = 0, 0
+	for _, line in string.split(text, "\n") do
+		local letters: { string } = {}
+		for first, last in utf8.graphemes(line) do
+			table.insert(letters, string.sub(line, first, last))
+		end
+		table.insert(lines, letters)
+		total += #letters
+		longest = math.max(longest, #letters)
+	end
+	local each = math.max(1, math.ceil(total / MAX_LETTERS))
+	local length = math.max(1, if ends then longest - 1 else longest)
+	local runs: { Run } = {}
+	for index, letters in lines do
+		if index > 1 then
+			table.insert(runs, { text = "\n" })
+		end
+		for first = 1, #letters, each do
+			local part = table.concat(letters, "", first, math.min(first + each - 1, #letters))
+			table.insert(runs, { text = escape(part), at = if string.find(part, "%S") then (first - 1) / length else nil })
+		end
+	end
+	return runs
+end
+
+-- A gradient colors an object's background and its text alike, so one that has both can't have one
+local function holdsGradient(object: any, property: string): boolean
+	if object:IsA("TextLabel") then
+		return property == "TextColor3" and object.BackgroundTransparency == 1
+	elseif object:IsA("TextButton") then
+		return property == "BackgroundColor3" and object.Text == ""
+	end
+	return object:IsA("UIStroke") or (object:IsA("Frame") and property == "BackgroundColor3")
+end
+
+-- Whether any of it can be on the screen
+local function onScreen(target: GuiObject): boolean
+	local object: Instance? = target
+	while object and object:IsA("GuiObject") do
+		if not object.Visible then
+			return false
+		end
+		object = object.Parent
+	end
+	if not object or not object:IsA("ScreenGui") then
+		return false
+	end
+	local margin = 100 -- more than Roblox's top bar, by which positions can be off
+	local top = target.AbsolutePosition.Y
+	return top + target.AbsoluteSize.Y > -margin and top < object.AbsoluteSize.Y + margin
+end
+
+function Shades.New(context: Context): Shades
+	type Entry = {
+		medium: Medium,
+		spec: Spec,
+		shown: () -> boolean,
+		gradient: UIGradient?,
+		-- letters
+		plain: string,
+		written: string?, -- anything else in Text is new
+		runs: { Run },
+		ends: boolean?, -- what they were split with
+		changed: RBXScriptConnection?,
+	}
+	local entries: { [Instance]: { [string]: Entry } } = {} -- by property
+	local frames: RBXScriptConnection? = nil
+	local steppedAt = 0
+	local lettersNext = false
+
+	local function timeNow(): number
+		return if context.still() then 0 else os.clock() * context.speed() / 100 / TURN % 1
+	end
+	-- Text has to stay readable on the background, and on a rainbow one
+	local function toneOf(role: string): (number, number)
+		local light = context.light()
+		if role == "Background" or role == "Card" then
+			return if light then 0.2 else 0.7, if light then 1 else 0.25
+		elseif role == "Text" then
+			return if light then 1 else 0.55, if light then 0.6 else 1
+		end
+		return 0.8, 0.9
+	end
+	local function colorAt(spec: Spec, at: number, time: number): Color3
+		local place = spec.kind.place(at, time)
+		if spec.kind.two then
+			return spec.from:Lerp(spec.to, place)
+		end
+		local palette = PALETTES[context.rainbow()]
+		local from, to = palette[1], palette[2]
+		local hue = if to - from == 1 then place else from + (to - from) * wave(place)
+		local saturation, value = toneOf(spec.role)
+		return Color3.fromHSV(hue % 1, math.min(1, saturation * palette[3]), value)
+	end
+	local function sequence(spec: Spec, time: number): ColorSequence
+		local points: { ColorSequenceKeypoint } = {}
+		local last = if spec.kind == KINDS.Gradient then 1 else 18 -- Roblox takes up to 20 points
+		for index = 0, last do
+			table.insert(points, ColorSequenceKeypoint.new(index / last, colorAt(spec, index / last, time)))
+		end
+		return ColorSequence.new(points)
+	end
+	local function follow(target: any, property: string, spec: Spec, time: number)
+		local color = colorAt(spec, 0, time)
+		if spec.role == "Accent" and not spec.kind.two and target:IsA("TextButton") then
+			color = color:Lerp(Color3.new(), 0.15) -- dark enough for the white text on it
+		end
+		target[property] = color
+	end
+	local function writeLetters(target: any, entry: Entry, time: number)
+		local new, ends = target.Text ~= entry.written, entry.spec.kind == KINDS.Gradient
+		if new then
+			entry.plain = target.Text
+		end
+		if new or entry.ends ~= ends then
+			entry.runs, entry.ends = split(entry.plain, ends), ends
+		end
+		local parts: { string } = {}
+		for _, run in entry.runs do
+			table.insert(
+				parts,
+				if run.at then `<font color="#{colorAt(entry.spec, run.at, time):ToHex()}">{run.text}</font>` else run.text
+			)
+		end
+		entry.written = table.concat(parts)
+		target.Text = entry.written
+	end
+
+	local function step()
+		if os.clock() - steppedAt < STEP then
+			return
+		end
+		steppedAt = os.clock()
+		lettersNext = not lettersNext
+		local any = false
+		local time, still = timeNow(), context.still()
+		local colors: { [Spec]: ColorSequence } = {}
+		for target, properties in entries do
+			for property, entry in properties do
+				local spec = entry.spec
+				if not spec.kind.moves then
+					continue
+				end
+				any = true
+				if still or not entry.shown() then
+					continue
+				elseif entry.gradient then
+					colors[spec] = colors[spec] or sequence(spec, time)
+					entry.gradient.Color = colors[spec]
+				elseif entry.medium == "Follow" then
+					follow(target, property, spec, time)
+				elseif lettersNext and onScreen(target :: GuiObject) then
+					writeLetters(target, entry, time)
+				end
+			end
+		end
+		if not any and frames then
+			frames:Disconnect()
+			frames = nil
+		end
+	end
+
+	local function mediumFor(target: any, property: string, spec: Spec, letters: boolean, before: Entry?): Medium?
+		local isText = property == "TextColor3" and (target:IsA("TextLabel") or target:IsA("TextButton"))
+		if spec.kind.whole then
+			return "Follow"
+		elseif letters and isText and (not target.RichText or (before ~= nil and before.medium == "Letters")) then
+			return "Letters"
+		elseif holdsGradient(target, property) then
+			return "Gradient"
+		end
+		return if spec.kind.moves then "Follow" else nil
+	end
+	local function undo(target: any, entry: Entry)
+		if entry.gradient then
+			entry.gradient:Destroy()
+		elseif entry.changed then
+			entry.changed:Disconnect()
+			target.RichText = false
+			if target.Text == entry.written then
+				target.Text = entry.plain
+			end
+		end
+	end
+
+	local function set(target: Instance, property: string, spec: Spec?, letters: boolean, shown: (() -> boolean)?): (Medium?, Medium?)
+		local properties = entries[target]
+		local before = if properties then properties[property] else nil
+		local medium = if spec then mediumFor(target, property, spec, letters, before) else nil
+		if before and before.medium ~= medium then
+			undo(target, before)
+			properties[property] = nil
+		end
+		if not spec or not medium then
+			return nil, if before then before.medium else nil
+		end
+		if not properties then
+			target.Destroying:Connect(function()
+				entries[target] = nil
+			end)
+		end
+		properties = properties or {}
+		entries[target] = properties
+		local entry: Entry = properties[property] or { medium = medium, spec = spec, shown = context.shown, plain = "", runs = {} }
+		properties[property] = entry
+		entry.spec, entry.shown = spec, shown or context.shown
+		if medium == "Gradient" then
+			local gradient = entry.gradient or Instance.new("UIGradient")
+			gradient.Name = "Shade"
+			gradient.Color = sequence(spec, timeNow())
+			gradient.Rotation = context.angle()
+			gradient.Parent = target
+			entry.gradient = gradient
+		elseif medium == "Follow" then
+			follow(target, property, spec, timeNow())
+		else
+			local text = target :: any
+			if not entry.changed then
+				text.RichText = true
+				entry.changed = text:GetPropertyChangedSignal("Text"):Connect(function()
+					if text.Text ~= entry.written then
+						writeLetters(target, entry, timeNow())
+					end
+				end)
+			end
+			writeLetters(target, entry, timeNow())
+		end
+		if spec.kind.moves then
+			frames = frames or RunService.RenderStepped:Connect(step)
+		end
+		return medium, if before then before.medium else nil
+	end
+
+	return {
+		Spec = function(style, role, from, to)
+			local kind = KINDS[style]
+			return if kind then { kind = kind, role = role, from = from, to = to } else nil
+		end,
+		Set = set,
+		Outline = function(target, outline, shown)
+			local stroke = target:FindFirstChild("TextOutline") :: UIStroke?
+			if outline.size == 0 then
+				if stroke then
+					stroke:Destroy()
+				end
+				return
+			end
+			local new = stroke or Instance.new("UIStroke")
+			new.Name = "TextOutline"
+			new.ApplyStrokeMode = Enum.ApplyStrokeMode.Contextual -- around the text, not the box
+			new.Thickness = outline.size
+			new.Transparency = 1 - outline.opacity / 100
+			local medium = set(new, "Color", outline.spec, false, shown)
+			if medium ~= "Follow" then
+				new.Color = if medium == "Gradient" then WHITE else outline.color
+			end
+			new.Parent = target
+		end,
+		Destroy = function()
+			if frames then
+				frames:Disconnect()
+				frames = nil
+			end
+		end,
+	}
+end
+
+return Shades
+end)()
+
 local Config = (function()
 -- Theme tokens, saved-state types and value checks. Nothing in here touches the UI.
 local HttpService = game:GetService("HttpService")
 
-local Config = { Version = "1.31.0" }
+
+local Config = { Version = "1.32.0" }
 
 local function palette(hex: { [string]: string }): { [string]: Color3 }
 	local colors = {}
@@ -428,7 +799,8 @@ end
 -- A style is one of Shades.Styles; the color with a 2 is the other end of a gradient.
 Config.OverlayLook = {
 	"TextSize", "Width", "Height", "Align", "Bold", "Title", "Lines",
-	"TextStyle", "TextColor", "TextColor2",
+	"TextStyle", "TextLetters", "TextColor", "TextColor2",
+	"TextOutline", "TextOutlineOpacity", "TextOutlineStyle", "TextOutlineColor", "TextOutlineColor2",
 	"Opacity", "BackgroundStyle", "Background", "Background2",
 	"Border", "BorderOpacity", "BorderStyle", "BorderColor", "BorderColor2",
 }
@@ -438,6 +810,8 @@ Config.OverlayNumbers = {
 	Height = { Min = 0, Max = 600, Increment = 5 }, -- at least: it always fits its text
 	Opacity = { Min = 0, Max = 100, Increment = 5 },
 	BorderOpacity = { Min = 0, Max = 100, Increment = 5 },
+	TextOutline = { Min = 0, Max = 4, Increment = 0.5 }, -- pixels
+	TextOutlineOpacity = { Min = 0, Max = 100, Increment = 5 },
 } :: { [string]: { Min: number, Max: number, Increment: number } }
 Config.OverlayAligns = { "Left", "Center", "Right" }
 Config.OverlayLines = { "FPS", "Frame", "Slowest", "Memory", "Ping" }
@@ -448,7 +822,7 @@ function Config.CleanOverlay(key: string, value: any): any
 	elseif string.find(key, "Color") or string.find(key, "^Background2?$") then
 		return Config.CleanColor(value)
 	elseif string.find(key, "Style$") then
-		return if table.find({ "Solid", "Gradient", "Rainbow" }, value) then value else nil
+		return if table.find(Shades.Styles, value) then value else nil
 	elseif key == "Align" then
 		return if table.find(Config.OverlayAligns, value) then value else nil
 	elseif key == "Lines" then
@@ -3290,159 +3664,6 @@ end
 return Keys
 end)()
 
-local Shades = (function()
--- Gradients and the moving rainbow, for anything that has a color.
--- A UIGradient multiplies the color of what it is on, so that has to be white while it has one.
-local RunService = game:GetService("RunService")
-
-local Shades = {}
-
-Shades.Styles = { "Solid", "Gradient", "Rainbow" }
-
-type Spec = { role: string, color: ColorSequence? } -- color: nil for the rainbow
-type Context = {
-	light: () -> boolean, -- the theme
-	still: () -> boolean, -- the user asked for no motion
-	angle: () -> number,
-	speed: () -> number, -- percent
-	shown: () -> boolean, -- the panel
-}
-type Shades = {
-	-- nil for "Solid". role: "Accent" | "Text" | "Border" | "Background" | "Card", for how bright a rainbow is
-	Spec: (style: string, role: string, from: Color3, to: Color3) -> Spec?,
-	-- Gives it a gradient, or takes it away. Returns whether it had one. shown: whether it can be seen, else the panel's
-	Set: (target: Instance, spec: Spec?, shown: (() -> boolean)?) -> boolean,
-	-- For what can't have a gradient: the property goes through the colors. nil: not any more
-	Follow: (target: Instance, property: string, on: boolean) -> (),
-	Destroy: () -> (),
-}
-
-local STEP = 1 / 30 -- seconds between two changes
-local TURN = 5 -- seconds for all colors at normal speed
-
-function Shades.New(context: Context): Shades
-	type Entry = { gradient: UIGradient, spec: Spec, shown: () -> boolean }
-	local entries: { [Instance]: Entry } = {}
-	local following: { [Instance]: string } = {}
-	local known: { [Instance]: boolean } = {} -- to forget each when it is destroyed
-	local frames: RBXScriptConnection? = nil
-	local steppedAt = 0
-
-	local function hueNow(): number
-		return if context.still() then 0 else os.clock() * context.speed() / 100 / TURN % 1
-	end
-	-- Text has to stay readable on the background, and on a rainbow one
-	local function toneOf(role: string): (number, number)
-		local light = context.light()
-		if role == "Background" or role == "Card" then
-			return if light then 0.2 else 0.7, if light then 1 else 0.25
-		elseif role == "Text" then
-			return if light then 1 else 0.55, if light then 0.6 else 1
-		end
-		return 0.8, 0.9
-	end
-	local function rainbow(role: string, hue: number): ColorSequence
-		local saturation, value = toneOf(role)
-		local points: { ColorSequenceKeypoint } = {}
-		for index = 0, 6 do
-			table.insert(points, ColorSequenceKeypoint.new(index / 6, Color3.fromHSV((hue + index / 6) % 1, saturation, value)))
-		end
-		return ColorSequence.new(points)
-	end
-	local function followed(hue: number): Color3
-		return Color3.fromHSV(hue, 0.8, 0.75) -- dark enough for white text
-	end
-
-	local function step()
-		if os.clock() - steppedAt < STEP then
-			return
-		end
-		steppedAt = os.clock()
-		local any = next(following) ~= nil
-		local hue, still = hueNow(), context.still()
-		local colors: { [string]: ColorSequence } = {}
-		for _, entry in entries do
-			local role = entry.spec.role
-			if not entry.spec.color then
-				any = true
-				if not still and entry.shown() then
-					colors[role] = colors[role] or rainbow(role, hue)
-					entry.gradient.Color = colors[role]
-				end
-			end
-		end
-		if not still and context.shown() then
-			for target, property in following do
-				(target :: any)[property] = followed(hue)
-			end
-		end
-		if not any and frames then
-			frames:Disconnect()
-			frames = nil
-		end
-	end
-	local function run()
-		frames = frames or RunService.RenderStepped:Connect(step)
-	end
-	local function remember(target: Instance)
-		if not known[target] then
-			known[target] = true
-			target.Destroying:Connect(function()
-				known[target], entries[target], following[target] = nil, nil, nil
-			end)
-		end
-	end
-
-	return {
-		Spec = function(style, role, from, to)
-			if style == "Gradient" then
-				return { role = role, color = ColorSequence.new(from, to) }
-			end
-			return if style == "Rainbow" then { role = role } else nil
-		end,
-		Set = function(target, spec, shown)
-			local entry = entries[target]
-			if not spec then
-				if entry then
-					entry.gradient:Destroy()
-					entries[target] = nil
-				end
-				return entry ~= nil
-			end
-			local gradient = if entry then entry.gradient else Instance.new("UIGradient")
-			gradient.Name = "Shade"
-			gradient.Color = spec.color or rainbow(spec.role, hueNow())
-			gradient.Rotation = context.angle()
-			gradient.Parent = target
-			entries[target] = { gradient = gradient, spec = spec, shown = shown or context.shown }
-			remember(target)
-			if not spec.color then
-				run()
-			end
-			return entry ~= nil
-		end,
-		Follow = function(target, property, on)
-			if on then
-				following[target] = property;
-				(target :: any)[property] = followed(hueNow())
-				remember(target)
-				run()
-			elseif following[target] == property then
-				following[target] = nil
-			end
-		end,
-		Destroy = function()
-			if frames then
-				frames:Disconnect()
-				frames = nil
-			end
-		end,
-	}
-end
-
-return Shades
-end)()
-
 local Overlays = (function()
 -- Small windows over the game. Unpinned ones show only while the panel is open; clicks go through pinned ones when it is closed.
 local Players = game:GetService("Players")
@@ -3467,13 +3688,19 @@ type First = {
 	Border: boolean?, -- default true
 	BorderOpacity: number?, -- percent, default 100
 	BorderColor: Color3?, -- the theme's if left out
-	-- "Solid" (default) | "Gradient" | "Rainbow". A gradient goes from the color to the one with a 2.
+	-- One of Shades.Styles, default "Solid". Those with two colors go from the color to the one with a 2.
 	TextStyle: string?,
+	TextLetters: boolean?, -- color each letter
 	TextColor2: Color3?,
 	BackgroundStyle: string?,
 	Background2: Color3?,
 	BorderStyle: string?,
 	BorderColor2: Color3?,
+	TextOutline: number?, -- pixels, 0 to 4, default 0
+	TextOutlineOpacity: number?, -- percent, default 100
+	TextOutlineStyle: string?,
+	TextOutlineColor: Color3?, -- default black
+	TextOutlineColor2: Color3?,
 	Title: boolean?, -- its name also shows while the panel is closed
 	Lines: { string }?, -- for the performance overlay, see Config.OverlayLines
 }
@@ -3544,7 +3771,7 @@ function Overlays.Snap(at: number, length: number, screen: number, others: { { n
 	return math.round(best)
 end
 
-local THEMES = { TextColor = "Text", Background = "Background", BorderColor = "Border" } -- colors that follow the theme
+local THEMES = { TextColor = "Text", Background = "Background", BorderColor = "Border", TextOutlineColor = "TextOutline" } -- their names in the theme, if it has them
 
 function Overlays.New(context: Context): Overlays
 	type Entry = { overlay: Overlay, layout: () -> (), update: () -> (), reset: () -> (), visible: () -> boolean, frame: Frame }
@@ -3630,11 +3857,17 @@ function Overlays.New(context: Context): Overlays
 			BorderOpacity = 100,
 			Title = false,
 			TextStyle = "Solid",
+			TextLetters = false,
 			TextColor2 = Color3.fromHex("#b44dff"),
 			BackgroundStyle = "Solid",
 			Background2 = Color3.fromHex("#1d0a2e"),
 			BorderStyle = "Solid",
 			BorderColor2 = Color3.fromHex("#b44dff"),
+			TextOutline = 0,
+			TextOutlineOpacity = 100,
+			TextOutlineStyle = "Solid",
+			TextOutlineColor = Color3.new(),
+			TextOutlineColor2 = Color3.fromHex("#b44dff"),
 		}
 		for _, key in Config.OverlayLook do
 			local value = (options :: any)[key]
@@ -3662,10 +3895,14 @@ function Overlays.New(context: Context): Overlays
 		local function visible(): boolean
 			return get("show") and (context.isOpen() or get("pin"))
 		end
+		local function specOf(style: string, from: string): Shades.Spec?
+			return context.shades.Spec(get(style), THEMES[from], get(from), get(`{from}2`))
+		end
 		local function paint(target: Instance, property: string, style: string, from: string)
-			local spec = context.shades.Spec(get(style), THEMES[from], get(from), get(`{from}2`))
-			context.shades.Set(target, spec, visible);
-			(target :: any)[property] = if spec then Color3.new(1, 1, 1) else get(from)
+			local medium = context.shades.Set(target, property, specOf(style, from), get("TextLetters"), visible)
+			if medium ~= "Follow" then
+				(target :: any)[property] = if medium == "Gradient" then Color3.new(1, 1, 1) else get(from)
+			end
 		end
 		local paintPin: () -> ()
 		local function changed()
@@ -3791,7 +4028,15 @@ function Overlays.New(context: Context): Overlays
 				ui.Stroke.Transparency = 1 - get("BorderOpacity") / 100
 				paint(ui.Stroke, "Color", "BorderStyle", "BorderColor")
 				ui.Text.TextSize = get("TextSize")
-				paint(ui.Text, "TextColor3", "TextStyle", "TextColor")
+				for _, text in { ui.Title, ui.Text } do
+					paint(text, "TextColor3", "TextStyle", "TextColor")
+					context.shades.Outline(text, {
+						size = get("TextOutline"),
+						opacity = get("TextOutlineOpacity"),
+						color = get("TextOutlineColor"),
+						spec = specOf("TextOutlineStyle", "TextOutlineColor"),
+					}, visible)
+				end
 				ui.Text.Font = if get("Bold") then Config.Theme.FontBold else Config.Theme.Font
 				ui.Text.TextXAlignment = (Enum.TextXAlignment :: any)[get("Align")]
 				if state.x and state.y then
@@ -4371,8 +4616,14 @@ type Look = {
 	AccentStyle: string,
 	AccentTo: Color3,
 	TextStyle: string,
+	TextLetters: boolean, -- color each letter
 	TextFrom: Color3,
 	TextTo: Color3,
+	TextOutlineStyle: string,
+	TextOutlineFrom: Color3, -- also the solid color
+	TextOutlineTo: Color3,
+	TextOutlineSize: number, -- pixels, 0 for none
+	TextOutlineOpacity: number, -- percent
 	OutlineStyle: string,
 	OutlineFrom: Color3,
 	OutlineTo: Color3,
@@ -4384,7 +4635,8 @@ type Look = {
 	CardFrom: Color3,
 	CardTo: Color3,
 	GradientAngle: number, -- degrees
-	RainbowSpeed: number, -- percent
+	RainbowSpeed: number, -- percent, also of moving gradients
+	RainbowColors: string, -- one of Shades.Rainbows
 	SnapOverlays: boolean,
 }
 type Actions = {
@@ -4571,6 +4823,10 @@ function BuiltinTabs.Overlays(tab: any, look: Look, defaults: Look)
 	}))
 end
 
+local function outlineSize(value: number): string
+	return if value == 0 then "Off" else `{value}px`
+end
+
 -- The controls of one overlay. all: every overlay of the script, also ones that are added later.
 function BuiltinTabs.Overlay(tab: any, overlay: Overlays.Overlay, all: { Overlays.Overlay })
 	local shown: { [string]: any } = {}
@@ -4598,6 +4854,9 @@ function BuiltinTabs.Overlay(tab: any, overlay: Overlays.Overlay, all: { Overlay
 				return if value == 0 then "Fits" else `{value}px`
 			end
 		end
+		if key == "TextOutline" then
+			options.Format = outlineSize
+		end
 		add(where, "AddSlider", key, options)
 	end
 	-- key: of the first color
@@ -4606,14 +4865,14 @@ function BuiltinTabs.Overlay(tab: any, overlay: Overlays.Overlay, all: { Overlay
 		add(where, "AddColorPicker", key, {
 			Name = `{name} color`,
 			Disabled = function()
-				return overlay.get(style) == "Rainbow"
+				return overlay.get(style) ~= "Solid" and not Shades.HasColors(overlay.get(style))
 			end,
 		})
 		add(where, "AddColorPicker", `{key}2`, {
 			Name = `{name} color 2`,
-			Info = "The other end of the gradient. Its direction is in Settings, under Gradients and rainbow.",
+			Info = "The other end of the gradient. Its direction and speed are in Settings, under Gradients and rainbow.",
 			Disabled = function()
-				return overlay.get(style) ~= "Gradient"
+				return not Shades.HasColors(overlay.get(style))
 			end,
 		})
 	end
@@ -4630,7 +4889,13 @@ function BuiltinTabs.Overlay(tab: any, overlay: Overlays.Overlay, all: { Overlay
 	local switches = group:AddRow()
 	add(switches, "AddToggle", "Bold", { Name = "Bold" })
 	add(switches, "AddToggle", "Title", { Name = "Always show its name" })
-	colors(group:AddGroup({ Name = "Text colors" }), "Text", "TextStyle", "TextColor")
+	local text = group:AddGroup({ Name = "Text colors" })
+	colors(text, "Text", "TextStyle", "TextColor")
+	add(text, "AddToggle", "TextLetters", { Name = "Color each letter", Info = "Fits the colors to the text instead of the overlay" })
+	local around = group:AddGroup({ Name = "Text outline" })
+	slider(around, "TextOutline", "Text outline", "px")
+	slider(around, "TextOutlineOpacity", "Text outline opacity", "%")
+	colors(around, "Text outline", "TextOutlineStyle", "TextOutlineColor")
 	local background = group:AddGroup({ Name = "Background" })
 	slider(background, "Opacity", "Background opacity", "%")
 	colors(background, "Background", "BackgroundStyle", "Background")
@@ -4887,30 +5152,41 @@ function BuiltinTabs.Settings(
 	for _, part in {
 		{ "Accent", "Accent" },
 		{ "Text", "Text" },
+		{ "TextOutline", "Text outline" },
 		{ "Outline", "Outlines" },
 		{ "Background", "Background" },
 		{ "Card", "Cards" },
 	} do
 		local key, name = part[1], part[2]
 		local group = shades:AddGroup({ Name = name })
-		local function isSolid(): boolean
-			return (look :: any)[`{key}Style`] ~= "Gradient"
+		local function hasNone(): boolean
+			return not Shades.HasColors((look :: any)[`{key}Style`])
+		end
+		if key == "TextOutline" then
+			addTo(group, "AddSlider", "TextOutlineSize", { Name = "Text outline: size", Min = 0, Max = 4, Increment = 0.5, Format = outlineSize })
+			addTo(group, "AddSlider", "TextOutlineOpacity", { Name = "Text outline: opacity", Min = 0, Max = 100, Increment = 5, Suffix = "%" })
 		end
 		addTo(group, "AddDropdown", `{key}Style`, { Name = `{name}: style`, Options = Shades.Styles })
 		if key ~= "Accent" then
-			addTo(group, "AddColorPicker", `{key}From`, { Name = `{name}: first color`, Disabled = isSolid })
+			addTo(group, "AddColorPicker", `{key}From`, { Name = `{name}: first color`, Disabled = function()
+				return hasNone() and not (key == "TextOutline" and look.TextOutlineStyle == "Solid")
+			end })
 		end
 		addTo(group, "AddColorPicker", `{key}To`, {
 			Name = `{name}: second color`,
 			Info = if key == "Accent" then "The gradient starts at the accent color above" else nil,
-			Disabled = isSolid,
+			Disabled = hasNone,
 		})
+		if key == "Text" then
+			addTo(group, "AddToggle", "TextLetters", { Name = "Text: color each letter", Info = "Fits the colors to the text instead of the space it is in. Buttons get them too." })
+		end
 		if key == "Outline" then
 			addTo(group, "AddSlider", "OutlineOpacity", { Name = "Outlines: opacity", Min = 0, Max = 100, Increment = 5, Suffix = "%" })
 		end
 	end
-	addTo(shades, "AddSlider", "GradientAngle", { Name = "Direction", Min = 0, Max = 360, Increment = 15, Suffix = "°", Presets = { 0, 45, 90 }, Info = "0 is left to right, 90 is top to bottom. Overlays use it too." })
-	addTo(shades, "AddSlider", "RainbowSpeed", { Name = "Rainbow speed", Min = 10, Max = 300, Increment = 10, Suffix = "%", Info = "It stands still with Reduce motion on. Overlays use it too." })
+	addTo(shades, "AddDropdown", "RainbowColors", { Name = "Rainbow colors", Options = Shades.Rainbows, Info = "What every rainbow goes through. Overlays use it too." })
+	addTo(shades, "AddSlider", "GradientAngle", { Name = "Direction", Min = 0, Max = 360, Increment = 15, Suffix = "°", Presets = { 0, 45, 90, 180 }, Info = "0 is left to right, 90 is top to bottom, 180 is right to left. Overlays use it too." })
+	addTo(shades, "AddSlider", "RainbowSpeed", { Name = "Speed", Min = 10, Max = 300, Increment = 10, Suffix = "%", Info = "Of everything that moves. It stands still with Reduce motion on. Overlays use it too." })
 	add("AddSlider", "Scale", { Name = "Size", Min = 50, Max = 200, Increment = 5, Suffix = "%", Live = false, Presets = { 100, 125, 150 }, Info = "Makes the whole panel bigger or smaller, like a display scaling setting" })
 	add("AddSlider", "Radius", { Name = "Corner radius", Min = 0, Max = 12, Suffix = "px", Presets = { 0, 2, 6 }, Info = "0 is square; the window, cards and controls round together" })
 	add("AddToggle", "ReduceMotion", { Name = "Reduce motion", Info = "Turns off every animation in the panel. Always so when your system asks for reduced motion." })
@@ -5190,12 +5466,18 @@ type WindowOptions = {
 	ToggleKey: (string | Enum.KeyCode)?, -- default RightControl; "Ctrl+Shift+M" works too
 	Theme: string?, -- "Midnight" (default) | "Dark" | "Light"
 	Accent: Color3?,
-	-- "Solid" (default) | "Gradient" | "Rainbow". A gradient goes from its From to its To; the accent's from Accent.
+	-- One of Shades.Styles, default "Solid". Those with two colors go from its From to its To; the accent's from Accent.
 	AccentStyle: string?,
 	AccentTo: Color3?,
 	TextStyle: string?,
+	TextLetters: boolean?, -- color each letter
 	TextFrom: Color3?,
 	TextTo: Color3?,
+	TextOutlineStyle: string?,
+	TextOutlineFrom: Color3?, -- also the solid color, default black
+	TextOutlineTo: Color3?,
+	TextOutlineSize: number?, -- pixels, 0 to 4, default 0
+	TextOutlineOpacity: number?, -- percent, default 100
 	OutlineStyle: string?,
 	OutlineFrom: Color3?,
 	OutlineTo: Color3?,
@@ -5207,7 +5489,8 @@ type WindowOptions = {
 	CardFrom: Color3?,
 	CardTo: Color3?,
 	GradientAngle: number?, -- degrees, default 0: left to right
-	RainbowSpeed: number?, -- percent, default 100
+	RainbowSpeed: number?, -- percent, default 100, also of moving gradients
+	RainbowColors: string?, -- one of Shades.Rainbows, default "Rainbow"
 	SnapOverlays: boolean?, -- default true
 	Mode: string?, -- "Drawer" (default) | "Floating"
 	Edge: string?, -- "Right" (default) | "Left" | "Top" | "Bottom"
@@ -5330,8 +5613,14 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		AccentStyle = "Solid",
 		AccentTo = Color3.fromHex("#b44dff"),
 		TextStyle = "Solid",
+		TextLetters = false,
 		TextFrom = Color3.fromHex("#7cc7ff"),
 		TextTo = Color3.fromHex("#e0a3ff"),
+		TextOutlineStyle = "Solid",
+		TextOutlineFrom = Color3.new(),
+		TextOutlineTo = Color3.fromHex("#b44dff"),
+		TextOutlineSize = 0,
+		TextOutlineOpacity = 100,
 		OutlineStyle = "Solid",
 		OutlineFrom = Color3.fromHex("#1a9fff"),
 		OutlineTo = Color3.fromHex("#b44dff"),
@@ -5344,6 +5633,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		CardTo = Color3.fromHex("#25113a"),
 		GradientAngle = 0,
 		RainbowSpeed = 100,
+		RainbowColors = "Rainbow",
 		SnapOverlays = true,
 		Accent = Theme.Accent,
 		Scale = 100,
@@ -5370,8 +5660,9 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 	assert(layout.Mode == "Drawer" or layout.Mode == "Floating", "DrawerUI: Mode is Drawer or Floating")
 	assert(Config.Palettes[look.Theme], "DrawerUI: Theme is Midnight, Dark or Light")
 	for key, value in look :: any do
-		assert(not string.find(key, "Style$") or table.find(Shades.Styles, value), `DrawerUI: {key} is Solid, Gradient or Rainbow`)
+		assert(not string.find(key, "Style$") or table.find(Shades.Styles, value), `DrawerUI: {key} is one of {table.concat(Shades.Styles, ", ")}`)
 	end
+	assert(table.find(Shades.Rainbows, look.RainbowColors), `DrawerUI: RainbowColors is one of {table.concat(Shades.Rainbows, ", ")}`)
 	assert(layout.TabSize == "Fill" or layout.TabSize == "Fixed", "DrawerUI: TabSize is Fill or Fixed")
 	assert(look.PadFocus == "Fill" or look.PadFocus == "Outline", "DrawerUI: PadFocus is Fill or Outline")
 
@@ -5586,52 +5877,42 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		speed = function()
 			return look.RainbowSpeed
 		end,
+		rainbow = function()
+			return look.RainbowColors
+		end,
 		shown = function()
 			return isOpen
 		end,
 	})
 	local specs: { [string]: Shades.Spec? } = {} -- by color name, for the ones that aren't solid
 	local function readSpecs()
-		local parts: { [string]: string } =
-			{ Accent = "Accent", Text = "Text", Border = "Outline", Background = "Background", Card = "Card" }
+		local parts: { [string]: string } = {
+			Accent = "Accent",
+			Text = "Text",
+			TextOutline = "TextOutline",
+			Border = "Outline",
+			Background = "Background",
+			Card = "Card",
+		}
 		for role, part in parts do
 			local from = if part == "Accent" then look.Accent else (look :: any)[`{part}From`]
 			specs[role] = shades.Spec((look :: any)[`{part}Style`], role, from, (look :: any)[`{part}To`])
 		end
 	end
 	readSpecs()
-	-- A gradient colors an object's background and its text alike, so one that has both can't have one
-	local function canShade(object: any, property: string): boolean
-		if object:IsA("TextLabel") then
-			return property == "TextColor3" and object.BackgroundTransparency == 1
-		elseif object:IsA("TextButton") then
-			return property == "BackgroundColor3" and object.Text == ""
-		end
-		return object:IsA("UIStroke") or (object:IsA("Frame") and property == "BackgroundColor3")
-	end
 	-- Gives something one of the theme's colors by name, or the gradient or rainbow that is set for it
 	local function put(object: any, property: string, role: string, info: TweenInfo?)
-		local spec: Shades.Spec? = nil
-		local had = false
-		if canShade(object, property) then
-			spec = if role == "Text" and property ~= "TextColor3" then nil else specs[role]
-			had = shades.Set(object, spec)
-		else
-			local follows = role == "Accent" and look.AccentStyle == "Rainbow"
-			shades.Follow(object, property, follows)
-			if follows then
-				return
-			end
-		end
+		local spec = if role == "Text" and property ~= "TextColor3" then nil else specs[role]
+		local medium, before = shades.Set(object, property, spec, look.TextLetters)
 		if object:IsA("UIStroke") then
 			object.Transparency = if role == "Border" then 1 - look.OutlineOpacity / 100 else 0
 		elseif role == "Border" then
 			object.BackgroundTransparency = 1 - look.OutlineOpacity / 100
 		end
-		local value = if spec then Color3.new(1, 1, 1) else color[role]
+		local value = if medium == "Gradient" then Color3.new(1, 1, 1) elseif medium == "Follow" then object[property] else color[role]
 		if info then
 			-- Not slowly from or to the white under a gradient. Still a tween, as it ends one that is going on.
-			tween(object, if spec or had then TweenInfo.new(0) else info, { [property] = value })
+			tween(object, if medium == "Gradient" or medium == "Follow" or before == "Gradient" then TweenInfo.new(0) else info, { [property] = value })
 		else
 			object[property] = value
 		end
@@ -5645,6 +5926,14 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 					(instance :: UICorner).CornerRadius = UDim.new(0, look.Radius * (value :: any))
 				else
 					put(instance, name, value :: any)
+				end
+				if name == "TextColor3" and not (instance:IsA("TextButton") and instance.Text == "") then
+					shades.Outline(instance, {
+						size = look.TextOutlineSize,
+						opacity = look.TextOutlineOpacity,
+						color = look.TextOutlineFrom,
+						spec = specs.TextOutline,
+					})
 				end
 			end
 		end
@@ -7215,7 +7504,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 						return
 					end
 					for index = #buttons + 1, #choices do
-						local button = Builder.Option("")
+						local button = Builder.Option(choices[index].text)
 						button.LayoutOrder = index
 						button.Parent = ui.Menu
 						skin(button)
