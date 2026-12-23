@@ -120,26 +120,11 @@ local function assetOf(value: any): string?
 	return if id then `rbxassetid://{id}` else nil
 end
 
--- The names of what is in a folder
-local function namesIn(folder: string): { string }
-	local found: { string } = {}
-	local ok, paths = pcall(function()
-		return listfiles(folder)
-	end)
-	for _, path in if ok then paths else {} do
-		local name = string.match(path, "[^/\\]+$") -- some executors return whole paths
-		if name then
-			table.insert(found, name)
-		end
-	end
-	return found
-end
-
 -- A pack is a folder in the sounds folder. Its pack.json has a sound for each effect: { "Click": "pop.mp3", "Open": 123456789 }
 -- Or with a volume in percent: "Click": { "Sound": "pop.mp3", "Volume": 80 }. What isn't in it is silent. Without one, files named after the effects count: Click.mp3
 function Sounds.Packs(): { string }
 	local packs: { string } = {}
-	for _, name in if Sounds.Folder then namesIn(Sounds.Folder) else {} do
+	for _, name in if Sounds.Folder then Config.NamesIn(Sounds.Folder) else {} do
 		if not isFile(name) and isfolder(`{Config.SoundFolder}/{name}`) then
 			table.insert(packs, name)
 		end
@@ -170,7 +155,7 @@ end
 -- Also returns the first line of the user's list that has no ID.
 function Sounds.Choices(ownText: string, pack: string): ({ any }, string?)
 	local choices: { any } = { "None" }
-	for _, name in if Sounds.Folder and pack ~= "" then namesIn(`{Sounds.Folder}/{pack}`) else {} do
+	for _, name in if Sounds.Folder and pack ~= "" then Config.NamesIn(`{Sounds.Folder}/{pack}`) else {} do
 		if isFile(name) then
 			table.insert(choices, { `{pack}/{name}`, name })
 		end
@@ -182,7 +167,7 @@ function Sounds.Choices(ownText: string, pack: string): ({ any }, string?)
 	end
 	local own, bad = readOwn(ownText)
 	table.move(own, 1, #own, #choices + 1, choices)
-	for _, name in if Sounds.Folder then namesIn(Sounds.Folder) else {} do
+	for _, name in if Sounds.Folder then Config.NamesIn(Sounds.Folder) else {} do
 		if isFile(name) then
 			table.insert(choices, name)
 		end
@@ -249,7 +234,7 @@ function Sounds.New(parent: Instance, settings: Settings, own: { [string]: strin
 		if not Sounds.Folder or folder == "" then
 			return nil
 		end
-		for _, name in namesIn(`{Sounds.Folder}/{folder}`) do
+		for _, name in Config.NamesIn(`{Sounds.Folder}/{folder}`) do
 			local effect = if isFile(name) then effectOf(string.match(name, "^(.*)%.") :: string) else nil
 			if effect then
 				pack[effect] = `{folder}/{name}`

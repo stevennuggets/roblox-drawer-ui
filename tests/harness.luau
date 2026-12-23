@@ -144,6 +144,11 @@ local run_ = { RenderStepped = signal() }
 local chat = { IsFocused = false } -- Roblox's own chat box
 local services = {
 	CoreGui = root,
+	ContentProvider = { broken = {}, PreloadAsync = function(self, objects, done) -- broken: what doesn't load
+		local image = objects[1].Image
+		task.wait()
+		done(image, if self.broken[image] then Enum.AssetFetchStatus.Failure else Enum.AssetFetchStatus.Success)
+	end },
 	RunService = run_,
 	Stats = { GetTotalMemoryUsageMb = function() return 1234 end },
 	GuiService = gui,

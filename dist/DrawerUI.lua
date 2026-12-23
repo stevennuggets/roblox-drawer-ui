@@ -376,7 +376,7 @@ local Config = (function()
 local HttpService = game:GetService("HttpService")
 
 
-local Config = { Version = "1.36.3" }
+local Config = { Version = "1.37.0" }
 
 local function palette(hex: { [string]: string }): { [string]: Color3 }
 	local colors = {}
@@ -459,6 +459,7 @@ Config.Theme = {
 		Handle = 32,
 		HandleMargin = 12,
 		FloatTop = 56, -- where a floating window first appears
+		ImageTile = 128, -- of a background image that repeats
 		Snap = 8, -- an overlay jumps to an edge from this close
 		DragStart = 5, -- a press that moves less than this is a click
 	},
@@ -522,6 +523,7 @@ type Store = {
 local FOLDER = "DrawerUI"
 Config.Folder = FOLDER
 Config.SoundFolder = `{FOLDER}/sounds`
+Config.ImageFolder = `{FOLDER}/images`
 
 local function writeJson(path: string, value: any)
 	if not isfolder(FOLDER) then
@@ -532,6 +534,21 @@ end
 
 local function readJson(path: string): any
 	return if isfile(path) then HttpService:JSONDecode(readfile(path)) else nil
+end
+
+-- The names of what is in a folder
+function Config.NamesIn(folder: string): { string }
+	local found: { string } = {}
+	local ok, paths = pcall(function()
+		return listfiles(folder)
+	end)
+	for _, path in if ok then paths else {} do
+		local name = string.match(path, "[^/\\]+$") -- some executors return whole paths
+		if name then
+			table.insert(found, name)
+		end
+	end
+	return found
 end
 
 -- For the library's own files. One that was cut off, by a crash while it was written, would fail at every start:
@@ -1134,26 +1151,11 @@ local function assetOf(value: any): string?
 	return if id then `rbxassetid://{id}` else nil
 end
 
--- The names of what is in a folder
-local function namesIn(folder: string): { string }
-	local found: { string } = {}
-	local ok, paths = pcall(function()
-		return listfiles(folder)
-	end)
-	for _, path in if ok then paths else {} do
-		local name = string.match(path, "[^/\\]+$") -- some executors return whole paths
-		if name then
-			table.insert(found, name)
-		end
-	end
-	return found
-end
-
 -- A pack is a folder in the sounds folder. Its pack.json has a sound for each effect: { "Click": "pop.mp3", "Open": 123456789 }
 -- Or with a volume in percent: "Click": { "Sound": "pop.mp3", "Volume": 80 }. What isn't in it is silent. Without one, files named after the effects count: Click.mp3
 function Sounds.Packs(): { string }
 	local packs: { string } = {}
-	for _, name in if Sounds.Folder then namesIn(Sounds.Folder) else {} do
+	for _, name in if Sounds.Folder then Config.NamesIn(Sounds.Folder) else {} do
 		if not isFile(name) and isfolder(`{Config.SoundFolder}/{name}`) then
 			table.insert(packs, name)
 		end
@@ -1184,7 +1186,7 @@ end
 -- Also returns the first line of the user's list that has no ID.
 function Sounds.Choices(ownText: string, pack: string): ({ any }, string?)
 	local choices: { any } = { "None" }
-	for _, name in if Sounds.Folder and pack ~= "" then namesIn(`{Sounds.Folder}/{pack}`) else {} do
+	for _, name in if Sounds.Folder and pack ~= "" then Config.NamesIn(`{Sounds.Folder}/{pack}`) else {} do
 		if isFile(name) then
 			table.insert(choices, { `{pack}/{name}`, name })
 		end
@@ -1196,7 +1198,7 @@ function Sounds.Choices(ownText: string, pack: string): ({ any }, string?)
 	end
 	local own, bad = readOwn(ownText)
 	table.move(own, 1, #own, #choices + 1, choices)
-	for _, name in if Sounds.Folder then namesIn(Sounds.Folder) else {} do
+	for _, name in if Sounds.Folder then Config.NamesIn(Sounds.Folder) else {} do
 		if isFile(name) then
 			table.insert(choices, name)
 		end
@@ -1263,7 +1265,7 @@ function Sounds.New(parent: Instance, settings: Settings, own: { [string]: strin
 		if not Sounds.Folder or folder == "" then
 			return nil
 		end
-		for _, name in namesIn(`{Sounds.Folder}/{folder}`) do
+		for _, name in Config.NamesIn(`{Sounds.Folder}/{folder}`) do
 			local effect = if isFile(name) then effectOf(string.match(name, "^(.*)%.") :: string) else nil
 			if effect then
 				pack[effect] = `{folder}/{name}`
@@ -1520,6 +1522,54 @@ end
 return Sounds
 end)()
 
+local Images = (function()
+-- The picture behind the controls: one from Roblox by its ID, or a file of the user's.
+
+local Images = {}
+
+-- nil without the functions that files need
+Images.Folder = if listfiles and getcustomasset and isfolder and makefolder then Config.ImageFolder else nil :: string?
+Images.Fits = { "Fill", "Fit", "Stretch", "Tile" }
+
+local function isFile(name: string): boolean
+	local ending = string.match(string.lower(name), "%.(%w+)$")
+	return ending == "png" or ending == "jpg" or ending == "jpeg"
+end
+
+-- "" for none, a file's name, or the ID in a link. nil if it is none of these. The file may be gone.
+function Images.Clean(value: any): string?
+	local text = tostring(value)
+	if text == "" or (isFile(text) and not string.find(text, "://", 1, true)) then
+		return text
+	end
+	return string.match(text, "%d%d%d%d%d+")
+end
+
+function Images.Files(): { string }
+	local files: { string } = {}
+	for _, name in if Images.Folder then Config.NamesIn(Images.Folder) else {} do
+		if isFile(name) then
+			table.insert(files, name)
+		end
+	end
+	return files
+end
+
+-- What to show for a clean value, the best one first. None if it is a file that isn't there.
+function Images.Contents(value: string): { string }
+	if isFile(value) then
+		local ok, asset = pcall(function()
+			return getcustomasset(`{Config.ImageFolder}/{value}`)
+		end)
+		return if ok and asset then { asset } else {}
+	end
+	-- The number in a link is often that of a decal, which only the thumbnail works with. It is smaller.
+	return { `rbxassetid://{value}`, `rbxthumb://type=Asset&id={value}&w=420&h=420` }
+end
+
+return Images
+end)()
+
 local Builder = (function()
 -- Builds the instances and returns the ones the controller needs. No events, tweens or state in here.
 
@@ -1530,10 +1580,11 @@ local Builder = {}
 
 -- Sets props, then parents the children in the order given.
 -- Colors are given by name and kept as attributes: the controller fills them in from the current theme.
+-- So is Surface, for what a background image shows through: a "Card", or a "Row" that lies on one.
 local function build<T>(instance: T, props: { [string]: any }, children: { Instance }?): T
 	local target = instance :: any
 	for name, value in props do
-		if type(value) == "string" and string.find(name, "Color") then
+		if name == "Surface" or (type(value) == "string" and string.find(name, "Color")) then
 			target:SetAttribute(name, value)
 		else
 			target[name] = value
@@ -1637,6 +1688,7 @@ type Shell = {
 	Dim: TextButton,
 	Handle: TextButton,
 	Drawer: TextButton,
+	Image: ImageLabel, -- behind all of it
 	Scale: UIScale,
 	Header: Frame,
 	Status: TextLabel,
@@ -1772,6 +1824,7 @@ function Builder.Shell(title: string, showHints: boolean, showSearch: boolean): 
 		Size = UDim2.new(1, 0, 0, Size.Header),
 		BackgroundTransparency = 0,
 		BackgroundColor3 = "Card",
+		Surface = "Card",
 	}, {
 		label({
 			Name = "Title",
@@ -1858,6 +1911,14 @@ function Builder.Shell(title: string, showHints: boolean, showSearch: boolean): 
 	ringStroke.Thickness = Size.Ring
 	local ring = frame({ Name = "Ring", BackgroundColor3 = "Accent", Visible = false, ZIndex = 6 }, { corner(), ringStroke })
 
+	local image = build(Instance.new("ImageLabel"), {
+		Name = "Image",
+		Size = UDim2.fromScale(1, 1),
+		BackgroundTransparency = 1,
+		TileSize = UDim2.fromOffset(Size.ImageTile, Size.ImageTile),
+		Visible = false,
+		ZIndex = 0,
+	})
 	local scale = Instance.new("UIScale")
 	local drawer = button({ -- a button, because clicks go through a Frame to Dim behind it, even an Active one
 		Name = "Drawer",
@@ -1869,6 +1930,7 @@ function Builder.Shell(title: string, showHints: boolean, showSearch: boolean): 
 	}, {
 		scale,
 		border(),
+		image,
 		header,
 		search,
 		main,
@@ -1941,6 +2003,7 @@ function Builder.Shell(title: string, showHints: boolean, showSearch: boolean): 
 		Dim = dim,
 		Handle = handle,
 		Drawer = drawer,
+		Image = image,
 		Scale = scale,
 		Header = header,
 		Status = status,
@@ -2004,6 +2067,7 @@ function Builder.Card(name: string, heading: string): Card
 		AutomaticSize = Enum.AutomaticSize.Y,
 		BackgroundTransparency = 0,
 		BackgroundColor3 = "Card",
+		Surface = "Card",
 	}, { corner(1.5), stroke, list(0), head })
 	local pane = scroller(`{name} pane`, { padding(1, 1) }) -- 1: room for the card's border
 	return { Card = card, Stroke = stroke, Pane = pane, Heading = head, Arrow = arrow }
@@ -2058,6 +2122,7 @@ local function rowProps(name: string): { [string]: any }
 		AutomaticSize = Enum.AutomaticSize.Y,
 		BackgroundTransparency = 0,
 		BackgroundColor3 = "Card",
+		Surface = "Row",
 	}
 end
 
@@ -2115,6 +2180,7 @@ function Builder.Group(name: string): Group
 		Size = UDim2.new(1, 0, 0, Size.Control),
 		BackgroundTransparency = 0,
 		BackgroundColor3 = "Card",
+		Surface = "Row",
 	}, { padding(0, Space.Row), text, arrow })
 	local inset = padding(0, 0)
 	inset.PaddingLeft = UDim.new(0, Space.Row) -- so one can see what is in it
@@ -4731,7 +4797,7 @@ return AutoLoad
 end)()
 
 local BuiltinTabs = (function()
--- The Layout, Profiles, Sounds and Settings tabs. They use the same controls a script does; the controller applies what they change.
+-- The Layout, Overlays, Profiles, Sounds and Settings tabs. They use the same controls a script does; the controller applies what they change.
 local HttpService = game:GetService("HttpService")
 
 
@@ -4789,14 +4855,29 @@ type Look = {
 	GradientAngle: number, -- degrees
 	RainbowSpeed: number, -- percent, also of moving gradients
 	RainbowColors: string, -- one of Shades.Rainbows
+	BackgroundImage: string, -- "" for none, see Images.Clean
+	BackgroundImageOpacity: number, -- percent
+	BackgroundImageFit: string, -- one of Images.Fits
+	CardOpacity: number, -- percent, only over an image
 	SnapOverlays: boolean,
 }
 type Actions = {
 	Apply: () -> (),
 	Reset: () -> (),
+	SaveTheme: (keys: { string }) -> { [string]: any },
+	LoadTheme: (keys: { string }, values: { [string]: any }) -> (),
+	ReloadImage: () -> (), -- its file may be there now, or be another one
 }
 
 local SIDES = { "Right", "Left", "Top", "Bottom" }
+
+local function makeFolder(folder: string?)
+	for _, path in if folder then { Config.Folder, folder } else {} do -- not every executor makes the outer one too
+		if not isfolder(path) then
+			makefolder(path)
+		end
+	end
+end
 
 -- options for a control that edits target[key]
 local function field(target: any, defaults: any, key: string, apply: () -> (), options: { [string]: any }): any
@@ -4970,7 +5051,91 @@ local function outlineSize(value: number): string
 	return if value == 0 then "Off" else `{value}px`
 end
 
-local SAVED_LOOKS = "uiOverlayLooks" -- in Config.Storage: { [name]: look }
+-- A group to save something under a name, and use it again. Every script shares them. what: "look" or "theme"; key: in Config.Storage
+local function savedGroup(
+	tab: any,
+	what: string,
+	key: string,
+	save: () -> { [string]: any },
+	load: (values: { [string]: any }) -> (),
+	toast: (message: string, level: string?, seconds: number?) -> ()
+)
+	if not writefile then
+		return
+	end
+	-- Read again each time: other scripts that run save theirs in the same place
+	local function readAll(): { [string]: { [string]: any } }
+		local all: { [string]: { [string]: any } } = {}
+		local raw = Config.Storage.Get(key)
+		for name, values in if type(raw) == "table" then raw else {} do
+			if type(name) == "string" and type(values) == "table" then
+				all[name] = values
+			end
+		end
+		return all
+	end
+	local function names(all: { [string]: any }): { string }
+		local sorted: { string } = {}
+		for name in all do
+			table.insert(sorted, name)
+		end
+		table.sort(sorted)
+		return sorted
+	end
+	local saved = tab:AddGroup({ Name = `Saved {what}s`, Info = "They work in every script that has this menu" })
+	local read, first = pcall(readAll)
+	if not read then -- the script must go on without them
+		warn(`DrawerUI: couldn't read the saved {what}s: {first}`)
+	end
+	local options = names(if read then first else {})
+	local pick = saved:AddDropdown({
+		Name = `Saved {what}`,
+		Options = options,
+		Placeholder = "Pick one",
+		Hidden = function()
+			return #options == 0
+		end,
+	})
+	local function show(all: { [string]: any }, name: string)
+		options = names(all)
+		pick:SetOptions(options, name)
+	end
+	local function nonePicked(): boolean
+		return pick:Get() == ""
+	end
+	local row = saved:AddRow({ Hidden = nonePicked })
+	row:AddButton({
+		Name = "Use it",
+		Callback = function()
+			load(assert(readAll()[pick:Get()], `This {what} was deleted`))
+		end,
+	})
+	row:AddButton({
+		Name = "Delete it",
+		Confirm = `Delete this saved {what}?`,
+		Callback = function()
+			local all = readAll()
+			all[pick:Get()] = nil
+			Config.Storage.Set(key, all)
+			show(all, "")
+		end,
+	})
+	local typed = saved:AddTextbox({ Name = `Save the {what} above as`, Placeholder = "A name for it", MaxLength = 40 })
+	saved:AddButton({
+		Name = "Save",
+		Info = `A {what} that already has this name is replaced`,
+		Callback = function()
+			local name = string.match(typed:Get(), "^%s*(.-)%s*$") :: string
+			assert(name ~= "", `Type a name for the {what} first`)
+			local all = readAll()
+			all[name] = save()
+			Config.Storage.Set(key, all)
+			show(all, name)
+			typed:Set("")
+			toast(`Saved "{name}"`, "Success")
+		end,
+	})
+end
 
 -- Returns what adds an overlay to the tab
 function BuiltinTabs.Overlays(
@@ -5117,80 +5282,11 @@ function BuiltinTabs.Overlays(
 		end,
 	})
 
-	if writefile then
-		-- Read again each time: other scripts that run save theirs in the same place
-		local function readLooks(): { [string]: { [string]: any } }
-			local looks: { [string]: { [string]: any } } = {}
-			local raw = Config.Storage.Get(SAVED_LOOKS)
-			for name, values in if type(raw) == "table" then raw else {} do
-				if type(name) == "string" and type(values) == "table" then
-					looks[name] = values
-				end
-			end
-			return looks
-		end
-		local function names(looks: { [string]: any }): { string }
-			local sorted: { string } = {}
-			for name in looks do
-				table.insert(sorted, name)
-			end
-			table.sort(sorted)
-			return sorted
-		end
-		local saved = tab:AddGroup({ Name = "Saved looks", Info = "They work in every script that has this menu" })
-		local read, first = pcall(readLooks)
-		if not read then -- the script must go on without them
-			warn(`DrawerUI: couldn't read the saved overlay looks: {first}`)
-		end
-		local options = names(if read then first else {})
-		local pick = saved:AddDropdown({
-			Name = "Saved look",
-			Options = options,
-			Placeholder = "Pick one",
-			Hidden = function()
-				return #options == 0
-			end,
-		})
-		local function show(looks: { [string]: any }, name: string)
-			options = names(looks)
-			pick:SetOptions(options, name)
-		end
-		local function nonePicked(): boolean
-			return pick:Get() == ""
-		end
-		local row = saved:AddRow({ Hidden = nonePicked })
-		row:AddButton({
-			Name = "Use it",
-			Callback = function()
-				target.load(assert(readLooks()[pick:Get()], "This look was deleted"))
-			end,
-		})
-		row:AddButton({
-			Name = "Delete it",
-			Confirm = "Delete this saved look?",
-			Callback = function()
-				local looks = readLooks()
-				looks[pick:Get()] = nil
-				Config.Storage.Set(SAVED_LOOKS, looks)
-				show(looks, "")
-			end,
-		})
-		local typed = saved:AddTextbox({ Name = "Save the look above as", Placeholder = "A name for it", MaxLength = 40 })
-		saved:AddButton({
-			Name = "Save",
-			Info = "A look that already has this name is replaced",
-			Callback = function()
-				local name = string.match(typed:Get(), "^%s*(.-)%s*$") :: string
-				assert(name ~= "", "Type a name for the look first")
-				local looks = readLooks()
-				looks[name] = target.save()
-				Config.Storage.Set(SAVED_LOOKS, looks)
-				show(looks, name)
-				typed:Set("")
-				toast(`Saved "{name}"`, "Success")
-			end,
-		})
-	end
+	savedGroup(tab, "look", "uiOverlayLooks", function()
+		return target.save()
+	end, function(values)
+		target.load(values)
+	end, toast)
 
 	local buttons = tab:AddRow()
 	buttons:AddButton({
@@ -5241,11 +5337,7 @@ function BuiltinTabs.Sounds(
 	toast: (message: string, level: string?, seconds: number?) -> ()
 )
 	local folder = Sounds.Folder
-	for _, path in if folder then { Config.Folder, folder } else {} do -- not every executor makes the outer one too
-		if not isfolder(path) then
-			makefolder(path)
-		end
-	end
+	makeFolder(folder)
 	local function isOff(): boolean
 		return not settings.Sounds
 	end
@@ -5436,16 +5528,19 @@ function BuiltinTabs.Settings(
 	gamepad: boolean,
 	autoLoad: boolean,
 	sounds: Sounds.Settings,
-	defaultSounds: Sounds.Settings
+	defaultSounds: Sounds.Settings,
+	toast: (message: string, level: string?, seconds: number?) -> ()
 )
-	local function addTo(where: any, method: string, key: string, options: { [string]: any })
-		where[method](where, field(look, defaults, key, actions.Apply, options))
-	end
 	local function add(method: string, key: string, options: { [string]: any })
-		addTo(tab, method, key, options)
+		tab[method](tab, field(look, defaults, key, actions.Apply, options))
 	end
-	add("AddDropdown", "Theme", { Name = "Theme", Options = { "Dark", "Light", { "Midnight", "Midnight (OLED)" } } })
-	add("AddColorPicker", "Accent", { Name = "Accent color" })
+	local themed: { string } = {} -- what a saved theme holds
+	local function addTo(where: any, method: string, key: string, options: { [string]: any }): any
+		table.insert(themed, key)
+		return where[method](where, field(look, defaults, key, actions.Apply, options))
+	end
+	addTo(tab, "AddDropdown", "Theme", { Name = "Theme", Options = { "Dark", "Light", { "Midnight", "Midnight (OLED)" } } })
+	addTo(tab, "AddColorPicker", "Accent", { Name = "Accent color" })
 	local shades = tab:AddGroup({ Name = "Gradients and rainbow", Info = "Solid is the normal look" })
 	for _, part in {
 		{ "Accent", "Accent" },
@@ -5490,8 +5585,62 @@ function BuiltinTabs.Settings(
 	addTo(shades, "AddDropdown", "RainbowColors", { Name = "Rainbow colors", Options = Shades.Rainbows, Info = "What every rainbow goes through. Overlays use it too." })
 	addTo(shades, "AddSlider", "GradientAngle", { Name = "Direction", Min = 0, Max = 360, Increment = 15, Suffix = "°", Presets = { 0, 45, 90, 180 }, Info = "0 is left to right, 90 is top to bottom, 180 is right to left. Overlays use it too." })
 	addTo(shades, "AddSlider", "RainbowSpeed", { Name = "Speed", Min = 10, Max = 300, Increment = 10, Suffix = "%", Info = "Of everything that moves. It stands still with Reduce motion on. Overlays use it too." })
+
+	local picture = tab:AddGroup({ Name = "Background image" })
+	makeFolder(Images.Folder)
+	local function noImage(): boolean
+		return look.BackgroundImage == ""
+	end
+	local image = addTo(picture, "AddDropdown", "BackgroundImage", {
+		Name = "Image",
+		Options = Images.Files(),
+		Placeholder = "None",
+		Stays = function(value: any): boolean -- one from Roblox, or a file that is gone
+			return Images.Clean(value) == value
+		end,
+	})
+	addTo(picture, "AddSlider", "BackgroundImageOpacity", { Name = "Opacity", Min = 5, Max = 100, Increment = 5, Suffix = "%", Hidden = noImage, Info = "Lower mixes it with the background color" })
+	addTo(picture, "AddSlider", "CardOpacity", { Name = "Opacity of the cards over it", Min = 0, Max = 100, Increment = 5, Suffix = "%", Hidden = noImage, Info = "Lower shows more of the image, higher is easier to read" })
+	addTo(picture, "AddDropdown", "BackgroundImageFit", {
+		Name = "How it fits",
+		Options = { { "Fill", "Fill, cutting off the edges" }, { "Fit", "Show all of it" }, { "Stretch", "Stretch" }, { "Tile", "Repeat" } },
+		Hidden = noImage,
+	})
+	local typed: any
+	typed = picture:AddTextbox({
+		Name = "Use an image from Roblox",
+		Placeholder = "Its ID or link, then press Enter",
+		Live = false,
+		Callback = function(text: string)
+			if text == "" then
+				return
+			end
+			typed:Set("")
+			local id = Images.Clean(text)
+			if id then
+				image:Set(id)
+			else
+				toast(`There is no image ID in "{text}"`, "Warn")
+			end
+		end,
+	})
+	if Images.Folder then
+		picture:AddLabel(`Your own pictures: put .png or .jpg files in {Images.Folder} in the executor's workspace folder, then press the button.`)
+		picture:AddButton({
+			Name = "Look for new images",
+			Callback = function()
+				image:SetOptions(Images.Files())
+				actions.ReloadImage()
+			end,
+		})
+	end
+	savedGroup(tab, "theme", "uiThemes", function()
+		return actions.SaveTheme(themed)
+	end, function(values)
+		actions.LoadTheme(themed, values)
+	end, toast)
 	add("AddSlider", "Scale", { Name = "Size", Min = 50, Max = 200, Increment = 5, Suffix = "%", Live = false, Presets = { 100, 125, 150 }, Info = "Makes the whole panel bigger or smaller, like a display scaling setting" })
-	add("AddSlider", "Radius", { Name = "Corner radius", Min = 0, Max = 12, Suffix = "px", Presets = { 0, 2, 6 }, Info = "0 is square; the window, cards and controls round together" })
+	addTo(tab, "AddSlider", "Radius", { Name = "Corner radius", Min = 0, Max = 12, Suffix = "px", Presets = { 0, 2, 6 }, Info = "0 is square; the window, cards and controls round together" })
 	add("AddToggle", "ReduceMotion", { Name = "Reduce motion", Info = "Turns off every animation in the panel. Always so when your system asks for reduced motion." })
 	local function noApply() end -- read when a sound plays
 	tab:AddToggle(field(sounds, defaultSounds, "Sounds", noApply, { Name = "Sound effects" }))
@@ -5529,6 +5678,7 @@ end)()
 
 local Controller = (function()
 -- The library itself: CreateWindow, tabs, controls, tweens, input, saving and cleanup.
+local ContentProvider = game:GetService("ContentProvider")
 local CoreGui = game:GetService("CoreGui")
 local GuiService = game:GetService("GuiService")
 local TweenService = game:GetService("TweenService")
@@ -5804,6 +5954,10 @@ type WindowOptions = {
 	GradientAngle: number?, -- degrees, default 0: left to right
 	RainbowSpeed: number?, -- percent, default 100, also of moving gradients
 	RainbowColors: string?, -- one of Shades.Rainbows, default "Rainbow"
+	BackgroundImage: (string | number)?, -- a Roblox image ID or link, or a file in DrawerUI/images
+	BackgroundImageOpacity: number?, -- percent, default 100
+	BackgroundImageFit: string?, -- "Fill" (default) | "Fit" | "Stretch" | "Tile"
+	CardOpacity: number?, -- percent, of what lies over a background image, default 60
 	SnapOverlays: boolean?, -- default true
 	Mode: string?, -- "Drawer" (default) | "Floating"
 	Edge: string?, -- "Right" (default) | "Left" | "Top" | "Bottom"
@@ -5947,6 +6101,10 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		GradientAngle = 0,
 		RainbowSpeed = 100,
 		RainbowColors = "Rainbow",
+		BackgroundImage = "",
+		BackgroundImageOpacity = 100,
+		BackgroundImageFit = "Fill",
+		CardOpacity = 60,
 		SnapOverlays = true,
 		Accent = Theme.Accent,
 		Scale = 100,
@@ -5965,6 +6123,8 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 			end
 		end
 	end
+	look.BackgroundImage = assert(Images.Clean(look.BackgroundImage), "DrawerUI: BackgroundImage is a Roblox image ID or link, or the name of a .png or .jpg file")
+	assert(table.find(Images.Fits, look.BackgroundImageFit), `DrawerUI: BackgroundImageFit is one of {table.concat(Images.Fits, ", ")}`)
 	local soundSettings = Sounds.Defaults()
 	soundSettings.Sounds = options.Sounds ~= false
 	soundSettings.SoundVolume = options.SoundVolume or soundSettings.SoundVolume
@@ -6112,6 +6272,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 	local currentTab: string? = nil
 	local records: { [string]: Profiles.Record } = {} -- by flag, for export, import and reset
 	local refreshers: { () -> () } = {} -- labels and Disabled functions, run after every change
+	local hasImage = false -- behind the controls, so these let it through
 	local padPainters: { () -> () } = {} -- what shows something else while a gamepad is used
 	local painters: { () -> () } = {} -- colors that depend on state, run when the theme changes
 	local drag: Drag? = nil
@@ -6232,12 +6393,21 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		end
 	end
 
+	-- How see-through a card is, or a row on it
+	local function surface(kind: string): number
+		if not hasImage then
+			return 0
+		end
+		return if kind == "Row" then 1 else 1 - look.CardOpacity / 100
+	end
 	-- Fills in the colors and corners the builder left as attributes
 	local function skin(root: Instance)
 		local function fill(instance: Instance)
 			for name, value in instance:GetAttributes() do
 				if name == "Rounding" then
 					(instance :: UICorner).CornerRadius = UDim.new(0, look.Radius * (value :: any))
+				elseif name == "Surface" then
+					(instance :: GuiObject).BackgroundTransparency = surface(value :: any)
 				else
 					put(instance, name, value :: any)
 				end
@@ -6262,6 +6432,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 			if hot then
 				sounds.Play("Hover")
 			end
+			row.BackgroundTransparency = if hot then 0 else surface("Row")
 			put(row, "BackgroundColor3", if hot then "Hover" else "Card", Theme.Tween.Hover)
 		end)
 	end
@@ -6474,7 +6645,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 	local function windowButton(button: TextButton, isOn: () -> boolean, click: () -> ()): () -> ()
 		local hot = false
 		local function paint()
-			local clear = specs.Card ~= nil and not hot and button:IsDescendantOf(shell.Header) -- lets the header's gradient through
+			local clear = (specs.Card ~= nil or hasImage) and not hot and button:IsDescendantOf(shell.Header) -- lets what is behind it through
 			button.BackgroundTransparency = if clear then 1 else 0
 			put(button, "BackgroundColor3", if hot then "Hover" else "Card", Theme.Tween.Hover)
 			put(button, "TextColor3", if isOn() then "Accent" elseif hot then "Text" else "Muted", Theme.Tween.Hover)
@@ -6920,17 +7091,59 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 	})
 
 	-- --- settings ---
+	local shownImage = ""
+	local function showImage()
+		local wanted = look.BackgroundImage
+		hasImage = wanted ~= ""
+		shell.Image.Visible = hasImage
+		shell.Image.ImageTransparency = 1 - look.BackgroundImageOpacity / 100
+		shell.Image.ScaleType = if look.BackgroundImageFit == "Fill" then Enum.ScaleType.Crop else (Enum.ScaleType :: any)[look.BackgroundImageFit]
+		if wanted == shownImage then
+			return
+		end
+		shownImage = wanted
+		if not hasImage then
+			return
+		end
+		local contents = Images.Contents(wanted)
+		shell.Image.Image = contents[1] or ""
+		if #contents == 0 then
+			messages.Toast(`There is no background image {Config.ImageFolder}/{wanted}`, "Warn")
+		elseif #contents > 1 then
+			task.spawn(function()
+				for _, content in contents do
+					if shownImage ~= wanted or destroyed then
+						return
+					end
+					shell.Image.Image = content
+					local loaded = true
+					pcall(function() -- waits until it is there
+						ContentProvider:PreloadAsync({ shell.Image }, function(_, status)
+							loaded = status == Enum.AssetFetchStatus.Success
+						end)
+					end)
+					if loaded then
+						return
+					end
+				end
+				if shownImage == wanted and not destroyed then
+					messages.Toast(`The background image {wanted} didn't load. It may be private or removed, or its ID is of something else.`, "Warn")
+				end
+			end)
+		end
+	end
 	local function applyLook()
 		color = table.clone(Config.Palettes[look.Theme])
 		color.Accent = look.Accent
 		readSpecs()
+		showImage()
 		skin(gui)
 		for _, paint in painters do
 			paint()
 		end
 		shell.Ring.BackgroundTransparency = if look.PadFocus == "Fill" then Theme.PadTransparency else 1
 		put(shell.RingStroke, "Color", if look.PadFocus == "Fill" then "Accent" else "Text")
-		shell.Hints.BackgroundTransparency = if specs.Card or specs.Background then 1 else 0 -- it can't have a gradient itself
+		shell.Hints.BackgroundTransparency = if hasImage then surface("Card") elseif specs.Card or specs.Background then 1 else 0 -- it can't have a gradient itself
 		keys.Bind()
 		showHandle()
 		applyLayout()
@@ -8271,7 +8484,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 			local on = if cols then inView(pane) else currentTab == name
 			local hit = query == "" or section.hit
 			ui.Arrow.Text = if not collapses() then "" elseif expanded() then "▽" else "▷"
-			built.Button.BackgroundTransparency = if specs.Background and not (on or hot) then 1 else 0
+			built.Button.BackgroundTransparency = if (specs.Background or hasImage) and not (on or hot) then 1 else 0
 			put(built.Button, "BackgroundColor3", if on or hot then "Hover" else "Background", Theme.Tween.Hover)
 			put(built.Button, "TextColor3", if on or hot then "Text" else "Muted", Theme.Tween.Hover)
 			built.Mark.BackgroundTransparency = if on then 0 else 1
@@ -8314,8 +8527,10 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 			if layout.Pages then
 				if other then
 					scroll.CanvasPosition = Vector2.zero
-					shell.Cover.BackgroundTransparency = 0
-					tween(shell.Cover, Theme.Tween.Fade, { BackgroundTransparency = 1 })
+					if not hasImage then -- it would blink
+						shell.Cover.BackgroundTransparency = 0
+						tween(shell.Cover, Theme.Tween.Fade, { BackgroundTransparency = 1 })
+					end
 				end
 				return
 			end
@@ -8519,7 +8734,30 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 				queueSave()
 				applyLook()
 			end,
-		}, gamepad, options.AutoLoad ~= nil, soundSettings, defaultSounds)
+			SaveTheme = function(keys)
+				local values: { [string]: any } = {}
+				for _, key in keys do
+					values[key] = Config.Encode((look :: any)[key])
+				end
+				return values
+			end,
+			LoadTheme = function(keys, values)
+				together(function()
+					for _, key in keys do
+						local record = recordOf(`ui{key}`)
+						if values[key] == nil or not record.set(values[key]) then -- saved by another version, or damaged
+							record.set(record.default)
+						end
+						(look :: any)[key] = record.get() -- before the controls' own callbacks, so that it is applied once
+					end
+				end)
+				applyLook()
+			end,
+			ReloadImage = function()
+				shownImage = ""
+				applyLook()
+			end,
+		}, gamepad, options.AutoLoad ~= nil, soundSettings, defaultSounds, messages.Toast)
 	end
 	window.Open = function()
 		show(true)

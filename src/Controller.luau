@@ -1,5 +1,6 @@
 --!strict
 -- The library itself: CreateWindow, tabs, controls, tweens, input, saving and cleanup.
+local ContentProvider = game:GetService("ContentProvider")
 local CoreGui = game:GetService("CoreGui")
 local GuiService = game:GetService("GuiService")
 local TweenService = game:GetService("TweenService")
@@ -11,6 +12,7 @@ local BuiltinTabs = require("./BuiltinTabs")
 local Config = require("./Config")
 local Cursor = require("./Cursor")
 local Gamepad = require("./Gamepad")
+local Images = require("./Images")
 local Keys = require("./Keys")
 local Logs = require("./Logs")
 local Messages = require("./Messages")
@@ -288,6 +290,10 @@ export type WindowOptions = {
 	GradientAngle: number?, -- degrees, default 0: left to right
 	RainbowSpeed: number?, -- percent, default 100, also of moving gradients
 	RainbowColors: string?, -- one of Shades.Rainbows, default "Rainbow"
+	BackgroundImage: (string | number)?, -- a Roblox image ID or link, or a file in DrawerUI/images
+	BackgroundImageOpacity: number?, -- percent, default 100
+	BackgroundImageFit: string?, -- "Fill" (default) | "Fit" | "Stretch" | "Tile"
+	CardOpacity: number?, -- percent, of what lies over a background image, default 60
 	SnapOverlays: boolean?, -- default true
 	Mode: string?, -- "Drawer" (default) | "Floating"
 	Edge: string?, -- "Right" (default) | "Left" | "Top" | "Bottom"
@@ -431,6 +437,10 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		GradientAngle = 0,
 		RainbowSpeed = 100,
 		RainbowColors = "Rainbow",
+		BackgroundImage = "",
+		BackgroundImageOpacity = 100,
+		BackgroundImageFit = "Fill",
+		CardOpacity = 60,
 		SnapOverlays = true,
 		Accent = Theme.Accent,
 		Scale = 100,
@@ -449,6 +459,8 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 			end
 		end
 	end
+	look.BackgroundImage = assert(Images.Clean(look.BackgroundImage), "DrawerUI: BackgroundImage is a Roblox image ID or link, or the name of a .png or .jpg file")
+	assert(table.find(Images.Fits, look.BackgroundImageFit), `DrawerUI: BackgroundImageFit is one of {table.concat(Images.Fits, ", ")}`)
 	local soundSettings = Sounds.Defaults()
 	soundSettings.Sounds = options.Sounds ~= false
 	soundSettings.SoundVolume = options.SoundVolume or soundSettings.SoundVolume
@@ -596,6 +608,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 	local currentTab: string? = nil
 	local records: { [string]: Profiles.Record } = {} -- by flag, for export, import and reset
 	local refreshers: { () -> () } = {} -- labels and Disabled functions, run after every change
+	local hasImage = false -- behind the controls, so these let it through
 	local padPainters: { () -> () } = {} -- what shows something else while a gamepad is used
 	local painters: { () -> () } = {} -- colors that depend on state, run when the theme changes
 	local drag: Drag? = nil
@@ -716,12 +729,21 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		end
 	end
 
+	-- How see-through a card is, or a row on it
+	local function surface(kind: string): number
+		if not hasImage then
+			return 0
+		end
+		return if kind == "Row" then 1 else 1 - look.CardOpacity / 100
+	end
 	-- Fills in the colors and corners the builder left as attributes
 	local function skin(root: Instance)
 		local function fill(instance: Instance)
 			for name, value in instance:GetAttributes() do
 				if name == "Rounding" then
 					(instance :: UICorner).CornerRadius = UDim.new(0, look.Radius * (value :: any))
+				elseif name == "Surface" then
+					(instance :: GuiObject).BackgroundTransparency = surface(value :: any)
 				else
 					put(instance, name, value :: any)
 				end
@@ -746,6 +768,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 			if hot then
 				sounds.Play("Hover")
 			end
+			row.BackgroundTransparency = if hot then 0 else surface("Row")
 			put(row, "BackgroundColor3", if hot then "Hover" else "Card", Theme.Tween.Hover)
 		end)
 	end
@@ -958,7 +981,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 	local function windowButton(button: TextButton, isOn: () -> boolean, click: () -> ()): () -> ()
 		local hot = false
 		local function paint()
-			local clear = specs.Card ~= nil and not hot and button:IsDescendantOf(shell.Header) -- lets the header's gradient through
+			local clear = (specs.Card ~= nil or hasImage) and not hot and button:IsDescendantOf(shell.Header) -- lets what is behind it through
 			button.BackgroundTransparency = if clear then 1 else 0
 			put(button, "BackgroundColor3", if hot then "Hover" else "Card", Theme.Tween.Hover)
 			put(button, "TextColor3", if isOn() then "Accent" elseif hot then "Text" else "Muted", Theme.Tween.Hover)
@@ -1404,17 +1427,59 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 	})
 
 	-- --- settings ---
+	local shownImage = ""
+	local function showImage()
+		local wanted = look.BackgroundImage
+		hasImage = wanted ~= ""
+		shell.Image.Visible = hasImage
+		shell.Image.ImageTransparency = 1 - look.BackgroundImageOpacity / 100
+		shell.Image.ScaleType = if look.BackgroundImageFit == "Fill" then Enum.ScaleType.Crop else (Enum.ScaleType :: any)[look.BackgroundImageFit]
+		if wanted == shownImage then
+			return
+		end
+		shownImage = wanted
+		if not hasImage then
+			return
+		end
+		local contents = Images.Contents(wanted)
+		shell.Image.Image = contents[1] or ""
+		if #contents == 0 then
+			messages.Toast(`There is no background image {Config.ImageFolder}/{wanted}`, "Warn")
+		elseif #contents > 1 then
+			task.spawn(function()
+				for _, content in contents do
+					if shownImage ~= wanted or destroyed then
+						return
+					end
+					shell.Image.Image = content
+					local loaded = true
+					pcall(function() -- waits until it is there
+						ContentProvider:PreloadAsync({ shell.Image }, function(_, status)
+							loaded = status == Enum.AssetFetchStatus.Success
+						end)
+					end)
+					if loaded then
+						return
+					end
+				end
+				if shownImage == wanted and not destroyed then
+					messages.Toast(`The background image {wanted} didn't load. It may be private or removed, or its ID is of something else.`, "Warn")
+				end
+			end)
+		end
+	end
 	local function applyLook()
 		color = table.clone(Config.Palettes[look.Theme])
 		color.Accent = look.Accent
 		readSpecs()
+		showImage()
 		skin(gui)
 		for _, paint in painters do
 			paint()
 		end
 		shell.Ring.BackgroundTransparency = if look.PadFocus == "Fill" then Theme.PadTransparency else 1
 		put(shell.RingStroke, "Color", if look.PadFocus == "Fill" then "Accent" else "Text")
-		shell.Hints.BackgroundTransparency = if specs.Card or specs.Background then 1 else 0 -- it can't have a gradient itself
+		shell.Hints.BackgroundTransparency = if hasImage then surface("Card") elseif specs.Card or specs.Background then 1 else 0 -- it can't have a gradient itself
 		keys.Bind()
 		showHandle()
 		applyLayout()
@@ -2755,7 +2820,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 			local on = if cols then inView(pane) else currentTab == name
 			local hit = query == "" or section.hit
 			ui.Arrow.Text = if not collapses() then "" elseif expanded() then "▽" else "▷"
-			built.Button.BackgroundTransparency = if specs.Background and not (on or hot) then 1 else 0
+			built.Button.BackgroundTransparency = if (specs.Background or hasImage) and not (on or hot) then 1 else 0
 			put(built.Button, "BackgroundColor3", if on or hot then "Hover" else "Background", Theme.Tween.Hover)
 			put(built.Button, "TextColor3", if on or hot then "Text" else "Muted", Theme.Tween.Hover)
 			built.Mark.BackgroundTransparency = if on then 0 else 1
@@ -2798,8 +2863,10 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 			if layout.Pages then
 				if other then
 					scroll.CanvasPosition = Vector2.zero
-					shell.Cover.BackgroundTransparency = 0
-					tween(shell.Cover, Theme.Tween.Fade, { BackgroundTransparency = 1 })
+					if not hasImage then -- it would blink
+						shell.Cover.BackgroundTransparency = 0
+						tween(shell.Cover, Theme.Tween.Fade, { BackgroundTransparency = 1 })
+					end
 				end
 				return
 			end
@@ -3003,7 +3070,30 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 				queueSave()
 				applyLook()
 			end,
-		}, gamepad, options.AutoLoad ~= nil, soundSettings, defaultSounds)
+			SaveTheme = function(keys)
+				local values: { [string]: any } = {}
+				for _, key in keys do
+					values[key] = Config.Encode((look :: any)[key])
+				end
+				return values
+			end,
+			LoadTheme = function(keys, values)
+				together(function()
+					for _, key in keys do
+						local record = recordOf(`ui{key}`)
+						if values[key] == nil or not record.set(values[key]) then -- saved by another version, or damaged
+							record.set(record.default)
+						end
+						(look :: any)[key] = record.get() -- before the controls' own callbacks, so that it is applied once
+					end
+				end)
+				applyLook()
+			end,
+			ReloadImage = function()
+				shownImage = ""
+				applyLook()
+			end,
+		}, gamepad, options.AutoLoad ~= nil, soundSettings, defaultSounds, messages.Toast)
 	end
 	window.Open = function()
 		show(true)

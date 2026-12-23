@@ -9,10 +9,11 @@ local Builder = {}
 
 -- Sets props, then parents the children in the order given.
 -- Colors are given by name and kept as attributes: the controller fills them in from the current theme.
+-- So is Surface, for what a background image shows through: a "Card", or a "Row" that lies on one.
 local function build<T>(instance: T, props: { [string]: any }, children: { Instance }?): T
 	local target = instance :: any
 	for name, value in props do
-		if type(value) == "string" and string.find(name, "Color") then
+		if name == "Surface" or (type(value) == "string" and string.find(name, "Color")) then
 			target:SetAttribute(name, value)
 		else
 			target[name] = value
@@ -116,6 +117,7 @@ export type Shell = {
 	Dim: TextButton,
 	Handle: TextButton,
 	Drawer: TextButton,
+	Image: ImageLabel, -- behind all of it
 	Scale: UIScale,
 	Header: Frame,
 	Status: TextLabel,
@@ -251,6 +253,7 @@ function Builder.Shell(title: string, showHints: boolean, showSearch: boolean): 
 		Size = UDim2.new(1, 0, 0, Size.Header),
 		BackgroundTransparency = 0,
 		BackgroundColor3 = "Card",
+		Surface = "Card",
 	}, {
 		label({
 			Name = "Title",
@@ -337,6 +340,14 @@ function Builder.Shell(title: string, showHints: boolean, showSearch: boolean): 
 	ringStroke.Thickness = Size.Ring
 	local ring = frame({ Name = "Ring", BackgroundColor3 = "Accent", Visible = false, ZIndex = 6 }, { corner(), ringStroke })
 
+	local image = build(Instance.new("ImageLabel"), {
+		Name = "Image",
+		Size = UDim2.fromScale(1, 1),
+		BackgroundTransparency = 1,
+		TileSize = UDim2.fromOffset(Size.ImageTile, Size.ImageTile),
+		Visible = false,
+		ZIndex = 0,
+	})
 	local scale = Instance.new("UIScale")
 	local drawer = button({ -- a button, because clicks go through a Frame to Dim behind it, even an Active one
 		Name = "Drawer",
@@ -348,6 +359,7 @@ function Builder.Shell(title: string, showHints: boolean, showSearch: boolean): 
 	}, {
 		scale,
 		border(),
+		image,
 		header,
 		search,
 		main,
@@ -420,6 +432,7 @@ function Builder.Shell(title: string, showHints: boolean, showSearch: boolean): 
 		Dim = dim,
 		Handle = handle,
 		Drawer = drawer,
+		Image = image,
 		Scale = scale,
 		Header = header,
 		Status = status,
@@ -483,6 +496,7 @@ function Builder.Card(name: string, heading: string): Card
 		AutomaticSize = Enum.AutomaticSize.Y,
 		BackgroundTransparency = 0,
 		BackgroundColor3 = "Card",
+		Surface = "Card",
 	}, { corner(1.5), stroke, list(0), head })
 	local pane = scroller(`{name} pane`, { padding(1, 1) }) -- 1: room for the card's border
 	return { Card = card, Stroke = stroke, Pane = pane, Heading = head, Arrow = arrow }
@@ -537,6 +551,7 @@ local function rowProps(name: string): { [string]: any }
 		AutomaticSize = Enum.AutomaticSize.Y,
 		BackgroundTransparency = 0,
 		BackgroundColor3 = "Card",
+		Surface = "Row",
 	}
 end
 
@@ -594,6 +609,7 @@ function Builder.Group(name: string): Group
 		Size = UDim2.new(1, 0, 0, Size.Control),
 		BackgroundTransparency = 0,
 		BackgroundColor3 = "Card",
+		Surface = "Row",
 	}, { padding(0, Space.Row), text, arrow })
 	local inset = padding(0, 0)
 	inset.PaddingLeft = UDim.new(0, Space.Row) -- so one can see what is in it

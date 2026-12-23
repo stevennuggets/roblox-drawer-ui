@@ -421,7 +421,7 @@ h.test(function()
 	before = env.warn
 	env.warn = function(message) table.insert(warned, message) end
 	start()
-	is(`{#warned} {string.find(warned[1], "in use") ~= nil} {screen:find("Scroll"):find("Settings") ~= nil}`, "1 true true", "the script goes on, with a warning")
+	is(`{#warned} {string.find(warned[1], "in use") ~= nil} {screen:find("Scroll"):find("Settings") ~= nil}`, "2 true true", "the script goes on, with a warning for the looks and one for the themes")
 	env.readfile, env.warn = read, before
 	W:Destroy()
 end)

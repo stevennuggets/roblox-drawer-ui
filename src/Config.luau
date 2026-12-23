@@ -4,7 +4,7 @@ local HttpService = game:GetService("HttpService")
 
 local Shades = require("./Shades")
 
-local Config = { Version = "1.36.3" }
+local Config = { Version = "1.37.0" }
 
 local function palette(hex: { [string]: string }): { [string]: Color3 }
 	local colors = {}
@@ -87,6 +87,7 @@ Config.Theme = {
 		Handle = 32,
 		HandleMargin = 12,
 		FloatTop = 56, -- where a floating window first appears
+		ImageTile = 128, -- of a background image that repeats
 		Snap = 8, -- an overlay jumps to an edge from this close
 		DragStart = 5, -- a press that moves less than this is a click
 	},
@@ -150,6 +151,7 @@ export type Store = {
 local FOLDER = "DrawerUI"
 Config.Folder = FOLDER
 Config.SoundFolder = `{FOLDER}/sounds`
+Config.ImageFolder = `{FOLDER}/images`
 
 local function writeJson(path: string, value: any)
 	if not isfolder(FOLDER) then
@@ -160,6 +162,21 @@ end
 
 local function readJson(path: string): any
 	return if isfile(path) then HttpService:JSONDecode(readfile(path)) else nil
+end
+
+-- The names of what is in a folder
+function Config.NamesIn(folder: string): { string }
+	local found: { string } = {}
+	local ok, paths = pcall(function()
+		return listfiles(folder)
+	end)
+	for _, path in if ok then paths else {} do
+		local name = string.match(path, "[^/\\]+$") -- some executors return whole paths
+		if name then
+			table.insert(found, name)
+		end
+	end
+	return found
 end
 
 -- For the library's own files. One that was cut off, by a crash while it was written, would fail at every start:

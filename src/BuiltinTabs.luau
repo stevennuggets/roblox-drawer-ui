@@ -1,9 +1,10 @@
 --!strict
--- The Layout, Profiles, Sounds and Settings tabs. They use the same controls a script does; the controller applies what they change.
+-- The Layout, Overlays, Profiles, Sounds and Settings tabs. They use the same controls a script does; the controller applies what they change.
 local HttpService = game:GetService("HttpService")
 
 local AutoLoad = require("./AutoLoad")
 local Config = require("./Config")
+local Images = require("./Images")
 local Overlays = require("./Overlays")
 local Profiles = require("./Profiles")
 local Shades = require("./Shades")
@@ -63,14 +64,29 @@ export type Look = {
 	GradientAngle: number, -- degrees
 	RainbowSpeed: number, -- percent, also of moving gradients
 	RainbowColors: string, -- one of Shades.Rainbows
+	BackgroundImage: string, -- "" for none, see Images.Clean
+	BackgroundImageOpacity: number, -- percent
+	BackgroundImageFit: string, -- one of Images.Fits
+	CardOpacity: number, -- percent, only over an image
 	SnapOverlays: boolean,
 }
 export type Actions = {
 	Apply: () -> (),
 	Reset: () -> (),
+	SaveTheme: (keys: { string }) -> { [string]: any },
+	LoadTheme: (keys: { string }, values: { [string]: any }) -> (),
+	ReloadImage: () -> (), -- its file may be there now, or be another one
 }
 
 local SIDES = { "Right", "Left", "Top", "Bottom" }
+
+local function makeFolder(folder: string?)
+	for _, path in if folder then { Config.Folder, folder } else {} do -- not every executor makes the outer one too
+		if not isfolder(path) then
+			makefolder(path)
+		end
+	end
+end
 
 -- options for a control that edits target[key]
 local function field(target: any, defaults: any, key: string, apply: () -> (), options: { [string]: any }): any
@@ -244,7 +260,91 @@ local function outlineSize(value: number): string
 	return if value == 0 then "Off" else `{value}px`
 end
 
-local SAVED_LOOKS = "uiOverlayLooks" -- in Config.Storage: { [name]: look }
+-- A group to save something under a name, and use it again. Every script shares them. what: "look" or "theme"; key: in Config.Storage
+local function savedGroup(
+	tab: any,
+	what: string,
+	key: string,
+	save: () -> { [string]: any },
+	load: (values: { [string]: any }) -> (),
+	toast: (message: string, level: string?, seconds: number?) -> ()
+)
+	if not writefile then
+		return
+	end
+	-- Read again each time: other scripts that run save theirs in the same place
+	local function readAll(): { [string]: { [string]: any } }
+		local all: { [string]: { [string]: any } } = {}
+		local raw = Config.Storage.Get(key)
+		for name, values in if type(raw) == "table" then raw else {} do
+			if type(name) == "string" and type(values) == "table" then
+				all[name] = values
+			end
+		end
+		return all
+	end
+	local function names(all: { [string]: any }): { string }
+		local sorted: { string } = {}
+		for name in all do
+			table.insert(sorted, name)
+		end
+		table.sort(sorted)
+		return sorted
+	end
+	local saved = tab:AddGroup({ Name = `Saved {what}s`, Info = "They work in every script that has this menu" })
+	local read, first = pcall(readAll)
+	if not read then -- the script must go on without them
+		warn(`DrawerUI: couldn't read the saved {what}s: {first}`)
+	end
+	local options = names(if read then first else {})
+	local pick = saved:AddDropdown({
+		Name = `Saved {what}`,
+		Options = options,
+		Placeholder = "Pick one",
+		Hidden = function()
+			return #options == 0
+		end,
+	})
+	local function show(all: { [string]: any }, name: string)
+		options = names(all)
+		pick:SetOptions(options, name)
+	end
+	local function nonePicked(): boolean
+		return pick:Get() == ""
+	end
+	local row = saved:AddRow({ Hidden = nonePicked })
+	row:AddButton({
+		Name = "Use it",
+		Callback = function()
+			load(assert(readAll()[pick:Get()], `This {what} was deleted`))
+		end,
+	})
+	row:AddButton({
+		Name = "Delete it",
+		Confirm = `Delete this saved {what}?`,
+		Callback = function()
+			local all = readAll()
+			all[pick:Get()] = nil
+			Config.Storage.Set(key, all)
+			show(all, "")
+		end,
+	})
+	local typed = saved:AddTextbox({ Name = `Save the {what} above as`, Placeholder = "A name for it", MaxLength = 40 })
+	saved:AddButton({
+		Name = "Save",
+		Info = `A {what} that already has this name is replaced`,
+		Callback = function()
+			local name = string.match(typed:Get(), "^%s*(.-)%s*$") :: string
+			assert(name ~= "", `Type a name for the {what} first`)
+			local all = readAll()
+			all[name] = save()
+			Config.Storage.Set(key, all)
+			show(all, name)
+			typed:Set("")
+			toast(`Saved "{name}"`, "Success")
+		end,
+	})
+end
 
 -- Returns what adds an overlay to the tab
 function BuiltinTabs.Overlays(
@@ -391,80 +491,11 @@ function BuiltinTabs.Overlays(
 		end,
 	})
 
-	if writefile then
-		-- Read again each time: other scripts that run save theirs in the same place
-		local function readLooks(): { [string]: { [string]: any } }
-			local looks: { [string]: { [string]: any } } = {}
-			local raw = Config.Storage.Get(SAVED_LOOKS)
-			for name, values in if type(raw) == "table" then raw else {} do
-				if type(name) == "string" and type(values) == "table" then
-					looks[name] = values
-				end
-			end
-			return looks
-		end
-		local function names(looks: { [string]: any }): { string }
-			local sorted: { string } = {}
-			for name in looks do
-				table.insert(sorted, name)
-			end
-			table.sort(sorted)
-			return sorted
-		end
-		local saved = tab:AddGroup({ Name = "Saved looks", Info = "They work in every script that has this menu" })
-		local read, first = pcall(readLooks)
-		if not read then -- the script must go on without them
-			warn(`DrawerUI: couldn't read the saved overlay looks: {first}`)
-		end
-		local options = names(if read then first else {})
-		local pick = saved:AddDropdown({
-			Name = "Saved look",
-			Options = options,
-			Placeholder = "Pick one",
-			Hidden = function()
-				return #options == 0
-			end,
-		})
-		local function show(looks: { [string]: any }, name: string)
-			options = names(looks)
-			pick:SetOptions(options, name)
-		end
-		local function nonePicked(): boolean
-			return pick:Get() == ""
-		end
-		local row = saved:AddRow({ Hidden = nonePicked })
-		row:AddButton({
-			Name = "Use it",
-			Callback = function()
-				target.load(assert(readLooks()[pick:Get()], "This look was deleted"))
-			end,
-		})
-		row:AddButton({
-			Name = "Delete it",
-			Confirm = "Delete this saved look?",
-			Callback = function()
-				local looks = readLooks()
-				looks[pick:Get()] = nil
-				Config.Storage.Set(SAVED_LOOKS, looks)
-				show(looks, "")
-			end,
-		})
-		local typed = saved:AddTextbox({ Name = "Save the look above as", Placeholder = "A name for it", MaxLength = 40 })
-		saved:AddButton({
-			Name = "Save",
-			Info = "A look that already has this name is replaced",
-			Callback = function()
-				local name = string.match(typed:Get(), "^%s*(.-)%s*$") :: string
-				assert(name ~= "", "Type a name for the look first")
-				local looks = readLooks()
-				looks[name] = target.save()
-				Config.Storage.Set(SAVED_LOOKS, looks)
-				show(looks, name)
-				typed:Set("")
-				toast(`Saved "{name}"`, "Success")
-			end,
-		})
-	end
+	savedGroup(tab, "look", "uiOverlayLooks", function()
+		return target.save()
+	end, function(values)
+		target.load(values)
+	end, toast)
 
 	local buttons = tab:AddRow()
 	buttons:AddButton({
@@ -515,11 +546,7 @@ function BuiltinTabs.Sounds(
 	toast: (message: string, level: string?, seconds: number?) -> ()
 )
 	local folder = Sounds.Folder
-	for _, path in if folder then { Config.Folder, folder } else {} do -- not every executor makes the outer one too
-		if not isfolder(path) then
-			makefolder(path)
-		end
-	end
+	makeFolder(folder)
 	local function isOff(): boolean
 		return not settings.Sounds
 	end
@@ -710,16 +737,19 @@ function BuiltinTabs.Settings(
 	gamepad: boolean,
 	autoLoad: boolean,
 	sounds: Sounds.Settings,
-	defaultSounds: Sounds.Settings
+	defaultSounds: Sounds.Settings,
+	toast: (message: string, level: string?, seconds: number?) -> ()
 )
-	local function addTo(where: any, method: string, key: string, options: { [string]: any })
-		where[method](where, field(look, defaults, key, actions.Apply, options))
-	end
 	local function add(method: string, key: string, options: { [string]: any })
-		addTo(tab, method, key, options)
+		tab[method](tab, field(look, defaults, key, actions.Apply, options))
 	end
-	add("AddDropdown", "Theme", { Name = "Theme", Options = { "Dark", "Light", { "Midnight", "Midnight (OLED)" } } })
-	add("AddColorPicker", "Accent", { Name = "Accent color" })
+	local themed: { string } = {} -- what a saved theme holds
+	local function addTo(where: any, method: string, key: string, options: { [string]: any }): any
+		table.insert(themed, key)
+		return where[method](where, field(look, defaults, key, actions.Apply, options))
+	end
+	addTo(tab, "AddDropdown", "Theme", { Name = "Theme", Options = { "Dark", "Light", { "Midnight", "Midnight (OLED)" } } })
+	addTo(tab, "AddColorPicker", "Accent", { Name = "Accent color" })
 	local shades = tab:AddGroup({ Name = "Gradients and rainbow", Info = "Solid is the normal look" })
 	for _, part in {
 		{ "Accent", "Accent" },
@@ -764,8 +794,62 @@ function BuiltinTabs.Settings(
 	addTo(shades, "AddDropdown", "RainbowColors", { Name = "Rainbow colors", Options = Shades.Rainbows, Info = "What every rainbow goes through. Overlays use it too." })
 	addTo(shades, "AddSlider", "GradientAngle", { Name = "Direction", Min = 0, Max = 360, Increment = 15, Suffix = "°", Presets = { 0, 45, 90, 180 }, Info = "0 is left to right, 90 is top to bottom, 180 is right to left. Overlays use it too." })
 	addTo(shades, "AddSlider", "RainbowSpeed", { Name = "Speed", Min = 10, Max = 300, Increment = 10, Suffix = "%", Info = "Of everything that moves. It stands still with Reduce motion on. Overlays use it too." })
+
+	local picture = tab:AddGroup({ Name = "Background image" })
+	makeFolder(Images.Folder)
+	local function noImage(): boolean
+		return look.BackgroundImage == ""
+	end
+	local image = addTo(picture, "AddDropdown", "BackgroundImage", {
+		Name = "Image",
+		Options = Images.Files(),
+		Placeholder = "None",
+		Stays = function(value: any): boolean -- one from Roblox, or a file that is gone
+			return Images.Clean(value) == value
+		end,
+	})
+	addTo(picture, "AddSlider", "BackgroundImageOpacity", { Name = "Opacity", Min = 5, Max = 100, Increment = 5, Suffix = "%", Hidden = noImage, Info = "Lower mixes it with the background color" })
+	addTo(picture, "AddSlider", "CardOpacity", { Name = "Opacity of the cards over it", Min = 0, Max = 100, Increment = 5, Suffix = "%", Hidden = noImage, Info = "Lower shows more of the image, higher is easier to read" })
+	addTo(picture, "AddDropdown", "BackgroundImageFit", {
+		Name = "How it fits",
+		Options = { { "Fill", "Fill, cutting off the edges" }, { "Fit", "Show all of it" }, { "Stretch", "Stretch" }, { "Tile", "Repeat" } },
+		Hidden = noImage,
+	})
+	local typed: any
+	typed = picture:AddTextbox({
+		Name = "Use an image from Roblox",
+		Placeholder = "Its ID or link, then press Enter",
+		Live = false,
+		Callback = function(text: string)
+			if text == "" then
+				return
+			end
+			typed:Set("")
+			local id = Images.Clean(text)
+			if id then
+				image:Set(id)
+			else
+				toast(`There is no image ID in "{text}"`, "Warn")
+			end
+		end,
+	})
+	if Images.Folder then
+		picture:AddLabel(`Your own pictures: put .png or .jpg files in {Images.Folder} in the executor's workspace folder, then press the button.`)
+		picture:AddButton({
+			Name = "Look for new images",
+			Callback = function()
+				image:SetOptions(Images.Files())
+				actions.ReloadImage()
+			end,
+		})
+	end
+	savedGroup(tab, "theme", "uiThemes", function()
+		return actions.SaveTheme(themed)
+	end, function(values)
+		actions.LoadTheme(themed, values)
+	end, toast)
 	add("AddSlider", "Scale", { Name = "Size", Min = 50, Max = 200, Increment = 5, Suffix = "%", Live = false, Presets = { 100, 125, 150 }, Info = "Makes the whole panel bigger or smaller, like a display scaling setting" })
-	add("AddSlider", "Radius", { Name = "Corner radius", Min = 0, Max = 12, Suffix = "px", Presets = { 0, 2, 6 }, Info = "0 is square; the window, cards and controls round together" })
+	addTo(tab, "AddSlider", "Radius", { Name = "Corner radius", Min = 0, Max = 12, Suffix = "px", Presets = { 0, 2, 6 }, Info = "0 is square; the window, cards and controls round together" })
 	add("AddToggle", "ReduceMotion", { Name = "Reduce motion", Info = "Turns off every animation in the panel. Always so when your system asks for reduced motion." })
 	local function noApply() end -- read when a sound plays
 	tab:AddToggle(field(sounds, defaultSounds, "Sounds", noApply, { Name = "Sound effects" }))
