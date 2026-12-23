@@ -13,6 +13,7 @@ local BuiltinTabs = require("./BuiltinTabs")
 local Config = require("./Config")
 local Cursor = require("./Cursor")
 local Gamepad = require("./Gamepad")
+local Icons = require("./Icons")
 local Images = require("./Images")
 local Keys = require("./Keys")
 local Logs = require("./Logs")
@@ -297,6 +298,9 @@ export type WindowOptions = {
 	BackgroundImageFit: string?, -- "Fill" (default) | "Fit" | "Stretch" | "Tile"
 	CardOpacity: number?, -- percent, of what lies over a background image, default 60
 	SnapOverlays: boolean?, -- default true
+	TabIcons: string?, -- "Emoji" (default) | "Outline" | "Filled", or a folder in DrawerUI/icons/tabs
+	-- "Auto" (default) | "Xbox One" | "Xbox 360" | "PlayStation 4" | "Text", or a folder in DrawerUI/icons/buttons
+	ButtonIcons: string?,
 	Mode: string?, -- "Drawer" (default) | "Floating"
 	Edge: string?, -- "Right" (default) | "Left" | "Top" | "Bottom"
 	Tabs: string?, -- "Left" (default) | "Right" | "Top" | "Bottom"
@@ -444,6 +448,8 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		BackgroundImageFit = "Fill",
 		CardOpacity = 60,
 		SnapOverlays = true,
+		TabIcons = "Emoji",
+		ButtonIcons = "Auto",
 		Accent = Theme.Accent,
 		Scale = 100,
 		Radius = Theme.Radius,
@@ -1197,37 +1203,48 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 	local function sideBar(): boolean
 		return layout.Tabs == "Left" or layout.Tabs == "Right"
 	end
+	local applyLook: () -> ()
+	local icons = Icons.New({
+		look = look,
+		changed = function()
+			if not destroyed then
+				applyLook()
+			end
+		end,
+		skin = skin,
+		toast = function(message, level)
+			if not destroyed then
+				messages.Toast(message, level)
+			end
+		end,
+	})
+	local drawBar = icons.Row(shell.Hints, Theme.Size.HintPicture)
 	local function drawHints()
-		local hints: { string } = {}
-		local lit = color.Text:ToHex()
+		local hints: { Icons.Hint } = {}
 		-- aim: a floating window only listens to it while it is in use, so it is dimmed the rest of the time
 		local function hint(keys: string, does: string, aim: boolean)
-			local fade = if aim and not aimed() and not pad.Active() then 0.6 else 0
-			table.insert(
-				hints,
-				`<font transparency="{fade}"><font color="#{lit}" transparency="{fade}"><b>{keys}</b></font> {does}</font>`
-			)
+			table.insert(hints, { keys = keys, does = does, faint = aim and not aimed() and not pad.Active() })
 		end
 		local onPad = pad.Active()
 		if onPad then
-			hint("D-pad", "Move", true)
-			hint("A", "Select", true)
+			hint("DPad", "Move", true)
+			hint("ButtonA", "Select", true)
 			if favorites then
-				hint("X", "Favorite", true)
+				hint("ButtonX", "Favorite", true)
 			end
 		end
 		if #tabs > 1 and (onPad or options.TabKeys ~= false) then
-			hint(if onPad then "LB / RB" else "Q / E", "Switch tab", true)
+			hint(if onPad then "ButtonL1 / ButtonR1" else "Q / E", "Switch tab", true)
 		end
-		hint(if onPad then "B" else "Esc", "Close", true)
+		hint(if onPad then "ButtonB" else "Esc", "Close", true)
 		if onPad then
 			if look.PadToggle ~= "None" then
-				hint(Config.PadName(look.PadToggle), "Open / close", false)
+				hint(string.gsub(look.PadToggle, "%+", " + "), "Open / close", false)
 			end
 		elseif look.ToggleKey ~= "None" then
 			hint(look.ToggleKey, "Open / close", false)
 		end
-		shell.Hints.Text = table.concat(hints, "    ")
+		drawBar(hints)
 	end
 	pad = Gamepad.New({
 		drawer = drawer,
@@ -1288,9 +1305,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		look = look,
 		setAside = setAside,
 		skin = skin,
-		color = function(name)
-			return (color :: any)[name]
-		end,
+		icons = icons,
 		playSound = sounds.Play,
 	})
 
@@ -1662,7 +1677,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 			end)
 		end
 	end
-	local function applyLook()
+	function applyLook()
 		color = table.clone(Config.Palettes[look.Theme])
 		color.Accent = look.Accent
 		readSpecs()
@@ -1673,7 +1688,6 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		end
 		shell.Ring.BackgroundTransparency = if look.PadFocus == "Fill" then Theme.PadTransparency else 1
 		put(shell.RingStroke, "Color", if look.PadFocus == "Fill" then "Accent" else "Text")
-		shell.Hints.BackgroundTransparency = if hasImage then surface("Card") elseif specs.Card or specs.Background then 1 else 0 -- it can't have a gradient itself
 		keys.Bind()
 		showHandle()
 		applyLayout()
@@ -2508,8 +2522,15 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 				local panel = o.Panel
 				-- One box for both: the gamepad's buttons while one is used, else the key
 				local keyText, padText = "", ""
+				local drawPad = icons.Row(ui.Pictures, Theme.Size.HintPicture)
+				local recording = false
 				local function paint()
-					ui.Button.Text = if pad.Active() then padText else keyText
+					local onPad = pad.Active()
+					local pictures = onPad and not recording and drawPad({ { keys = string.gsub(padText, "%+", " + ") } })
+					ui.Pictures.Visible = pictures
+					if not recording then
+						ui.Button.Text = if pictures then "" elseif onPad then icons.Say(padText) else keyText
+					end
 				end
 				table.insert(padPainters, paint)
 				local element = bind(
@@ -2534,7 +2555,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 							return Config.CleanPadKey(raw, panel == nil)
 						end,
 						function(combo: string)
-							padText = Config.PadName(combo)
+							padText = combo
 							paint()
 						end
 					)
@@ -2546,10 +2567,13 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 					keys.StopRecording(nil)
 					local onPad = padElement ~= nil and pad.Active()
 					local target = if onPad then padElement :: Element<string> else element
+					recording = true
+					paint()
 					ui.Button.Text = if onPad then "Press buttons…" else "Press a key…" -- Backspace clears it
 					lightKey(true)
 					keys.Record(if onPad then "Pad" elseif panel then "Keys" else nil, ui.Button, function(combo: string?)
 						lightKey(false)
+						recording = false
 						target:Set(combo or target:Get())
 					end)
 				end)
@@ -2994,7 +3018,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		for _, other in tabs do
 			assert(other.name ~= name, `DrawerUI: there is already a tab called "{name}"`)
 		end
-		local built = Builder.Tab(name, icon)
+		local built = Builder.Tab(name)
 		local ui = built.Section
 		local card, pane = ui.Card, ui.Pane
 		built.Button.LayoutOrder = #tabs + 1
@@ -3042,7 +3066,12 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 			ui.Arrow.Text = if not collapses() then "" elseif expanded() then "▽" else "▷"
 			built.Button.BackgroundTransparency = if (specs.Background or hasImage) and not (on or hot) then 1 else 0
 			put(built.Button, "BackgroundColor3", if on or hot then "Hover" else "Background", Theme.Tween.Hover)
-			put(built.Button, "TextColor3", if on or hot then "Text" else "Muted", Theme.Tween.Hover)
+			local role = if on or hot then "Text" else "Muted"
+			put(built.Button, "TextColor3", role, Theme.Tween.Hover)
+			put(built.Caption, "TextColor3", role, Theme.Tween.Hover)
+			if built.Picture:GetAttribute("ImageColor3") then -- it is tinted
+				put(built.Picture, "ImageColor3", role, Theme.Tween.Hover)
+			end
 			built.Mark.BackgroundTransparency = if on then 0 else 1
 			-- while searching, every section with a match shows
 			card.Visible = if query ~= "" then hit else on or cols or not layout.Pages
@@ -3052,8 +3081,17 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 			local size, side = Theme.Size, layout.Tabs
 			local letter = icon or string.sub(name, 1, utf8.offset(name, 2) :: number - 1)
 			built.Button.Size = UDim2.fromOffset(tabSize.X, tabSize.Y)
-			built.Button.Text = if showName then (if icon then `{icon} {name}` else name) else letter
+			local picture = icons.Tab(name, icon)
+			built.Button.Text = if picture then "" elseif showName then (if icon then `{icon} {name}` else name) else letter
 			built.Button.TextSize = if showName then Theme.TextSize.Small else Theme.TextSize.Icon
+			built.Caption.Visible = picture ~= nil and showName
+			Icons.Show(built.Picture, picture, if showName then size.NamedPicture else size.TabPicture, "Muted")
+			Icons.Show(built.HeadPicture, picture, size.NamedPicture, "Muted")
+			skin(built.HeadPicture)
+			local indent = if picture then built.HeadPicture.Size.X.Offset + Theme.Space.Small else 0
+			built.HeadPadding.PaddingLeft = UDim.new(0, Theme.Space.Row + indent)
+			built.HeadPicture.Position = UDim2.new(0, -indent, 0.5, 0)
+			ui.Heading.Text = if icon and not picture then `{icon}  {string.upper(name)}` else string.upper(name)
 			-- the mark is on the tab's edge that faces out of the drawer; on a top bar, the one that faces the page
 			local upright = sideBar()
 			local far = if side == "Right" or side == "Top" then 1 else 0
@@ -3161,7 +3199,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		end
 		-- a function, so that the search doesn't find it
 		tab:AddLabel(function()
-			local onPad = if gamepad then " With a gamepad, press X on it." else ""
+			local onPad = if gamepad then ` With a gamepad, press {icons.Say("ButtonX")} on it.` else ""
 			return `No favorites yet. Put the mouse on a control or a group in another tab, and click the ⭐ at its left edge.{onPad}`
 		end, {
 			Hidden = function()
@@ -3339,6 +3377,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 				shownImage = ""
 				applyLook()
 			end,
+			ReloadIcons = icons.Reload,
 		}, gamepad, options.AutoLoad ~= nil, soundSettings, defaultSounds, messages.Toast)
 	end
 	window.Open = function()

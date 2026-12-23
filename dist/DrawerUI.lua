@@ -376,7 +376,7 @@ local Config = (function()
 local HttpService = game:GetService("HttpService")
 
 
-local Config = { Version = "1.39.0" }
+local Config = { Version = "1.40.0" }
 
 local function palette(hex: { [string]: string }): { [string]: Color3 }
 	local colors = {}
@@ -431,6 +431,9 @@ Config.Theme = {
 		Dialog = 300,
 		TextLine = 18, -- of a text box with several lines
 		Hints = 28,
+		HintPicture = 18,
+		TabPicture = 20,
+		NamedPicture = 16, -- of a tab that shows its name
 		Search = 50,
 		Log = 300,
 		Toast = 300,
@@ -525,14 +528,23 @@ type Store = {
 }
 
 local FOLDER = "DrawerUI"
-Config.Folder = FOLDER
 Config.SoundFolder = `{FOLDER}/sounds`
 Config.ImageFolder = `{FOLDER}/images`
+Config.IconFolder = `{FOLDER}/icons`
+Config.Source = `https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v{Config.Version}` -- this version's files
+
+-- One by one: not every executor makes the outer ones too
+function Config.MakeFolder(path: string)
+	for at in string.gmatch(`{path}/`, "()/") do
+		local folder = string.sub(path, 1, (at :: any) - 1)
+		if not isfolder(folder) then
+			makefolder(folder)
+		end
+	end
+end
 
 local function writeJson(path: string, value: any)
-	if not isfolder(FOLDER) then
-		makefolder(FOLDER)
-	end
+	Config.MakeFolder(FOLDER)
 	writefile(path, HttpService:JSONEncode(value))
 end
 
@@ -1008,16 +1020,6 @@ function Config.CleanPadKey(value: any, lone: boolean?): string?
 		end
 	end
 	return if #names > 0 then combo else nil
-end
-
--- "D-pad down + R3"
-function Config.PadName(combo: string): string
-	local names: { string } = {}
-	for name in string.gmatch(combo, "[^+]+") do
-		local way = string.match(name, "^DPad(%a+)$")
-		table.insert(names, if way then `D-pad {string.lower(way)}` else (string.gsub(name, "^Button", "")))
-	end
-	return table.concat(names, " + ")
 end
 
 -- A value in the form it is saved in
@@ -1539,7 +1541,7 @@ local Images = {}
 Images.Folder = if listfiles and getcustomasset and isfolder and makefolder then Config.ImageFolder else nil :: string?
 Images.Fits = { "Fill", "Fit", "Stretch", "Tile" }
 
-local function isFile(name: string): boolean
+function Images.IsFile(name: string): boolean
 	local ending = string.match(string.lower(name), "%.(%w+)$")
 	return ending == "png" or ending == "jpg" or ending == "jpeg"
 end
@@ -1547,7 +1549,7 @@ end
 -- "" for none, a file's name, or the ID in a link. nil if it is none of these. The file may be gone.
 function Images.Clean(value: any): string?
 	local text = tostring(value)
-	if text == "" or (isFile(text) and not string.find(text, "://", 1, true)) then
+	if text == "" or (Images.IsFile(text) and not string.find(text, "://", 1, true)) then
 		return text
 	end
 	return string.match(text, "%d%d%d%d%d+")
@@ -1556,7 +1558,7 @@ end
 function Images.Files(): { string }
 	local files: { string } = {}
 	for _, name in if Images.Folder then Config.NamesIn(Images.Folder) else {} do
-		if isFile(name) then
+		if Images.IsFile(name) then
 			table.insert(files, name)
 		end
 	end
@@ -1564,10 +1566,10 @@ function Images.Files(): { string }
 end
 
 -- What to show for a clean value, the best one first. None if it is a file that isn't there.
-function Images.Contents(value: string): { string }
-	if isFile(value) then
+function Images.Contents(value: string, folder: string?): { string }
+	if Images.IsFile(value) then
 		local ok, asset = pcall(function()
-			return getcustomasset(`{Config.ImageFolder}/{value}`)
+			return getcustomasset(`{folder or Config.ImageFolder}/{value}`)
 		end)
 		return if ok and asset then { asset } else {}
 	end
@@ -1716,7 +1718,7 @@ type Shell = {
 	GuideX: Frame, -- what a dragged overlay lines up with: from top to bottom, and from left to right
 	GuideY: Frame,
 	Main: Frame,
-	Hints: TextLabel,
+	Hints: Frame,
 	Fader: CanvasGroup,
 	Grip: TextButton,
 	GripLine: Frame,
@@ -1779,6 +1781,49 @@ local function cornerGrip(name: string): TextButton
 				NumberSequenceKeypoint.new(1, 0),
 			}),
 		}),
+	})
+end
+
+-- For hints next to each other
+local function wrapping(alignment: Enum.HorizontalAlignment): UIListLayout
+	return list(Space.Row, {
+		FillDirection = Enum.FillDirection.Horizontal,
+		HorizontalAlignment = alignment,
+		Wraps = true,
+	})
+end
+
+-- One hint: the keys, then what they do
+function Builder.Hint(): Frame
+	return frame({
+		Name = "Hint",
+		Size = UDim2.fromOffset(0, Size.Hints),
+		AutomaticSize = Enum.AutomaticSize.X,
+	}, {
+		list(Space.Tiny, {
+			FillDirection = Enum.FillDirection.Horizontal,
+			VerticalAlignment = Enum.VerticalAlignment.Center,
+		}),
+	})
+end
+
+function Builder.Word(text: string, color: string): TextLabel
+	return label({
+		Name = "Word",
+		AutomaticSize = Enum.AutomaticSize.XY,
+		Font = if color == "Text" then Theme.FontBold else Theme.Font,
+		TextColor3 = color,
+		TextSize = Theme.TextSize.Small,
+		Text = text,
+	})
+end
+
+function Builder.Picture(): ImageLabel
+	return build(Instance.new("ImageLabel"), {
+		Name = "Picture",
+		BackgroundTransparency = 1,
+		ScaleType = Enum.ScaleType.Fit,
+		Visible = false,
 	})
 end
 
@@ -1880,20 +1925,18 @@ function Builder.Shell(title: string, showHints: boolean, showSearch: boolean): 
 	local divider = line(UDim2.new())
 
 	local hintHeight = if showHints then Size.Hints else 0
-	local hints = label({
+	-- Its second line is cut off, so what doesn't fit isn't there at all
+	local hints = frame({
 		Name = "Hints",
 		AnchorPoint = Vector2.new(0, 1),
 		Position = UDim2.fromScale(0, 1),
 		Size = UDim2.new(1, 0, 0, hintHeight),
 		BackgroundTransparency = 0,
 		BackgroundColor3 = "Card",
-		TextColor3 = "Muted",
-		TextSize = Theme.TextSize.Small,
-		TextXAlignment = Enum.TextXAlignment.Right,
-		TextTruncate = Enum.TextTruncate.AtEnd,
-		RichText = true,
+		Surface = "Card",
+		ClipsDescendants = true,
 		Visible = showHints,
-	}, { padding(0, Space.Row) })
+	}, { padding(0, Space.Row), wrapping(Enum.HorizontalAlignment.Right) })
 
 	local query = textBox({ Name = "Query", PlaceholderText = "Search…" })
 	local searchHeight = if showSearch then Size.Search else 0
@@ -2081,9 +2124,18 @@ function Builder.Card(name: string, heading: string): Card
 	return { Card = card, Stroke = stroke, Pane = pane, Heading = head, Arrow = arrow }
 end
 
-type Tab = { Button: TextButton, Mark: Frame, Section: Card }
+-- Picture and Caption: instead of the button's text, while an icon theme has a picture for it
+type Tab = {
+	Button: TextButton,
+	Mark: Frame,
+	Picture: ImageLabel,
+	Caption: TextLabel,
+	Section: Card,
+	HeadPicture: ImageLabel,
+	HeadPadding: UIPadding,
+}
 
-function Builder.Tab(name: string, icon: string?): Tab
+function Builder.Tab(name: string): Tab
 	local mark = frame({ Name = "Mark", BackgroundColor3 = "Accent" })
 	local tabButton = button({
 		Name = name,
@@ -2094,9 +2146,31 @@ function Builder.Tab(name: string, icon: string?): Tab
 		TextXAlignment = Enum.TextXAlignment.Center,
 		TextTruncate = Enum.TextTruncate.AtEnd,
 	}, { corner(), mark })
+	local picture, caption_ = Builder.Picture(), Builder.Word(name, "Muted")
+	caption_.Visible = false
+	frame({ Name = "Themed", Size = UDim2.fromScale(1, 1), ClipsDescendants = true, Parent = tabButton }, {
+		list(Space.Small, {
+			FillDirection = Enum.FillDirection.Horizontal,
+			HorizontalAlignment = Enum.HorizontalAlignment.Center,
+			VerticalAlignment = Enum.VerticalAlignment.Center,
+		}),
+		picture,
+		caption_,
+	})
 
-	local heading = if icon then `{icon}  {string.upper(name)}` else string.upper(name)
-	return { Button = tabButton, Mark = mark, Section = Builder.Card(name, heading) }
+	local section = Builder.Card(name, string.upper(name))
+	local headPicture = Builder.Picture()
+	headPicture.AnchorPoint = Vector2.new(0, 0.5)
+	headPicture.Parent = section.Heading
+	return {
+		Button = tabButton,
+		Mark = mark,
+		Picture = picture,
+		Caption = caption_,
+		Section = section,
+		HeadPicture = headPicture,
+		HeadPadding = section.Heading:FindFirstChildOfClass("UIPadding") :: UIPadding,
+	}
 end
 
 -- One control's slot in a card: a divider, the row itself, and a cover that greys it out while it's disabled
@@ -2166,9 +2240,6 @@ function Builder.Covers(object: GuiObject, point: Vector3): boolean
 	return point.X >= low.X and point.X <= high.X and point.Y >= low.Y and point.Y <= high.Y
 end
 
-type Group = { Row: Frame, Heading: TextButton, Label: TextLabel, Arrow: TextLabel, Body: Frame }
-
--- Controls under a heading that folds them away
 -- Marks a favorite. It fits in the margin left of a control. White, so that the emoji keeps its own color.
 function Builder.Star(): TextButton
 	return build(Instance.new("TextButton"), {
@@ -2186,6 +2257,9 @@ function Builder.Star(): TextButton
 	})
 end
 
+type Group = { Row: Frame, Heading: TextButton, Label: TextLabel, Arrow: TextLabel, Body: Frame }
+
+-- Controls under a heading that folds them away
 function Builder.Group(name: string): Group
 	local text = label({
 		Name = "Label",
@@ -2473,7 +2547,7 @@ function Builder.Palette(name: string): Palette
 	}
 end
 
-type Keybind = { Row: Frame, Button: TextButton }
+type Keybind = { Row: Frame, Button: TextButton, Pictures: Frame } -- Pictures: of gamepad buttons, instead of the text
 
 function Builder.Keybind(name: string): Keybind
 	local key = button(boxed({
@@ -2482,7 +2556,18 @@ function Builder.Keybind(name: string): Keybind
 		TextXAlignment = Enum.TextXAlignment.Center,
 		TextTruncate = Enum.TextTruncate.AtEnd,
 	}), { corner(), border() })
-	return { Row = column(name, { lineOf({ caption(name, Size.NamedTab + Space.Small), key }) }), Button = key }
+	local pictures = frame({
+		Name = "Pictures",
+		Size = UDim2.fromScale(1, 1),
+		ClipsDescendants = true,
+		Visible = false,
+		Parent = key,
+	}, { wrapping(Enum.HorizontalAlignment.Center) })
+	return {
+		Row = column(name, { lineOf({ caption(name, Size.NamedTab + Space.Small), key }) }),
+		Button = key,
+		Pictures = pictures,
+	}
 end
 
 -- Slider: its row is the dropdown's
@@ -2703,24 +2788,26 @@ function Builder.Overlay(name: string): Overlay
 	}
 end
 
--- A question over the whole screen
-type Arrange = { Ring: Frame, Bar: Frame, Scale: UIScale, Title: TextLabel, Hints: TextLabel }
+type Arrange = { Ring: Frame, Bar: Frame, Scale: UIScale, Title: TextLabel, Hints: Frame }
 
 -- For moving overlays with a gamepad: a ring around the picked one, and what each button does
 function Builder.Arrange(): Arrange
 	local stroke = border()
 	stroke.Thickness = Size.Ring
 	stroke:SetAttribute("Color", "Accent")
-	local function centered(name: string, props: { [string]: any }): TextLabel
-		props.Name = name
-		props.Size = UDim2.fromScale(1, 0)
-		props.AutomaticSize = Enum.AutomaticSize.Y
-		props.TextXAlignment = Enum.TextXAlignment.Center
-		props.TextWrapped = true
-		return label(props)
-	end
-	local title = centered("Title", { Font = Theme.FontBold })
-	local hints = centered("Hints", { RichText = true, TextColor3 = "Muted", TextSize = Theme.TextSize.Small })
+	local title = label({
+		Name = "Title",
+		Size = UDim2.fromScale(1, 0),
+		AutomaticSize = Enum.AutomaticSize.Y,
+		Font = Theme.FontBold,
+		TextXAlignment = Enum.TextXAlignment.Center,
+		TextWrapped = true,
+	})
+	local hints = frame({
+		Name = "Hints",
+		Size = UDim2.fromScale(1, 0),
+		AutomaticSize = Enum.AutomaticSize.Y,
+	}, { wrapping(Enum.HorizontalAlignment.Center) })
 	local scale = Instance.new("UIScale")
 	return {
 		Ring = frame({ Name = "ArrangeRing", ZIndex = 4 }, { corner(), stroke }),
@@ -2747,6 +2834,7 @@ function Builder.Arrange(): Arrange
 	}
 end
 
+-- A question over the whole screen
 type Dialog = { Root: TextButton, Scale: UIScale, Cancel: TextButton, Ok: TextButton }
 
 function Builder.Dialog(question: string): Dialog
@@ -2822,6 +2910,409 @@ function Builder.Button(name: string): Button
 end
 
 return Builder
+end)()
+
+local Icons = (function()
+-- The pictures on the tabs and for the gamepad's buttons. A theme of them is one of the library's sheets, which is
+-- downloaded the first time it is used, or a folder of the user's.
+local HttpService = game:GetService("HttpService")
+local UserInputService = game:GetService("UserInputService")
+
+
+local Icons = {}
+
+-- nil without the functions that files need: then there are only emoji and text
+Icons.Folder = if Images.Folder then Config.IconFolder else nil :: string?
+
+type Picture = {
+	image: string,
+	from: Vector2, -- its part of a sheet, or zeros for a whole image
+	size: Vector2,
+	aspect: number, -- width / height
+	tint: boolean, -- white, to be colored like the text next to it
+}
+type Theme = { [string]: Picture }
+type Sheet = { file: string, cell: number, tint: boolean, widths: { number }? }
+type Kind = { folder: string, sheets: { [string]: Sheet }, names: { { string } } }
+
+local CELL = 48 -- how high the pictures in a sheet are, in rows of 8
+
+-- names: of each picture in a sheet, in that order. The first is what it is found by, the others mean the same.
+-- A sheet that changes needs another file name: it is only downloaded once.
+local KINDS: { [string]: Kind } = {
+	Buttons = {
+		folder = "buttons",
+		names = {
+			{ "ButtonA", "a", "cross" },
+			{ "ButtonB", "b", "circle" },
+			{ "ButtonX", "x", "square" },
+			{ "ButtonY", "y", "triangle" },
+			{ "DPadUp", "up" },
+			{ "DPadDown", "down" },
+			{ "DPadLeft", "left" },
+			{ "DPadRight", "right" },
+			{ "DPad" },
+			{ "ButtonL1", "lb", "l1" },
+			{ "ButtonR1", "rb", "r1" },
+			{ "ButtonL2", "lt", "l2" },
+			{ "ButtonR2", "rt", "r2" },
+			{ "ButtonL3", "l3", "ls" },
+			{ "ButtonR3", "r3", "rs" },
+			{ "Thumbstick1", "leftstick" },
+			{ "Thumbstick2", "rightstick" },
+		},
+		sheets = {
+			["Xbox One"] = { file = "xbox-one", cell = 96, tint = true, widths = { 48, 48, 48, 48, 42, 42, 48, 48, 42, 60, 60, 46, 46, 60, 60, 64, 64 } },
+			["Xbox 360"] = { file = "xbox-360", cell = 96, tint = false, widths = { 48, 48, 48, 48, 48, 48, 48, 48, 48, 78, 78, 36, 36, 48, 48, 48, 48 } },
+			["PlayStation 4"] = { file = "playstation-4", cell = 96, tint = false, widths = { 48, 48, 48, 48, 48, 48, 48, 48, 48, 62, 62, 46, 46, 48, 48, 48, 48 } },
+		},
+	},
+	Tabs = {
+		folder = "tabs",
+		names = {
+			{ "home", "main", "general", "🏠" },
+			{ "favorites", "⭐" },
+			{ "settings", "config", "options", "🛠" },
+			{ "overlays", "stats", "📊" },
+			{ "logs", "console", "📜" },
+			{ "profiles", "configs", "👤" },
+			{ "sounds", "audio", "music", "🔊" },
+			{ "layout", "🧩" },
+			{ "controls", "🎛" },
+			{ "colors", "theme", "themes", "🎨" },
+			{ "text", "notes", "📝" },
+			{ "feedback", "notifications", "🔔" },
+			{ "hud", "overlaydemo", "🔲" },
+			{ "pins", "📌" },
+			{ "visuals", "visual", "esp", "render" },
+			{ "combat", "pvp", "fight" },
+			{ "aimbot", "aim" },
+			{ "movement", "speed" },
+			{ "teleport", "teleports", "locations" },
+			{ "world", "map", "environment" },
+			{ "farm", "farming", "autofarm" },
+			{ "items", "inventory", "backpack" },
+			{ "shop", "store" },
+			{ "vehicle", "vehicles", "cars" },
+			{ "misc", "other", "extra" },
+			{ "info", "about", "credits" },
+			{ "player", "character", "localplayer" },
+			{ "players" },
+			{ "tools", "utility", "utilities" },
+			{ "game", "games", "scripts" },
+		},
+		sheets = {
+			Outline = { file = "tabs-outline", cell = CELL, tint = true },
+			Filled = { file = "tabs-filled", cell = CELL, tint = true },
+		},
+	},
+}
+
+local function plain(name: string): string
+	return (string.gsub(string.lower(name), "[%s%p]", "")) -- keeps the letters of every language
+end
+
+local MEANS: { [string]: { [string]: string } } = {} -- by kind: another name -> the first one
+for kind, info in KINDS do
+	MEANS[kind] = {}
+	for _, names in info.names do
+		for _, name in names do
+			MEANS[kind][name] = names[1]
+		end
+		MEANS[kind][plain(names[1])] = names[1]
+	end
+end
+
+local WORDS: { [string]: string } = {
+	DPadUp = "D-pad up", DPadDown = "D-pad down", DPadLeft = "D-pad left", DPadRight = "D-pad right", DPad = "D-pad",
+	Thumbstick1 = "Left stick", Thumbstick2 = "Right stick",
+}
+local XBOX = { ButtonL1 = "LB", ButtonR1 = "RB", ButtonL2 = "LT", ButtonR2 = "RT" } :: { [string]: string }
+local PLAYSTATION = { ButtonA = "Cross", ButtonB = "Circle", ButtonX = "Square", ButtonY = "Triangle" } :: { [string]: string }
+
+local function isPlayStation(): boolean
+	local ok, name = pcall(function()
+		return UserInputService:GetStringForKeyCode(Enum.KeyCode.ButtonA) -- as on the gamepad that is connected
+	end)
+	return ok and name == "ButtonCross"
+end
+
+local function isPng(data: string): boolean
+	return string.sub(data, 2, 4) == "PNG" and string.find(data, "IEND", -8, true) ~= nil -- the end: all of it arrived
+end
+
+local function readSheet(kind: string, sheet: Sheet): Theme
+	local folder = `{Config.IconFolder}/built-in`
+	local path = `{folder}/{sheet.file}.png`
+	if not isfile(path) or not isPng(readfile(path)) then
+		local data = (game :: any):HttpGet(`{Config.Source}/icons/{sheet.file}.png`)
+		if not isPng(data) then
+			error("the download isn't a picture", 0)
+		end
+		Config.MakeFolder(folder)
+		writefile(path, data)
+	end
+	local image = getcustomasset(path)
+	local theme: Theme = {}
+	for index, names in KINDS[kind].names do
+		local width = if sheet.widths then sheet.widths[index] else CELL
+		if width and width > 0 then -- else there is none in this theme
+			local left, top = (index - 1) % 8 * sheet.cell, (index - 1) // 8 * CELL
+			theme[names[1]] = {
+				image = image,
+				from = Vector2.new(left + (sheet.cell - width) // 2, top),
+				size = Vector2.new(width, CELL),
+				aspect = width / CELL,
+				tint = sheet.tint,
+			}
+		end
+	end
+	return theme
+end
+
+-- Files named after what they are for: A.png, Settings.png. Its pack.json can name other ones, or Roblox image IDs:
+-- { "A": "cross.png", "Settings": 123456789 }, and with "Tint": true they get the color of the text.
+-- Also returns the first thing that is wrong with it.
+local function readFolder(kind: string, name: string): (Theme, string?)
+	local folder = `{Config.IconFolder}/{KINDS[kind].folder}/{name}`
+	if not isfolder(folder) then
+		error(`there is no folder {folder}`, 0)
+	end
+	local sources: { [string]: any } = {}
+	for _, file in Config.NamesIn(folder) do
+		if Images.IsFile(file) then
+			sources[string.match(file, "^(.*)%.") :: string] = file
+		end
+	end
+	local _, list = pcall(Config.ReadJson, `{folder}/pack.json`) -- nil without one, text if it failed
+	local problem: string? = nil
+	if list ~= nil and type(list) ~= "table" then
+		problem = "its pack.json can't be read. Check the quotes, commas and brackets."
+		list = nil
+	end
+	local tint = false
+	for key, value in (list or {}) :: { [any]: any } do
+		if plain(tostring(key)) == "tint" then
+			tint = value == true
+		else
+			sources[tostring(key)] = value
+		end
+	end
+	local theme: Theme = {}
+	for key, source in sources do
+		local means = MEANS[kind][plain(key)]
+		local value = Images.Clean(source)
+		local contents = if value and value ~= "" then Images.Contents(value, folder) else {}
+		if #contents == 0 then
+			problem = problem or `the picture for "{key}" isn't there: {source}`
+		elseif kind == "Buttons" and not means then
+			problem = problem or `"{key}" isn't a button. They are A, B, X, Y, LB, RB, LT, RT, L3, R3, Up, Down, Left, Right, D-pad, Left stick and Right stick.`
+		else
+			local aspect = 1
+			if Images.IsFile(value :: string) then
+				local data = readfile(`{folder}/{value}`)
+				if isPng(data) then
+					local width, height = string.unpack(">I4I4", data, 17)
+					aspect = math.clamp((width :: any) / math.max(1, height :: any), 0.5, 3)
+				end
+			end
+			theme[if kind == "Buttons" then means else plain(key)] = {
+				image = contents[#contents], -- of an ID the thumbnail, which also works for a decal's
+				from = Vector2.zero,
+				size = Vector2.zero,
+				aspect = aspect,
+				tint = tint,
+			}
+		end
+	end
+	if not next(theme) then
+		problem = problem or "it has no .png or .jpg files, and no pack.json"
+	end
+	return theme, problem
+end
+
+-- For a dropdown: first is what comes before the library's own themes
+function Icons.Choices(kind: string, first: { any }): { any }
+	local choices, own = table.clone(first), {} :: { any }
+	for name in KINDS[kind].sheets do
+		table.insert(own, name)
+	end
+	table.sort(own, function(a: any, b: any)
+		return a > b
+	end)
+	if Icons.Folder then
+		local folder = `{Icons.Folder}/{KINDS[kind].folder}`
+		Config.MakeFolder(folder)
+		for _, name in Config.NamesIn(folder) do
+			if isfolder(`{folder}/{name}`) and not KINDS[kind].sheets[name] and not Images.IsFile(name) then
+				table.insert(own, name)
+			end
+		end
+	end
+	table.move(own, 1, #own, #choices + 1, choices)
+	return choices
+end
+
+-- Puts a picture in a label. color: the theme's, for one that is tinted; the caller fills it in
+function Icons.Show(label: ImageLabel, picture: Picture?, height: number, color: string?)
+	label.Visible = picture ~= nil
+	if picture then
+		label.Image = picture.image
+		label.ImageRectOffset, label.ImageRectSize = picture.from, picture.size
+		label.Size = UDim2.fromOffset(math.round(height * picture.aspect), height)
+		label:SetAttribute("ImageColor3", if picture.tint then color else nil)
+		if not picture.tint then
+			label.ImageColor3 = Color3.new(1, 1, 1)
+		end
+	end
+end
+
+-- keys: gamepad buttons by their KeyCode's name, or other text, with spaces between: "ButtonL1 / ButtonR1", "Q / E"
+type Hint = { keys: string, does: string?, faint: boolean? }
+type Context = {
+	look: { TabIcons: string, ButtonIcons: string },
+	changed: () -> (), -- there are other pictures now
+	skin: (root: Instance) -> (),
+	toast: (message: string, level: string?) -> (),
+}
+type Icons = {
+	Tab: (name: string, icon: string?) -> Picture?, -- nil: the script's own icon
+	Say: (keys: string) -> string, -- in words, as on the gamepad: "D-pad down + R3"
+	-- Returns what draws hints in a row. That returns whether there is a picture in them.
+	Row: (row: Frame, height: number) -> (hints: { Hint }) -> boolean,
+	Reload: () -> (), -- files may have changed
+}
+
+function Icons.New(context: Context): Icons
+	local look = context.look
+	-- By kind and name. false: not there yet, or it can't be used
+	local themes: { [string]: Theme | false } = {}
+
+	-- Read later, as it can take a while and this is asked while the panel is drawn
+	local function themeOf(kind: string, name: string, quiet: boolean?): Theme?
+		local key = `{kind}/{name}`
+		local theme = themes[key]
+		if theme == nil and Icons.Folder then
+			themes[key] = false
+			task.defer(function()
+				local sheet = KINDS[kind].sheets[name]
+				local ok, result, problem = pcall(function(): (Theme, string?)
+					if sheet then
+						return readSheet(kind, sheet), nil
+					end
+					return readFolder(kind, name)
+				end)
+				if ok then
+					themes[key] = result
+					context.changed()
+				end
+				if not quiet and (problem or not ok) then
+					context.toast(`Icon theme "{name}": {problem or result}`, "Warn")
+				end
+			end)
+		end
+		return theme or nil
+	end
+
+	local function buttonTheme(): string -- one of the sheets, for Auto and for what a folder doesn't have
+		local picked = look.ButtonIcons
+		return if KINDS.Buttons.sheets[picked] then picked elseif isPlayStation() then "PlayStation 4" else "Xbox One"
+	end
+	local function pictureOf(button: string): Picture?
+		local picked = look.ButtonIcons
+		if picked == "Text" or not MEANS.Buttons[button] then
+			return nil
+		end
+		local own = if picked == "Auto" or KINDS.Buttons.sheets[picked] then nil else themeOf("Buttons", picked)
+		if own and own[button] then
+			return own[button]
+		end
+		local theme = themeOf("Buttons", buttonTheme(), picked == "Auto")
+		return if theme then theme[button] else nil
+	end
+	local function sayOne(button: string): string
+		local special = if buttonTheme() == "PlayStation 4" then PLAYSTATION else XBOX
+		return special[button] or WORDS[button] or (string.gsub(button, "^Button", ""))
+	end
+
+	return {
+		Tab = function(name, icon)
+			local theme = if look.TabIcons == "Emoji" then nil else themeOf("Tabs", look.TabIcons)
+			if not theme then
+				return nil
+			end
+			local means = MEANS.Tabs
+			return theme[plain(name)] or theme[means[plain(name)] or ""] or theme[means[icon or ""] or ""]
+		end,
+		Say = function(keys)
+			return (string.gsub(string.gsub(keys, "%w+", sayOne), "%+", " + "))
+		end,
+		Row = function(row, height)
+			local drawn = ""
+			local found = false
+			return function(hints: { Hint }): boolean
+				-- What it will show, as text: it is asked for at every step of a resize
+				local parts: { { Picture | string } } = {}
+				local all: { any } = {}
+				local any = false
+				for _, hint in hints do
+					local keys: { Picture | string } = {}
+					for key in string.gmatch(hint.keys, "%S+") do
+						local picture = pictureOf(key)
+						any = any or picture ~= nil
+						table.insert(keys, picture or (if MEANS.Buttons[key] then sayOne(key) else key))
+						table.insert(all, if picture then { picture.image, picture.from.X, picture.from.Y } else keys[#keys])
+					end
+					table.insert(parts, keys)
+					table.insert(all, { hint.does or "", hint.faint == true })
+				end
+				local new = HttpService:JSONEncode(all)
+				if new == drawn then
+					return found
+				end
+				drawn, found = new, any
+				for _, child in row:GetChildren() do
+					if child:IsA("GuiObject") then
+						child:Destroy()
+					end
+				end
+				for index, hint in hints do
+					local fade = if hint.faint then 0.6 else 0
+					local group = Builder.Hint()
+					group.LayoutOrder = index
+					for order, key in parts[index] do
+						local item: any
+						if type(key) == "string" then
+							item = Builder.Word(key, "Text")
+							item.TextTransparency = fade
+						else
+							item = Builder.Picture()
+							Icons.Show(item, key, height, "Text")
+							item.ImageTransparency = fade
+						end
+						item.LayoutOrder = order
+						item.Parent = group
+					end
+					if hint.does then
+						local word = Builder.Word(hint.does, "Muted")
+						word.TextTransparency = fade
+						word.LayoutOrder = 100
+						word.Parent = group
+					end
+					context.skin(group)
+					group.Parent = row
+				end
+				return found
+			end
+		end,
+		Reload = function()
+			table.clear(themes)
+			context.changed()
+		end,
+	}
+end
+
+return Icons
 end)()
 
 local Cursor = (function()
@@ -4499,7 +4990,7 @@ type Context = {
 	look: { Scale: number },
 	setAside: (on: boolean) -> (), -- moves the panel out of the way
 	skin: (root: Instance) -> (),
-	color: (name: string) -> Color3,
+	icons: Icons.Icons,
 	playSound: (effect: string, always: boolean?) -> (),
 }
 type Arrange = {
@@ -4520,6 +5011,7 @@ function Arrange.New(context: Context): Arrange
 	local overlays, pad = context.overlays, context.pad
 	local at = 0 -- the picked one. It is picked again the next time
 	local ui: Builder.Arrange? = nil
+	local drawHints: (hints: { Icons.Hint }) -> boolean
 	local connection: RBXScriptConnection? = nil
 	local sticks: { [Enum.KeyCode]: Vector2 } = {}
 	local way: Enum.KeyCode? = nil -- held on the D-pad
@@ -4541,22 +5033,21 @@ function Arrange.New(context: Context): Arrange
 		local shown, pinned = entry.overlay.get("show"), entry.overlay.get("pin")
 		local state = if not shown then "Hidden" elseif pinned then "Pinned" else "Shows with the menu"
 		bar.Title.Text = `{entry.overlay.name}  ·  {at} of {#overlays.Entries}  ·  {state}`
-		local lit = context.color("Text"):ToHex()
-		local hints: { string } = {}
+		local hints: { Icons.Hint } = {}
 		local function hint(keys: string, does: string)
-			table.insert(hints, `<font color="#{lit}"><b>{keys}</b></font> {does}`)
+			table.insert(hints, { keys = keys, does = does })
 		end
 		if #overlays.Entries > 1 then
-			hint("LB / RB", "Next overlay")
+			hint("ButtonL1 / ButtonR1", "Next overlay")
 		end
-		hint("Left stick", "Move")
-		hint("D-pad", "Move a bit")
-		hint("Right stick", "Resize")
-		hint("A", if pinned then "Unpin" else "Pin")
-		hint("X", if shown then "Hide" else "Show")
-		hint("Y", "Reset place and size")
-		hint("B", "Done")
-		bar.Hints.Text = table.concat(hints, "    ")
+		hint("Thumbstick1", "Move")
+		hint("DPad", "Move a bit")
+		hint("Thumbstick2", "Resize")
+		hint("ButtonA", if pinned then "Unpin" else "Pin")
+		hint("ButtonX", if shown then "Hide" else "Show")
+		hint("ButtonY", "Reset place and size")
+		hint("ButtonB", "Done")
+		drawHints(hints)
 	end
 
 	local function pick(index: number)
@@ -4649,6 +5140,7 @@ function Arrange.New(context: Context): Arrange
 			end
 			local bar = Builder.Arrange()
 			ui = bar
+			drawHints = context.icons.Row(bar.Hints, Theme.Size.HintPicture)
 			bar.Scale.Scale = context.look.Scale / 100
 			context.skin(bar.Bar)
 			context.skin(bar.Ring)
@@ -5229,6 +5721,8 @@ type Look = {
 	BackgroundImageFit: string, -- one of Images.Fits
 	CardOpacity: number, -- percent, only over an image
 	SnapOverlays: boolean,
+	TabIcons: string, -- "Emoji", or an icon theme
+	ButtonIcons: string, -- "Auto" | "Text", or one
 }
 type Actions = {
 	Apply: () -> (),
@@ -5236,17 +5730,10 @@ type Actions = {
 	SaveTheme: (keys: { string }) -> { [string]: any },
 	LoadTheme: (keys: { string }, values: { [string]: any }) -> (),
 	ReloadImage: () -> (), -- its file may be there now, or be another one
+	ReloadIcons: () -> (),
 }
 
 local SIDES = { "Right", "Left", "Top", "Bottom" }
-
-local function makeFolder(folder: string?)
-	for _, path in if folder then { Config.Folder, folder } else {} do -- not every executor makes the outer one too
-		if not isfolder(path) then
-			makefolder(path)
-		end
-	end
-end
 
 -- options for a control that edits target[key]
 local function field(target: any, defaults: any, key: string, apply: () -> (), options: { [string]: any }): any
@@ -5732,7 +6219,9 @@ function BuiltinTabs.Sounds(
 	toast: (message: string, level: string?, seconds: number?) -> ()
 )
 	local folder = Sounds.Folder
-	makeFolder(folder)
+	if folder then
+		Config.MakeFolder(folder)
+	end
 	local function isOff(): boolean
 		return not settings.Sounds
 	end
@@ -5982,7 +6471,9 @@ function BuiltinTabs.Settings(
 	addTo(shades, "AddSlider", "RainbowSpeed", { Name = "Speed", Min = 10, Max = 300, Increment = 10, Suffix = "%", Info = "Of everything that moves. It stands still with Reduce motion on. Overlays use it too." })
 
 	local picture = tab:AddGroup({ Name = "Background image" })
-	makeFolder(Images.Folder)
+	if Images.Folder then
+		Config.MakeFolder(Images.Folder)
+	end
 	local function noImage(): boolean
 		return look.BackgroundImage == ""
 	end
@@ -6029,6 +6520,39 @@ function BuiltinTabs.Settings(
 			end,
 		})
 	end
+	if Icons.Folder then
+		local icons = tab:AddGroup({ Name = "Icons" })
+		local lists: { [string]: () -> () } = {}
+		local function pickIcons(key: string, kind: string, first: { any }, options: { [string]: any }, themes: boolean)
+			options.Options = Icons.Choices(kind, first)
+			options.Stays = function(value: any): boolean -- a folder that is gone
+				return type(value) == "string"
+			end
+			local control: any
+			if themes then
+				control = addTo(icons, "AddDropdown", key, options)
+			else
+				control = icons:AddDropdown(field(look, defaults, key, actions.Apply, options))
+			end
+			lists[key] = function()
+				control:SetOptions(Icons.Choices(kind, first))
+			end
+		end
+		pickIcons("TabIcons", "Tabs", { "Emoji" }, { Name = "Tabs", Info = "A tab that a theme has no picture for keeps its own icon" }, true)
+		if gamepad then -- not in a saved theme: it goes with the gamepad, not with the look
+			pickIcons("ButtonIcons", "Buttons", { { "Auto", "Automatic" }, "Text" }, { Name = "Gamepad buttons", Info = "What shows in the bar at the bottom, and for gamepad shortcuts, while you use a gamepad" }, false)
+		end
+		icons:AddLabel(`Your own: make a folder in {Icons.Folder}/tabs or {Icons.Folder}/buttons in the executor's workspace folder, with .png files named after the tabs (Settings.png) or the buttons (A.png, LB.png, Up.png). Then press the button.`)
+		icons:AddButton({
+			Name = "Look for new icons",
+			Callback = function()
+				for _, list in lists do
+					list()
+				end
+				actions.ReloadIcons()
+			end,
+		})
+	end
 	savedGroup(tab, "theme", "uiThemes", "Default", function()
 		return actions.SaveTheme(themed)
 	end, function(values)
@@ -6048,7 +6572,7 @@ function BuiltinTabs.Settings(
 	add("AddKeybind", "ToggleKey", { Name = "Open / close", Panel = field(look, defaults, "PadToggle", actions.Apply, {}) })
 	if gamepad then
 		add("AddDropdown", "PadFocus", { Name = "Gamepad highlight", Options = { { "Outline", "White outline" }, { "Fill", "Filled with the accent color" } } })
-		add("AddToggle", "PadTabs", { Name = "Gamepad can move onto the tabs", Info = "Off: the D-pad and stick skip the tab bar. LB / RB always switch tabs." })
+		add("AddToggle", "PadTabs", { Name = "Gamepad can move onto the tabs", Info = "Off: the D-pad and stick skip the tab bar. The shoulder buttons always switch tabs." })
 	end
 	if autoLoad then
 		add("AddToggle", "RunAgain", {
@@ -6355,6 +6879,9 @@ type WindowOptions = {
 	BackgroundImageFit: string?, -- "Fill" (default) | "Fit" | "Stretch" | "Tile"
 	CardOpacity: number?, -- percent, of what lies over a background image, default 60
 	SnapOverlays: boolean?, -- default true
+	TabIcons: string?, -- "Emoji" (default) | "Outline" | "Filled", or a folder in DrawerUI/icons/tabs
+	-- "Auto" (default) | "Xbox One" | "Xbox 360" | "PlayStation 4" | "Text", or a folder in DrawerUI/icons/buttons
+	ButtonIcons: string?,
 	Mode: string?, -- "Drawer" (default) | "Floating"
 	Edge: string?, -- "Right" (default) | "Left" | "Top" | "Bottom"
 	Tabs: string?, -- "Left" (default) | "Right" | "Top" | "Bottom"
@@ -6502,6 +7029,8 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		BackgroundImageFit = "Fill",
 		CardOpacity = 60,
 		SnapOverlays = true,
+		TabIcons = "Emoji",
+		ButtonIcons = "Auto",
 		Accent = Theme.Accent,
 		Scale = 100,
 		Radius = Theme.Radius,
@@ -7255,37 +7784,48 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 	local function sideBar(): boolean
 		return layout.Tabs == "Left" or layout.Tabs == "Right"
 	end
+	local applyLook: () -> ()
+	local icons = Icons.New({
+		look = look,
+		changed = function()
+			if not destroyed then
+				applyLook()
+			end
+		end,
+		skin = skin,
+		toast = function(message, level)
+			if not destroyed then
+				messages.Toast(message, level)
+			end
+		end,
+	})
+	local drawBar = icons.Row(shell.Hints, Theme.Size.HintPicture)
 	local function drawHints()
-		local hints: { string } = {}
-		local lit = color.Text:ToHex()
+		local hints: { Icons.Hint } = {}
 		-- aim: a floating window only listens to it while it is in use, so it is dimmed the rest of the time
 		local function hint(keys: string, does: string, aim: boolean)
-			local fade = if aim and not aimed() and not pad.Active() then 0.6 else 0
-			table.insert(
-				hints,
-				`<font transparency="{fade}"><font color="#{lit}" transparency="{fade}"><b>{keys}</b></font> {does}</font>`
-			)
+			table.insert(hints, { keys = keys, does = does, faint = aim and not aimed() and not pad.Active() })
 		end
 		local onPad = pad.Active()
 		if onPad then
-			hint("D-pad", "Move", true)
-			hint("A", "Select", true)
+			hint("DPad", "Move", true)
+			hint("ButtonA", "Select", true)
 			if favorites then
-				hint("X", "Favorite", true)
+				hint("ButtonX", "Favorite", true)
 			end
 		end
 		if #tabs > 1 and (onPad or options.TabKeys ~= false) then
-			hint(if onPad then "LB / RB" else "Q / E", "Switch tab", true)
+			hint(if onPad then "ButtonL1 / ButtonR1" else "Q / E", "Switch tab", true)
 		end
-		hint(if onPad then "B" else "Esc", "Close", true)
+		hint(if onPad then "ButtonB" else "Esc", "Close", true)
 		if onPad then
 			if look.PadToggle ~= "None" then
-				hint(Config.PadName(look.PadToggle), "Open / close", false)
+				hint(string.gsub(look.PadToggle, "%+", " + "), "Open / close", false)
 			end
 		elseif look.ToggleKey ~= "None" then
 			hint(look.ToggleKey, "Open / close", false)
 		end
-		shell.Hints.Text = table.concat(hints, "    ")
+		drawBar(hints)
 	end
 	pad = Gamepad.New({
 		drawer = drawer,
@@ -7346,9 +7886,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		look = look,
 		setAside = setAside,
 		skin = skin,
-		color = function(name)
-			return (color :: any)[name]
-		end,
+		icons = icons,
 		playSound = sounds.Play,
 	})
 
@@ -7720,7 +8258,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 			end)
 		end
 	end
-	local function applyLook()
+	function applyLook()
 		color = table.clone(Config.Palettes[look.Theme])
 		color.Accent = look.Accent
 		readSpecs()
@@ -7731,7 +8269,6 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		end
 		shell.Ring.BackgroundTransparency = if look.PadFocus == "Fill" then Theme.PadTransparency else 1
 		put(shell.RingStroke, "Color", if look.PadFocus == "Fill" then "Accent" else "Text")
-		shell.Hints.BackgroundTransparency = if hasImage then surface("Card") elseif specs.Card or specs.Background then 1 else 0 -- it can't have a gradient itself
 		keys.Bind()
 		showHandle()
 		applyLayout()
@@ -8566,8 +9103,15 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 				local panel = o.Panel
 				-- One box for both: the gamepad's buttons while one is used, else the key
 				local keyText, padText = "", ""
+				local drawPad = icons.Row(ui.Pictures, Theme.Size.HintPicture)
+				local recording = false
 				local function paint()
-					ui.Button.Text = if pad.Active() then padText else keyText
+					local onPad = pad.Active()
+					local pictures = onPad and not recording and drawPad({ { keys = string.gsub(padText, "%+", " + ") } })
+					ui.Pictures.Visible = pictures
+					if not recording then
+						ui.Button.Text = if pictures then "" elseif onPad then icons.Say(padText) else keyText
+					end
 				end
 				table.insert(padPainters, paint)
 				local element = bind(
@@ -8592,7 +9136,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 							return Config.CleanPadKey(raw, panel == nil)
 						end,
 						function(combo: string)
-							padText = Config.PadName(combo)
+							padText = combo
 							paint()
 						end
 					)
@@ -8604,10 +9148,13 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 					keys.StopRecording(nil)
 					local onPad = padElement ~= nil and pad.Active()
 					local target = if onPad then padElement :: Element<string> else element
+					recording = true
+					paint()
 					ui.Button.Text = if onPad then "Press buttons…" else "Press a key…" -- Backspace clears it
 					lightKey(true)
 					keys.Record(if onPad then "Pad" elseif panel then "Keys" else nil, ui.Button, function(combo: string?)
 						lightKey(false)
+						recording = false
 						target:Set(combo or target:Get())
 					end)
 				end)
@@ -9052,7 +9599,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		for _, other in tabs do
 			assert(other.name ~= name, `DrawerUI: there is already a tab called "{name}"`)
 		end
-		local built = Builder.Tab(name, icon)
+		local built = Builder.Tab(name)
 		local ui = built.Section
 		local card, pane = ui.Card, ui.Pane
 		built.Button.LayoutOrder = #tabs + 1
@@ -9100,7 +9647,12 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 			ui.Arrow.Text = if not collapses() then "" elseif expanded() then "▽" else "▷"
 			built.Button.BackgroundTransparency = if (specs.Background or hasImage) and not (on or hot) then 1 else 0
 			put(built.Button, "BackgroundColor3", if on or hot then "Hover" else "Background", Theme.Tween.Hover)
-			put(built.Button, "TextColor3", if on or hot then "Text" else "Muted", Theme.Tween.Hover)
+			local role = if on or hot then "Text" else "Muted"
+			put(built.Button, "TextColor3", role, Theme.Tween.Hover)
+			put(built.Caption, "TextColor3", role, Theme.Tween.Hover)
+			if built.Picture:GetAttribute("ImageColor3") then -- it is tinted
+				put(built.Picture, "ImageColor3", role, Theme.Tween.Hover)
+			end
 			built.Mark.BackgroundTransparency = if on then 0 else 1
 			-- while searching, every section with a match shows
 			card.Visible = if query ~= "" then hit else on or cols or not layout.Pages
@@ -9110,8 +9662,17 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 			local size, side = Theme.Size, layout.Tabs
 			local letter = icon or string.sub(name, 1, utf8.offset(name, 2) :: number - 1)
 			built.Button.Size = UDim2.fromOffset(tabSize.X, tabSize.Y)
-			built.Button.Text = if showName then (if icon then `{icon} {name}` else name) else letter
+			local picture = icons.Tab(name, icon)
+			built.Button.Text = if picture then "" elseif showName then (if icon then `{icon} {name}` else name) else letter
 			built.Button.TextSize = if showName then Theme.TextSize.Small else Theme.TextSize.Icon
+			built.Caption.Visible = picture ~= nil and showName
+			Icons.Show(built.Picture, picture, if showName then size.NamedPicture else size.TabPicture, "Muted")
+			Icons.Show(built.HeadPicture, picture, size.NamedPicture, "Muted")
+			skin(built.HeadPicture)
+			local indent = if picture then built.HeadPicture.Size.X.Offset + Theme.Space.Small else 0
+			built.HeadPadding.PaddingLeft = UDim.new(0, Theme.Space.Row + indent)
+			built.HeadPicture.Position = UDim2.new(0, -indent, 0.5, 0)
+			ui.Heading.Text = if icon and not picture then `{icon}  {string.upper(name)}` else string.upper(name)
 			-- the mark is on the tab's edge that faces out of the drawer; on a top bar, the one that faces the page
 			local upright = sideBar()
 			local far = if side == "Right" or side == "Top" then 1 else 0
@@ -9219,7 +9780,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		end
 		-- a function, so that the search doesn't find it
 		tab:AddLabel(function()
-			local onPad = if gamepad then " With a gamepad, press X on it." else ""
+			local onPad = if gamepad then ` With a gamepad, press {icons.Say("ButtonX")} on it.` else ""
 			return `No favorites yet. Put the mouse on a control or a group in another tab, and click the ⭐ at its left edge.{onPad}`
 		end, {
 			Hidden = function()
@@ -9397,6 +9958,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 				shownImage = ""
 				applyLook()
 			end,
+			ReloadIcons = icons.Reload,
 		}, gamepad, options.AutoLoad ~= nil, soundSettings, defaultSounds, messages.Toast)
 	end
 	window.Open = function()

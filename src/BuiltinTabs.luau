@@ -4,6 +4,7 @@ local HttpService = game:GetService("HttpService")
 
 local AutoLoad = require("./AutoLoad")
 local Config = require("./Config")
+local Icons = require("./Icons")
 local Images = require("./Images")
 local Overlays = require("./Overlays")
 local Profiles = require("./Profiles")
@@ -69,6 +70,8 @@ export type Look = {
 	BackgroundImageFit: string, -- one of Images.Fits
 	CardOpacity: number, -- percent, only over an image
 	SnapOverlays: boolean,
+	TabIcons: string, -- "Emoji", or an icon theme
+	ButtonIcons: string, -- "Auto" | "Text", or one
 }
 export type Actions = {
 	Apply: () -> (),
@@ -76,17 +79,10 @@ export type Actions = {
 	SaveTheme: (keys: { string }) -> { [string]: any },
 	LoadTheme: (keys: { string }, values: { [string]: any }) -> (),
 	ReloadImage: () -> (), -- its file may be there now, or be another one
+	ReloadIcons: () -> (),
 }
 
 local SIDES = { "Right", "Left", "Top", "Bottom" }
-
-local function makeFolder(folder: string?)
-	for _, path in if folder then { Config.Folder, folder } else {} do -- not every executor makes the outer one too
-		if not isfolder(path) then
-			makefolder(path)
-		end
-	end
-end
 
 -- options for a control that edits target[key]
 local function field(target: any, defaults: any, key: string, apply: () -> (), options: { [string]: any }): any
@@ -572,7 +568,9 @@ function BuiltinTabs.Sounds(
 	toast: (message: string, level: string?, seconds: number?) -> ()
 )
 	local folder = Sounds.Folder
-	makeFolder(folder)
+	if folder then
+		Config.MakeFolder(folder)
+	end
 	local function isOff(): boolean
 		return not settings.Sounds
 	end
@@ -822,7 +820,9 @@ function BuiltinTabs.Settings(
 	addTo(shades, "AddSlider", "RainbowSpeed", { Name = "Speed", Min = 10, Max = 300, Increment = 10, Suffix = "%", Info = "Of everything that moves. It stands still with Reduce motion on. Overlays use it too." })
 
 	local picture = tab:AddGroup({ Name = "Background image" })
-	makeFolder(Images.Folder)
+	if Images.Folder then
+		Config.MakeFolder(Images.Folder)
+	end
 	local function noImage(): boolean
 		return look.BackgroundImage == ""
 	end
@@ -869,6 +869,39 @@ function BuiltinTabs.Settings(
 			end,
 		})
 	end
+	if Icons.Folder then
+		local icons = tab:AddGroup({ Name = "Icons" })
+		local lists: { [string]: () -> () } = {}
+		local function pickIcons(key: string, kind: string, first: { any }, options: { [string]: any }, themes: boolean)
+			options.Options = Icons.Choices(kind, first)
+			options.Stays = function(value: any): boolean -- a folder that is gone
+				return type(value) == "string"
+			end
+			local control: any
+			if themes then
+				control = addTo(icons, "AddDropdown", key, options)
+			else
+				control = icons:AddDropdown(field(look, defaults, key, actions.Apply, options))
+			end
+			lists[key] = function()
+				control:SetOptions(Icons.Choices(kind, first))
+			end
+		end
+		pickIcons("TabIcons", "Tabs", { "Emoji" }, { Name = "Tabs", Info = "A tab that a theme has no picture for keeps its own icon" }, true)
+		if gamepad then -- not in a saved theme: it goes with the gamepad, not with the look
+			pickIcons("ButtonIcons", "Buttons", { { "Auto", "Automatic" }, "Text" }, { Name = "Gamepad buttons", Info = "What shows in the bar at the bottom, and for gamepad shortcuts, while you use a gamepad" }, false)
+		end
+		icons:AddLabel(`Your own: make a folder in {Icons.Folder}/tabs or {Icons.Folder}/buttons in the executor's workspace folder, with .png files named after the tabs (Settings.png) or the buttons (A.png, LB.png, Up.png). Then press the button.`)
+		icons:AddButton({
+			Name = "Look for new icons",
+			Callback = function()
+				for _, list in lists do
+					list()
+				end
+				actions.ReloadIcons()
+			end,
+		})
+	end
 	savedGroup(tab, "theme", "uiThemes", "Default", function()
 		return actions.SaveTheme(themed)
 	end, function(values)
@@ -888,7 +921,7 @@ function BuiltinTabs.Settings(
 	add("AddKeybind", "ToggleKey", { Name = "Open / close", Panel = field(look, defaults, "PadToggle", actions.Apply, {}) })
 	if gamepad then
 		add("AddDropdown", "PadFocus", { Name = "Gamepad highlight", Options = { { "Outline", "White outline" }, { "Fill", "Filled with the accent color" } } })
-		add("AddToggle", "PadTabs", { Name = "Gamepad can move onto the tabs", Info = "Off: the D-pad and stick skip the tab bar. LB / RB always switch tabs." })
+		add("AddToggle", "PadTabs", { Name = "Gamepad can move onto the tabs", Info = "Off: the D-pad and stick skip the tab bar. The shoulder buttons always switch tabs." })
 	end
 	if autoLoad then
 		add("AddToggle", "RunAgain", {

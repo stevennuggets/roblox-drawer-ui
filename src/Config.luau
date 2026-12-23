@@ -4,7 +4,7 @@ local HttpService = game:GetService("HttpService")
 
 local Shades = require("./Shades")
 
-local Config = { Version = "1.39.0" }
+local Config = { Version = "1.40.0" }
 
 local function palette(hex: { [string]: string }): { [string]: Color3 }
 	local colors = {}
@@ -59,6 +59,9 @@ Config.Theme = {
 		Dialog = 300,
 		TextLine = 18, -- of a text box with several lines
 		Hints = 28,
+		HintPicture = 18,
+		TabPicture = 20,
+		NamedPicture = 16, -- of a tab that shows its name
 		Search = 50,
 		Log = 300,
 		Toast = 300,
@@ -153,14 +156,23 @@ export type Store = {
 }
 
 local FOLDER = "DrawerUI"
-Config.Folder = FOLDER
 Config.SoundFolder = `{FOLDER}/sounds`
 Config.ImageFolder = `{FOLDER}/images`
+Config.IconFolder = `{FOLDER}/icons`
+Config.Source = `https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v{Config.Version}` -- this version's files
+
+-- One by one: not every executor makes the outer ones too
+function Config.MakeFolder(path: string)
+	for at in string.gmatch(`{path}/`, "()/") do
+		local folder = string.sub(path, 1, (at :: any) - 1)
+		if not isfolder(folder) then
+			makefolder(folder)
+		end
+	end
+end
 
 local function writeJson(path: string, value: any)
-	if not isfolder(FOLDER) then
-		makefolder(FOLDER)
-	end
+	Config.MakeFolder(FOLDER)
 	writefile(path, HttpService:JSONEncode(value))
 end
 
@@ -636,16 +648,6 @@ function Config.CleanPadKey(value: any, lone: boolean?): string?
 		end
 	end
 	return if #names > 0 then combo else nil
-end
-
--- "D-pad down + R3"
-function Config.PadName(combo: string): string
-	local names: { string } = {}
-	for name in string.gmatch(combo, "[^+]+") do
-		local way = string.match(name, "^DPad(%a+)$")
-		table.insert(names, if way then `D-pad {string.lower(way)}` else (string.gsub(name, "^Button", "")))
-	end
-	return table.concat(names, " + ")
 end
 
 -- A value in the form it is saved in

@@ -137,7 +137,7 @@ export type Shell = {
 	GuideX: Frame, -- what a dragged overlay lines up with: from top to bottom, and from left to right
 	GuideY: Frame,
 	Main: Frame,
-	Hints: TextLabel,
+	Hints: Frame,
 	Fader: CanvasGroup,
 	Grip: TextButton,
 	GripLine: Frame,
@@ -200,6 +200,49 @@ local function cornerGrip(name: string): TextButton
 				NumberSequenceKeypoint.new(1, 0),
 			}),
 		}),
+	})
+end
+
+-- For hints next to each other
+local function wrapping(alignment: Enum.HorizontalAlignment): UIListLayout
+	return list(Space.Row, {
+		FillDirection = Enum.FillDirection.Horizontal,
+		HorizontalAlignment = alignment,
+		Wraps = true,
+	})
+end
+
+-- One hint: the keys, then what they do
+function Builder.Hint(): Frame
+	return frame({
+		Name = "Hint",
+		Size = UDim2.fromOffset(0, Size.Hints),
+		AutomaticSize = Enum.AutomaticSize.X,
+	}, {
+		list(Space.Tiny, {
+			FillDirection = Enum.FillDirection.Horizontal,
+			VerticalAlignment = Enum.VerticalAlignment.Center,
+		}),
+	})
+end
+
+function Builder.Word(text: string, color: string): TextLabel
+	return label({
+		Name = "Word",
+		AutomaticSize = Enum.AutomaticSize.XY,
+		Font = if color == "Text" then Theme.FontBold else Theme.Font,
+		TextColor3 = color,
+		TextSize = Theme.TextSize.Small,
+		Text = text,
+	})
+end
+
+function Builder.Picture(): ImageLabel
+	return build(Instance.new("ImageLabel"), {
+		Name = "Picture",
+		BackgroundTransparency = 1,
+		ScaleType = Enum.ScaleType.Fit,
+		Visible = false,
 	})
 end
 
@@ -301,20 +344,18 @@ function Builder.Shell(title: string, showHints: boolean, showSearch: boolean): 
 	local divider = line(UDim2.new())
 
 	local hintHeight = if showHints then Size.Hints else 0
-	local hints = label({
+	-- Its second line is cut off, so what doesn't fit isn't there at all
+	local hints = frame({
 		Name = "Hints",
 		AnchorPoint = Vector2.new(0, 1),
 		Position = UDim2.fromScale(0, 1),
 		Size = UDim2.new(1, 0, 0, hintHeight),
 		BackgroundTransparency = 0,
 		BackgroundColor3 = "Card",
-		TextColor3 = "Muted",
-		TextSize = Theme.TextSize.Small,
-		TextXAlignment = Enum.TextXAlignment.Right,
-		TextTruncate = Enum.TextTruncate.AtEnd,
-		RichText = true,
+		Surface = "Card",
+		ClipsDescendants = true,
 		Visible = showHints,
-	}, { padding(0, Space.Row) })
+	}, { padding(0, Space.Row), wrapping(Enum.HorizontalAlignment.Right) })
 
 	local query = textBox({ Name = "Query", PlaceholderText = "Search…" })
 	local searchHeight = if showSearch then Size.Search else 0
@@ -502,9 +543,18 @@ function Builder.Card(name: string, heading: string): Card
 	return { Card = card, Stroke = stroke, Pane = pane, Heading = head, Arrow = arrow }
 end
 
-export type Tab = { Button: TextButton, Mark: Frame, Section: Card }
+-- Picture and Caption: instead of the button's text, while an icon theme has a picture for it
+export type Tab = {
+	Button: TextButton,
+	Mark: Frame,
+	Picture: ImageLabel,
+	Caption: TextLabel,
+	Section: Card,
+	HeadPicture: ImageLabel,
+	HeadPadding: UIPadding,
+}
 
-function Builder.Tab(name: string, icon: string?): Tab
+function Builder.Tab(name: string): Tab
 	local mark = frame({ Name = "Mark", BackgroundColor3 = "Accent" })
 	local tabButton = button({
 		Name = name,
@@ -515,9 +565,31 @@ function Builder.Tab(name: string, icon: string?): Tab
 		TextXAlignment = Enum.TextXAlignment.Center,
 		TextTruncate = Enum.TextTruncate.AtEnd,
 	}, { corner(), mark })
+	local picture, caption_ = Builder.Picture(), Builder.Word(name, "Muted")
+	caption_.Visible = false
+	frame({ Name = "Themed", Size = UDim2.fromScale(1, 1), ClipsDescendants = true, Parent = tabButton }, {
+		list(Space.Small, {
+			FillDirection = Enum.FillDirection.Horizontal,
+			HorizontalAlignment = Enum.HorizontalAlignment.Center,
+			VerticalAlignment = Enum.VerticalAlignment.Center,
+		}),
+		picture,
+		caption_,
+	})
 
-	local heading = if icon then `{icon}  {string.upper(name)}` else string.upper(name)
-	return { Button = tabButton, Mark = mark, Section = Builder.Card(name, heading) }
+	local section = Builder.Card(name, string.upper(name))
+	local headPicture = Builder.Picture()
+	headPicture.AnchorPoint = Vector2.new(0, 0.5)
+	headPicture.Parent = section.Heading
+	return {
+		Button = tabButton,
+		Mark = mark,
+		Picture = picture,
+		Caption = caption_,
+		Section = section,
+		HeadPicture = headPicture,
+		HeadPadding = section.Heading:FindFirstChildOfClass("UIPadding") :: UIPadding,
+	}
 end
 
 -- One control's slot in a card: a divider, the row itself, and a cover that greys it out while it's disabled
@@ -587,9 +659,6 @@ function Builder.Covers(object: GuiObject, point: Vector3): boolean
 	return point.X >= low.X and point.X <= high.X and point.Y >= low.Y and point.Y <= high.Y
 end
 
-export type Group = { Row: Frame, Heading: TextButton, Label: TextLabel, Arrow: TextLabel, Body: Frame }
-
--- Controls under a heading that folds them away
 -- Marks a favorite. It fits in the margin left of a control. White, so that the emoji keeps its own color.
 function Builder.Star(): TextButton
 	return build(Instance.new("TextButton"), {
@@ -607,6 +676,9 @@ function Builder.Star(): TextButton
 	})
 end
 
+export type Group = { Row: Frame, Heading: TextButton, Label: TextLabel, Arrow: TextLabel, Body: Frame }
+
+-- Controls under a heading that folds them away
 function Builder.Group(name: string): Group
 	local text = label({
 		Name = "Label",
@@ -894,7 +966,7 @@ function Builder.Palette(name: string): Palette
 	}
 end
 
-export type Keybind = { Row: Frame, Button: TextButton }
+export type Keybind = { Row: Frame, Button: TextButton, Pictures: Frame } -- Pictures: of gamepad buttons, instead of the text
 
 function Builder.Keybind(name: string): Keybind
 	local key = button(boxed({
@@ -903,7 +975,18 @@ function Builder.Keybind(name: string): Keybind
 		TextXAlignment = Enum.TextXAlignment.Center,
 		TextTruncate = Enum.TextTruncate.AtEnd,
 	}), { corner(), border() })
-	return { Row = column(name, { lineOf({ caption(name, Size.NamedTab + Space.Small), key }) }), Button = key }
+	local pictures = frame({
+		Name = "Pictures",
+		Size = UDim2.fromScale(1, 1),
+		ClipsDescendants = true,
+		Visible = false,
+		Parent = key,
+	}, { wrapping(Enum.HorizontalAlignment.Center) })
+	return {
+		Row = column(name, { lineOf({ caption(name, Size.NamedTab + Space.Small), key }) }),
+		Button = key,
+		Pictures = pictures,
+	}
 end
 
 -- Slider: its row is the dropdown's
@@ -1124,24 +1207,26 @@ function Builder.Overlay(name: string): Overlay
 	}
 end
 
--- A question over the whole screen
-export type Arrange = { Ring: Frame, Bar: Frame, Scale: UIScale, Title: TextLabel, Hints: TextLabel }
+export type Arrange = { Ring: Frame, Bar: Frame, Scale: UIScale, Title: TextLabel, Hints: Frame }
 
 -- For moving overlays with a gamepad: a ring around the picked one, and what each button does
 function Builder.Arrange(): Arrange
 	local stroke = border()
 	stroke.Thickness = Size.Ring
 	stroke:SetAttribute("Color", "Accent")
-	local function centered(name: string, props: { [string]: any }): TextLabel
-		props.Name = name
-		props.Size = UDim2.fromScale(1, 0)
-		props.AutomaticSize = Enum.AutomaticSize.Y
-		props.TextXAlignment = Enum.TextXAlignment.Center
-		props.TextWrapped = true
-		return label(props)
-	end
-	local title = centered("Title", { Font = Theme.FontBold })
-	local hints = centered("Hints", { RichText = true, TextColor3 = "Muted", TextSize = Theme.TextSize.Small })
+	local title = label({
+		Name = "Title",
+		Size = UDim2.fromScale(1, 0),
+		AutomaticSize = Enum.AutomaticSize.Y,
+		Font = Theme.FontBold,
+		TextXAlignment = Enum.TextXAlignment.Center,
+		TextWrapped = true,
+	})
+	local hints = frame({
+		Name = "Hints",
+		Size = UDim2.fromScale(1, 0),
+		AutomaticSize = Enum.AutomaticSize.Y,
+	}, { wrapping(Enum.HorizontalAlignment.Center) })
 	local scale = Instance.new("UIScale")
 	return {
 		Ring = frame({ Name = "ArrangeRing", ZIndex = 4 }, { corner(), stroke }),
@@ -1168,6 +1253,7 @@ function Builder.Arrange(): Arrange
 	}
 end
 
+-- A question over the whole screen
 export type Dialog = { Root: TextButton, Scale: UIScale, Cancel: TextButton, Ok: TextButton }
 
 function Builder.Dialog(question: string): Dialog

@@ -182,7 +182,7 @@ h.test(function()
 	end
 	is(tap("ButtonX"), Enum.ContextActionResult.Pass, "X is the game's until a gamepad is on a control")
 	tap("ButtonR1") -- to Main, onto its first control
-	is(string.find(screen:find("Hints").Text, "Favorite", 1, true) ~= nil, true, "the bar says so")
+	is(string.find(h.hintsIn(screen:find("Hints")), "Favorite", 1, true) ~= nil, true, "the bar says so")
 	is(tap("ButtonX"), Enum.ContextActionResult.Sink, "X")
 	is(star(main, "speed").Visible, false, "removes it")
 	tap("ButtonX")

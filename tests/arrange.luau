@@ -61,7 +61,7 @@ h.test(function()
 	local function toggleWith() input.held = { [Key.DPadDown] = true } open() input.held = {} h.frame:Fire(0.01) end
 	local function at(name) local object = window(name) return `{object.Position.X.Offset} {object.Position.Y.Offset}` end
 	local function title() local bar = screen:find("ArrangeBar") return if bar then bar:find("Title").Text else nil end
-	local function hints() return screen:find("ArrangeBar"):find("Hints").Text end
+	local function hints() return h.hintsIn(screen:find("ArrangeBar"):find("Hints")) end
 	local button
 
 	start()

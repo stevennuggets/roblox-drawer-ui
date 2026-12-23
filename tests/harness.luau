@@ -58,6 +58,7 @@ function methods.GetChildren(self) return table.clone(self.children) end
 function methods.CaptureFocus(self) self.fake.focused = true self.events.Focused:Fire() end
 function methods.ReleaseFocus(self) self.fake.focused = false self.events.FocusLost:Fire() end
 function methods.SetAttribute(self, name, value) self.attributes[name] = value end
+function methods.GetAttribute(self, name) return self.attributes[name] end
 function methods.GetAttributes(self) return self.attributes end
 function methods.GetDescendants(self)
 	local all = {}
@@ -231,6 +232,19 @@ local function is(actual, expected, what)
 		process.exit(1)
 	end
 end
+-- What a bar of hints says. A picture is its image and place in it, in brackets
+local function hintsIn(bar)
+	local all = {}
+	for _, hint in bar.children do
+		local words = {}
+		for _, item in hint.children do
+			if item.Name == "Word" then table.insert(words, item.Text)
+			elseif item.Name == "Picture" then table.insert(words, `[{string.match(item.Image, "[^/]*$")} {item.ImageRectOffset.X} {item.ImageRectOffset.Y}]`) end
+		end
+		if hint.Name == "Hint" then table.insert(all, table.concat(words, " ")) end
+	end
+	return table.concat(all, "    ")
+end
 -- A control in a folding group of a tab
 local function within(tab, group, name)
 	for _, object in tab:GetDescendants() do
@@ -247,5 +261,5 @@ end
 
 return {
 	env = env, services = services, root = root, bound = bound, input = input, gui = gui, frame = run_.RenderStepped, files = files, printed = printed,
-	loudness = loudness, played = played, chat = chat, genv = genv, run = run, key = key, click = click, open = open, within = within, is = is, test = test,
+	loudness = loudness, played = played, chat = chat, genv = genv, run = run, key = key, click = click, open = open, within = within, hintsIn = hintsIn, is = is, test = test,
 }

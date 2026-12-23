@@ -8,7 +8,7 @@ local Images = {}
 Images.Folder = if listfiles and getcustomasset and isfolder and makefolder then Config.ImageFolder else nil :: string?
 Images.Fits = { "Fill", "Fit", "Stretch", "Tile" }
 
-local function isFile(name: string): boolean
+function Images.IsFile(name: string): boolean
 	local ending = string.match(string.lower(name), "%.(%w+)$")
 	return ending == "png" or ending == "jpg" or ending == "jpeg"
 end
@@ -16,7 +16,7 @@ end
 -- "" for none, a file's name, or the ID in a link. nil if it is none of these. The file may be gone.
 function Images.Clean(value: any): string?
 	local text = tostring(value)
-	if text == "" or (isFile(text) and not string.find(text, "://", 1, true)) then
+	if text == "" or (Images.IsFile(text) and not string.find(text, "://", 1, true)) then
 		return text
 	end
 	return string.match(text, "%d%d%d%d%d+")
@@ -25,7 +25,7 @@ end
 function Images.Files(): { string }
 	local files: { string } = {}
 	for _, name in if Images.Folder then Config.NamesIn(Images.Folder) else {} do
-		if isFile(name) then
+		if Images.IsFile(name) then
 			table.insert(files, name)
 		end
 	end
@@ -33,10 +33,10 @@ function Images.Files(): { string }
 end
 
 -- What to show for a clean value, the best one first. None if it is a file that isn't there.
-function Images.Contents(value: string): { string }
-	if isFile(value) then
+function Images.Contents(value: string, folder: string?): { string }
+	if Images.IsFile(value) then
 		local ok, asset = pcall(function()
-			return getcustomasset(`{Config.ImageFolder}/{value}`)
+			return getcustomasset(`{folder or Config.ImageFolder}/{value}`)
 		end)
 		return if ok and asset then { asset } else {}
 	end

@@ -5,6 +5,7 @@ local RunService = game:GetService("RunService")
 local Builder = require("./Builder")
 local Config = require("./Config")
 local Gamepad = require("./Gamepad")
+local Icons = require("./Icons")
 local Overlays = require("./Overlays")
 
 local Theme = Config.Theme
@@ -18,7 +19,7 @@ export type Context = {
 	look: { Scale: number },
 	setAside: (on: boolean) -> (), -- moves the panel out of the way
 	skin: (root: Instance) -> (),
-	color: (name: string) -> Color3,
+	icons: Icons.Icons,
 	playSound: (effect: string, always: boolean?) -> (),
 }
 export type Arrange = {
@@ -39,6 +40,7 @@ function Arrange.New(context: Context): Arrange
 	local overlays, pad = context.overlays, context.pad
 	local at = 0 -- the picked one. It is picked again the next time
 	local ui: Builder.Arrange? = nil
+	local drawHints: (hints: { Icons.Hint }) -> boolean
 	local connection: RBXScriptConnection? = nil
 	local sticks: { [Enum.KeyCode]: Vector2 } = {}
 	local way: Enum.KeyCode? = nil -- held on the D-pad
@@ -60,22 +62,21 @@ function Arrange.New(context: Context): Arrange
 		local shown, pinned = entry.overlay.get("show"), entry.overlay.get("pin")
 		local state = if not shown then "Hidden" elseif pinned then "Pinned" else "Shows with the menu"
 		bar.Title.Text = `{entry.overlay.name}  ·  {at} of {#overlays.Entries}  ·  {state}`
-		local lit = context.color("Text"):ToHex()
-		local hints: { string } = {}
+		local hints: { Icons.Hint } = {}
 		local function hint(keys: string, does: string)
-			table.insert(hints, `<font color="#{lit}"><b>{keys}</b></font> {does}`)
+			table.insert(hints, { keys = keys, does = does })
 		end
 		if #overlays.Entries > 1 then
-			hint("LB / RB", "Next overlay")
+			hint("ButtonL1 / ButtonR1", "Next overlay")
 		end
-		hint("Left stick", "Move")
-		hint("D-pad", "Move a bit")
-		hint("Right stick", "Resize")
-		hint("A", if pinned then "Unpin" else "Pin")
-		hint("X", if shown then "Hide" else "Show")
-		hint("Y", "Reset place and size")
-		hint("B", "Done")
-		bar.Hints.Text = table.concat(hints, "    ")
+		hint("Thumbstick1", "Move")
+		hint("DPad", "Move a bit")
+		hint("Thumbstick2", "Resize")
+		hint("ButtonA", if pinned then "Unpin" else "Pin")
+		hint("ButtonX", if shown then "Hide" else "Show")
+		hint("ButtonY", "Reset place and size")
+		hint("ButtonB", "Done")
+		drawHints(hints)
 	end
 
 	local function pick(index: number)
@@ -168,6 +169,7 @@ function Arrange.New(context: Context): Arrange
 			end
 			local bar = Builder.Arrange()
 			ui = bar
+			drawHints = context.icons.Row(bar.Hints, Theme.Size.HintPicture)
 			bar.Scale.Scale = context.look.Scale / 100
 			context.skin(bar.Bar)
 			context.skin(bar.Ring)
