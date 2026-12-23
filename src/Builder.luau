@@ -1302,7 +1302,7 @@ function Builder.Dialog(question: string): Dialog
 	return { Root = root, Scale = scale, Cancel = cancel, Ok = ok }
 end
 
-export type Button = { Row: Frame, Button: TextButton, Mark: TextLabel, Spinner: Frame, Spin: UIGradient }
+export type Button = { Row: Frame, Button: TextButton, Mark: TextLabel, Spinner: Frame, Spin: UIGradient, Track: Frame, Fill: Frame }
 
 function Builder.Button(name: string): Button
 	local mark = label({
@@ -1321,11 +1321,21 @@ function Builder.Button(name: string): Button
 		Size = UDim2.fromOffset(Size.Corner, Size.Corner),
 		Visible = false,
 	}, { build(Instance.new("UICorner"), { CornerRadius = UDim.new(0.5, 0) }), ring })
+	local fill = frame({ Name = "Fill", BackgroundTransparency = 0, BackgroundColor3 = "Accent" })
+	local track = frame({
+		Name = "Track",
+		AnchorPoint = Vector2.new(0, 1),
+		Position = UDim2.new(0, 0, 1, -Space.Tiny),
+		Size = UDim2.new(1, 0, 0, Size.TabMark),
+		BackgroundTransparency = 0,
+		BackgroundColor3 = "Track",
+		Visible = false,
+	}, { fill })
 	local action = button(
 		boxed({ Name = "Action", Font = Theme.FontBold, Text = name }),
-		{ corner(), border(), padding(0, Space.Page), mark, spinner }
+		{ corner(), border(), padding(0, Space.Page), mark, spinner, track }
 	)
-	return { Row = column(name, { action }), Button = action, Mark = mark, Spinner = spinner, Spin = spin }
+	return { Row = column(name, { action }), Button = action, Mark = mark, Spinner = spinner, Spin = spin, Track = track, Fill = fill }
 end
 
 return Builder

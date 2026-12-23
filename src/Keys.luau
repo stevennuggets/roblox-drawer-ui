@@ -39,6 +39,7 @@ export type Context = {
 	onHandle: (point: Vector3) -> boolean, -- on the button that opens it
 	asking: () -> boolean,
 	cancel: () -> boolean, -- a question; false if there was none
+	clear: () -> boolean, -- the messages that stay; false if there were none
 	stepTab: (by: number) -> (),
 	hasFavorites: () -> boolean, -- there is a tab for them
 	favorite: () -> (), -- adds the control the gamepad is on, or removes it
@@ -326,7 +327,7 @@ function Keys.New(context: Context): Keys
 		elseif begin and key == Enum.KeyCode.ButtonA then
 			pad.Press()
 		elseif begin and key == Enum.KeyCode.ButtonB then
-			if not context.cancel() then
+			if not context.cancel() and not context.clear() then
 				context.show(false)
 			end
 		elseif begin and key == Enum.KeyCode.ButtonX then

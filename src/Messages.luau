@@ -21,6 +21,7 @@ export type Context = {
 	onHover: (object: GuiObject, paint: (hot: boolean) -> ()) -> (),
 	destroyed: () -> boolean,
 	asks: () -> (), -- a question is about to show
+	changed: () -> (), -- Staying may say something else now
 	playSound: (effect: string, always: boolean?) -> (),
 }
 export type Messages = {
@@ -28,6 +29,8 @@ export type Messages = {
 	Confirm: (question: string) -> boolean, -- yields
 	Asking: () -> boolean,
 	Cancel: () -> boolean, -- answers no; false if there was no question
+	Staying: () -> boolean, -- there are toasts that don't go away by themselves
+	Clear: () -> boolean, -- removes those; false if there were none
 }
 
 function Messages.New(context: Context): Messages
@@ -42,7 +45,28 @@ function Messages.New(context: Context): Messages
 		return asked ~= nil
 	end
 
+	local function staying(): { Instance }
+		local list = {}
+		for _, child in context.toasts:GetChildren() do
+			if child:IsA("TextButton") and not (child:FindFirstChild("Bar") :: Frame).Visible then -- no timer
+				table.insert(list, child)
+			end
+		end
+		return list
+	end
+
 	return {
+		Staying = function()
+			return #staying() > 0
+		end,
+		Clear = function()
+			local list = staying()
+			for _, toast in list do
+				toast:Destroy()
+			end
+			context.changed()
+			return #list > 0
+		end,
 		Asking = function()
 			return answer ~= nil
 		end,
@@ -104,9 +128,11 @@ function Messages.New(context: Context): Messages
 			ui.Button.Parent = context.toasts
 			ui.Button.Activated:Connect(function()
 				ui.Button:Destroy()
+				context.changed()
 			end)
 			local time = seconds or Theme.ToastTime
 			ui.Bar.Visible = time > 0
+			context.changed()
 			if time > 0 then
 				-- The bar's shrinking is the timer, so it runs with reduced motion too, unseen. Hovering pauses it.
 				local still = context.look.ReduceMotion or GuiService.ReducedMotionEnabled

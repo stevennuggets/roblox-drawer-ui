@@ -177,7 +177,16 @@ export type SoundOptions = {
 	Info: string?,
 }
 -- Confirm: a question to answer first
-export type ButtonOptions = { Name: string, Callback: () -> (), Confirm: string?, Disabled: Gate?, Hidden: Gate?, Info: string? }
+-- Progress: shows a bar instead of a spinner. Callback gets a function that sets how far it is, from 0 to 1.
+export type ButtonOptions = {
+	Name: string,
+	Callback: (progress: (done: number) -> ()) -> (),
+	Progress: boolean?,
+	Confirm: string?,
+	Disabled: Gate?,
+	Hidden: Gate?,
+	Info: string?,
+}
 export type BoxOptions = { Name: string, Text: string | () -> string, Disabled: Gate?, Hidden: Gate?, Info: string? }
 export type Common = { Disabled: Gate?, Hidden: Gate?, Info: string? }
 -- Open: starts unfolded; after that the saved state decides
@@ -1246,7 +1255,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		if #tabs > 1 and (onPad or options.TabKeys ~= false) then
 			hint(if onPad then "ButtonL1 / ButtonR1" else "Q / E", "Switch tab", true)
 		end
-		hint(if onPad then "ButtonB" else "Esc", "Close", true)
+		hint(if onPad then "ButtonB" else "Esc", if onPad and messages.Staying() then "Clear message" else "Close", true)
 		if onPad then
 			if look.PadToggle ~= "None" then
 				hint(string.gsub(look.PadToggle, "%+", " + "), "Open / close", false)
@@ -1332,6 +1341,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 			return destroyed
 		end,
 		asks = arrange.Stop,
+		changed = drawHints,
 		playSound = sounds.Play,
 	})
 	local logs = Logs.New({
@@ -1632,6 +1642,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		end,
 		asking = messages.Asking,
 		cancel = messages.Cancel,
+		clear = messages.Clear,
 		stepTab = stepTab,
 		hasFavorites = function()
 			return favorites ~= nil
@@ -2901,10 +2912,13 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 					local press = presses
 					-- without animations, dots instead of a spinner
 					local still = look.ReduceMotion or GuiService.ReducedMotionEnabled
-					ui.Mark.Text = if still then "…" else ""
-					ui.Spinner.Visible = not still
+					local spins = not still and not o.Progress
+					ui.Mark.Text = if o.Progress then "0%" elseif still then "…" else ""
+					ui.Fill.Size = UDim2.fromScale(0, 1)
+					ui.Track.Visible = o.Progress == true
+					ui.Spinner.Visible = spins
 					local spinning: Tween? = nil
-					if not still then
+					if spins then
 						local turning = TweenService:Create(
 							ui.Spin,
 							TweenInfo.new(0.7, Enum.EasingStyle.Linear, Enum.EasingDirection.Out, -1),
@@ -2913,8 +2927,18 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 						turning:Play()
 						spinning = turning
 					end
-					local ok, err = pcall(o.Callback)
+					local function progress(done: number)
+						if not busy or press ~= presses or done ~= done then -- too late, or 0 / 0
+							return
+						end
+						local part = math.clamp(done, 0, 1)
+						ui.Mark.Text = `{math.floor(part * 100 + 1e-6)}%`
+						tween(ui.Fill, Theme.Tween.Hover, { Size = UDim2.fromScale(part, 1) })
+					end
+					-- Only with Progress: a function that takes something else must not get it
+					local ok, err = pcall(o.Callback :: any, if o.Progress then progress else nil)
 					busy = false
+					ui.Track.Visible = false
 					ui.Spinner.Visible = false
 					if spinning then
 						spinning:Cancel()

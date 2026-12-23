@@ -376,7 +376,7 @@ local Config = (function()
 local HttpService = game:GetService("HttpService")
 
 
-local Config = { Version = "1.42.0" }
+local Config = { Version = "1.43.0" }
 
 local function palette(hex: { [string]: string }): { [string]: Color3 }
 	local colors = {}
@@ -2883,7 +2883,7 @@ function Builder.Dialog(question: string): Dialog
 	return { Root = root, Scale = scale, Cancel = cancel, Ok = ok }
 end
 
-type Button = { Row: Frame, Button: TextButton, Mark: TextLabel, Spinner: Frame, Spin: UIGradient }
+type Button = { Row: Frame, Button: TextButton, Mark: TextLabel, Spinner: Frame, Spin: UIGradient, Track: Frame, Fill: Frame }
 
 function Builder.Button(name: string): Button
 	local mark = label({
@@ -2902,11 +2902,21 @@ function Builder.Button(name: string): Button
 		Size = UDim2.fromOffset(Size.Corner, Size.Corner),
 		Visible = false,
 	}, { build(Instance.new("UICorner"), { CornerRadius = UDim.new(0.5, 0) }), ring })
+	local fill = frame({ Name = "Fill", BackgroundTransparency = 0, BackgroundColor3 = "Accent" })
+	local track = frame({
+		Name = "Track",
+		AnchorPoint = Vector2.new(0, 1),
+		Position = UDim2.new(0, 0, 1, -Space.Tiny),
+		Size = UDim2.new(1, 0, 0, Size.TabMark),
+		BackgroundTransparency = 0,
+		BackgroundColor3 = "Track",
+		Visible = false,
+	}, { fill })
 	local action = button(
 		boxed({ Name = "Action", Font = Theme.FontBold, Text = name }),
-		{ corner(), border(), padding(0, Space.Page), mark, spinner }
+		{ corner(), border(), padding(0, Space.Page), mark, spinner, track }
 	)
-	return { Row = column(name, { action }), Button = action, Mark = mark, Spinner = spinner, Spin = spin }
+	return { Row = column(name, { action }), Button = action, Mark = mark, Spinner = spinner, Spin = spin, Track = track, Fill = fill }
 end
 
 return Builder
@@ -3803,6 +3813,7 @@ type Context = {
 	onHandle: (point: Vector3) -> boolean, -- on the button that opens it
 	asking: () -> boolean,
 	cancel: () -> boolean, -- a question; false if there was none
+	clear: () -> boolean, -- the messages that stay; false if there were none
 	stepTab: (by: number) -> (),
 	hasFavorites: () -> boolean, -- there is a tab for them
 	favorite: () -> (), -- adds the control the gamepad is on, or removes it
@@ -4090,7 +4101,7 @@ function Keys.New(context: Context): Keys
 		elseif begin and key == Enum.KeyCode.ButtonA then
 			pad.Press()
 		elseif begin and key == Enum.KeyCode.ButtonB then
-			if not context.cancel() then
+			if not context.cancel() and not context.clear() then
 				context.show(false)
 			end
 		elseif begin and key == Enum.KeyCode.ButtonX then
@@ -5278,6 +5289,7 @@ type Context = {
 	onHover: (object: GuiObject, paint: (hot: boolean) -> ()) -> (),
 	destroyed: () -> boolean,
 	asks: () -> (), -- a question is about to show
+	changed: () -> (), -- Staying may say something else now
 	playSound: (effect: string, always: boolean?) -> (),
 }
 type Messages = {
@@ -5285,6 +5297,8 @@ type Messages = {
 	Confirm: (question: string) -> boolean, -- yields
 	Asking: () -> boolean,
 	Cancel: () -> boolean, -- answers no; false if there was no question
+	Staying: () -> boolean, -- there are toasts that don't go away by themselves
+	Clear: () -> boolean, -- removes those; false if there were none
 }
 
 function Messages.New(context: Context): Messages
@@ -5299,7 +5313,28 @@ function Messages.New(context: Context): Messages
 		return asked ~= nil
 	end
 
+	local function staying(): { Instance }
+		local list = {}
+		for _, child in context.toasts:GetChildren() do
+			if child:IsA("TextButton") and not (child:FindFirstChild("Bar") :: Frame).Visible then -- no timer
+				table.insert(list, child)
+			end
+		end
+		return list
+	end
+
 	return {
+		Staying = function()
+			return #staying() > 0
+		end,
+		Clear = function()
+			local list = staying()
+			for _, toast in list do
+				toast:Destroy()
+			end
+			context.changed()
+			return #list > 0
+		end,
 		Asking = function()
 			return answer ~= nil
 		end,
@@ -5361,9 +5396,11 @@ function Messages.New(context: Context): Messages
 			ui.Button.Parent = context.toasts
 			ui.Button.Activated:Connect(function()
 				ui.Button:Destroy()
+				context.changed()
 			end)
 			local time = seconds or Theme.ToastTime
 			ui.Bar.Visible = time > 0
+			context.changed()
 			if time > 0 then
 				-- The bar's shrinking is the timer, so it runs with reduced motion too, unseen. Hovering pauses it.
 				local still = context.look.ReduceMotion or GuiService.ReducedMotionEnabled
@@ -6821,7 +6858,16 @@ type SoundOptions = {
 	Info: string?,
 }
 -- Confirm: a question to answer first
-type ButtonOptions = { Name: string, Callback: () -> (), Confirm: string?, Disabled: Gate?, Hidden: Gate?, Info: string? }
+-- Progress: shows a bar instead of a spinner. Callback gets a function that sets how far it is, from 0 to 1.
+type ButtonOptions = {
+	Name: string,
+	Callback: (progress: (done: number) -> ()) -> (),
+	Progress: boolean?,
+	Confirm: string?,
+	Disabled: Gate?,
+	Hidden: Gate?,
+	Info: string?,
+}
 type BoxOptions = { Name: string, Text: string | () -> string, Disabled: Gate?, Hidden: Gate?, Info: string? }
 type Common = { Disabled: Gate?, Hidden: Gate?, Info: string? }
 -- Open: starts unfolded; after that the saved state decides
@@ -7890,7 +7936,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		if #tabs > 1 and (onPad or options.TabKeys ~= false) then
 			hint(if onPad then "ButtonL1 / ButtonR1" else "Q / E", "Switch tab", true)
 		end
-		hint(if onPad then "ButtonB" else "Esc", "Close", true)
+		hint(if onPad then "ButtonB" else "Esc", if onPad and messages.Staying() then "Clear message" else "Close", true)
 		if onPad then
 			if look.PadToggle ~= "None" then
 				hint(string.gsub(look.PadToggle, "%+", " + "), "Open / close", false)
@@ -7976,6 +8022,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 			return destroyed
 		end,
 		asks = arrange.Stop,
+		changed = drawHints,
 		playSound = sounds.Play,
 	})
 	local logs = Logs.New({
@@ -8276,6 +8323,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		end,
 		asking = messages.Asking,
 		cancel = messages.Cancel,
+		clear = messages.Clear,
 		stepTab = stepTab,
 		hasFavorites = function()
 			return favorites ~= nil
@@ -9545,10 +9593,13 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 					local press = presses
 					-- without animations, dots instead of a spinner
 					local still = look.ReduceMotion or GuiService.ReducedMotionEnabled
-					ui.Mark.Text = if still then "…" else ""
-					ui.Spinner.Visible = not still
+					local spins = not still and not o.Progress
+					ui.Mark.Text = if o.Progress then "0%" elseif still then "…" else ""
+					ui.Fill.Size = UDim2.fromScale(0, 1)
+					ui.Track.Visible = o.Progress == true
+					ui.Spinner.Visible = spins
 					local spinning: Tween? = nil
-					if not still then
+					if spins then
 						local turning = TweenService:Create(
 							ui.Spin,
 							TweenInfo.new(0.7, Enum.EasingStyle.Linear, Enum.EasingDirection.Out, -1),
@@ -9557,8 +9608,18 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 						turning:Play()
 						spinning = turning
 					end
-					local ok, err = pcall(o.Callback)
+					local function progress(done: number)
+						if not busy or press ~= presses or done ~= done then -- too late, or 0 / 0
+							return
+						end
+						local part = math.clamp(done, 0, 1)
+						ui.Mark.Text = `{math.floor(part * 100 + 1e-6)}%`
+						tween(ui.Fill, Theme.Tween.Hover, { Size = UDim2.fromScale(part, 1) })
+					end
+					-- Only with Progress: a function that takes something else must not get it
+					local ok, err = pcall(o.Callback :: any, if o.Progress then progress else nil)
 					busy = false
+					ui.Track.Visible = false
 					ui.Spinner.Visible = false
 					if spinning then
 						spinning:Cancel()

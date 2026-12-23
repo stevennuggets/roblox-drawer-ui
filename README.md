@@ -3,7 +3,7 @@
 A slide-in settings drawer for Roblox scripts, ported from [userscript-drawer-ui](https://github.com/stevennuggets/userscript-drawer-ui). One file, loaded with `loadstring`.
 
 ```lua
-local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.42.0/dist/DrawerUI.lua"))()
+local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.43.0/dist/DrawerUI.lua"))()
 
 local Window = DrawerUI:CreateWindow({ Title = "My menu", Store = DrawerUI.FileStore("my-menu") })
 local Main = Window:AddTab({ Name = "Main", Icon = "🏠" })
@@ -133,14 +133,14 @@ Over a floating window, Q / E, B and Escape only count while the mouse is on it,
 
 ### Gamepad
 
-D-pad down + a press of the right stick (R3) opens and closes the panel. To choose other buttons, open Settings with the gamepad and press A on Open / close. With several scripts running, they open the one started last, so give each its own. The D-pad or left stick moves, A selects, B closes, and LB / RB switch tabs. B also cancels a question. Y (Triangle) removes the gamepad button of the shortcut it is on, except the one that opens the panel. While you choose new buttons, Y is one of them. Left and right change a slider or dropdown; on a range slider, A switches between its two ends. Neither stick moves the character or the camera meanwhile. Roblox's own gamepad navigation is off while the panel is open, and goes on where it was afterwards. The key and the buttons that open the panel also work while a game's menu uses that navigation.
+D-pad down + a press of the right stick (R3) opens and closes the panel. To choose other buttons, open Settings with the gamepad and press A on Open / close. With several scripts running, they open the one started last, so give each its own. The D-pad or left stick moves, A selects, B closes, and LB / RB switch tabs. B also cancels a question, and clears the messages that stay before it closes the panel. Y (Triangle) removes the gamepad button of the shortcut it is on, except the one that opens the panel. While you choose new buttons, Y is one of them. Left and right change a slider or dropdown; on a range slider, A switches between its two ends. Neither stick moves the character or the camera meanwhile. Roblox's own gamepad navigation is off while the panel is open, and goes on where it was afterwards. The key and the buttons that open the panel also work while a game's menu uses that navigation.
 
 A floating window that was opened with the mouse leaves the gamepad to the game. Open it with the gamepad to control it.
 
 ### Messages and overlays
 
 ```lua
-Window:Toast("Saved", "Success") -- level: "Info", "Success", "Warn", "Error"; third argument: seconds, 0 stays until clicked
+Window:Toast("Saved", "Success") -- level: "Info", "Success", "Warn", "Error"; third argument: seconds, 0 stays until clicked, or until B is pressed on a gamepad
 Window:Log("Loaded 12 items") -- same levels; the last 500 lines, in memory only
 Window:AddPerformanceOverlay() -- FPS, frame times, memory
 Window:AddOverlay({ Name = "Clock", Text = function() return os.date("%X") end, Pinned = true })
@@ -265,7 +265,7 @@ The built-in sounds are `Click`, `Soft click`, `Bright click`, `Metal click`, `S
 | `AddPalette` | `Default` (a list of `Color3`), `Max` (12) |
 | `AddKeybind` | `Default` (an `Enum.KeyCode`, `Enum.UserInputType.MouseButton2`, or text like `"Alt+Shift+T"`, `"MouseButton2"` or `"None"`), `Pad` (gamepad buttons that do the same, such as `"ButtonL2"` or `"ButtonL1+ButtonX"`; `"None"` if left out), `Pressed` and `Released` (run when it goes down and up). Its value is the text. `:IsHeld()` tells whether it is down now, on either. The box shows and sets the gamepad's buttons while the panel is used with a gamepad, else the key. To set the left mouse button, click the box, then click it again. The buttons are saved as `<Flag>.pad`. A key without Shift, Ctrl or Alt also works while one of those is held. |
 | `AddSound` | `Default` (a name from the [built-in sounds](#sounds-of-your-script), a Roblox sound ID, or a file in `DrawerUI/sounds`; `"Ping"` if left out), `Volume` (percent, 0 to 200; 100 if left out). `:Play()` plays it, unless it is greyed out. Its value is what the user picked, or `""` for the default. The volume is saved as `<Flag>.volume`. |
-| `AddButton` | `Callback` (may yield: shows a spinner, then ✅ or ❌), `Confirm` (a question to answer first) |
+| `AddButton` | `Callback` (may yield: shows a spinner, then ✅ or ❌), `Progress` (`true`: a bar and a percentage instead of the spinner; `Callback` gets a function that sets them, from 0 to 1), `Confirm` (a question to answer first) |
 | `AddBox` | `Text`: a dark box for longer text, or a function returning it |
 | `AddLabel(text, options)` | text, or a function returning it |
 | `AddLog()` | the log viewer, if you want it outside its own tab |
@@ -401,7 +401,7 @@ My script:
 Every built-in tab, with one control as an example. Fill in the tabs in the middle.
 
 ```lua
-local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.42.0/dist/DrawerUI.lua"))()
+local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.43.0/dist/DrawerUI.lua"))()
 
 local Window = DrawerUI:CreateWindow({
 	Title = "My script", -- unique per script: running it again replaces the window with this title
@@ -462,6 +462,7 @@ local Hold = Main:AddKeybind({ Name = "Hold to run", Default = "MouseButton2", P
 local HitSound = Main:AddSound({ Name = "Hit sound", Default = "Ping", Volume = 100, Flag = "hitSound" })  -- HitSound:Play() when it should be heard
 Main:AddTextbox({ Name = "Name", Placeholder = "Anyone", MaxLength = 40, Flag = "name" })              -- text; Rows = 4 for several lines
 Main:AddButton({ Name = "Run now", Callback = function() task.wait(1) Window:Toast("Done", "Success") end }) -- a spinner while it runs
+Main:AddButton({ Name = "Collect all", Progress = true, Callback = function(progress) for i = 1, 10 do task.wait(0.2) progress(i / 10) end end }) -- a progress bar
 Main:AddButton({ Name = "Clear", Confirm = "Really clear everything?", Callback = function() end })
 Main:AddBox({ Name = "Result", Text = function() return "Any longer text" end })
 Main:AddLabel(function() return if Switch:Get() then "It is on" else "It is off" end)
@@ -499,7 +500,7 @@ Mode:SetOptions({ "c", "d" }) -- change a dropdown's options later
 - If a `Text` function errors, its label shows ⚠ and the error. If a `Disabled` function errors, its control is greyed out. If a `Hidden` function errors, its control shows.
 - Use `Disabled` for what the user can turn on again nearby, and `Hidden` for what makes no sense right now, such as the options of a mode that isn't picked.
 - Keep `Text`, `Disabled`, `Hidden` and `Format` functions quick and without waiting. They run after every change, and an overlay's text also once a second.
-- A button's `Callback` may wait or error: the button shows a spinner, and an error goes to a toast and the log.
+- A button's `Callback` may wait or error: the button shows a spinner, and an error goes to a toast and the log. If it takes several seconds and its steps can be counted, set `Progress = true` and call `progress(done / total)` after each step.
 - Don't use a textbox for passwords or keys: values are saved as plain text.
 
 ### Moving from another library
@@ -539,6 +540,7 @@ Settings saved by the other library aren't read. The user sets them once more, o
 
 A script keeps the version in its loadstring line until you change that line. From 1.6 or older, that line has `main` in it and always loads the newest version: replace it with the template's. When you update, check these:
 
+- **1.43:** none. New: a button can show a progress bar (`Progress = true`), and B on a gamepad clears messages that stay.
 - **1.42:** none. New: Y removes a gamepad shortcut. The menu keeps Y from the game while the gamepad is on a shortcut that has one.
 - **1.41:** none. New: more icon themes, also for keys and the mouse.
 - **1.40:** none. New: icon themes for the tabs and the gamepad's buttons. The buttons now show as pictures; Settings, Icons has Text for the words from before.
