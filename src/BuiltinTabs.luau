@@ -240,37 +240,24 @@ function BuiltinTabs.Profiles(tab: any, profiles: Profiles.Profiles, toast: (mes
 	tab:AddLabel("Changes are saved to the current profile as you make them. The panel's own theme, size, sounds and layout are the same in every profile.")
 end
 
--- What is above the overlays in their tab
-function BuiltinTabs.Overlays(tab: any, look: Look, defaults: Look)
-	tab:AddLabel("Small windows over the game. While this panel is open, drag them to move them, and put the mouse on one for its buttons and the corner that resizes it. Pinned ones stay when the panel closes, and clicks go through them. Open an overlay's \"look\" to change its text, colors and size.")
-	tab:AddToggle(field(look, defaults, "SnapOverlays", function() end, { -- read while one is dragged
-		Name = "Snap into place",
-		Info = "An overlay you drag jumps to the edges and the middle of the screen, and lines up with the other overlays",
-	}))
-end
-
 local function outlineSize(value: number): string
 	return if value == 0 then "Off" else `{value}px`
 end
 
--- The controls of one overlay. all: every overlay of the script, also ones that are added later.
-function BuiltinTabs.Overlay(tab: any, overlay: Overlays.Overlay, all: { Overlays.Overlay })
-	local shown: { [string]: any } = {}
-	local function add(where: any, method: string, key: string, options: { [string]: any })
-		options.Default = overlay.get(key)
-		options.Callback = function(value: any)
-			overlay.set(key, value)
-		end
-		shown[key] = where[method](where, options)
+-- The options of a control for one thing of a look
+local function bound(overlay: Overlays.Look, key: string, options: { [string]: any }): { [string]: any }
+	options.Default = overlay.get(key)
+	options.Callback = function(value: any)
+		overlay.set(key, value)
 	end
-	local function isHidden(): boolean
-		return not overlay.get("show")
-	end
-	local row = tab:AddRow()
-	add(row, "AddToggle", "show", { Name = overlay.name })
-	add(row, "AddToggle", "pin", { Name = "Pinned", Disabled = isHidden })
+	return options
+end
 
-	local group = tab:AddGroup({ Name = `{overlay.name}: look`, Disabled = isHidden })
+-- Controls that change a look, and follow it. shown: other ones that are there already, by key
+local function lookControls(group: any, overlay: Overlays.Look, shown: { [string]: any })
+	local function add(where: any, method: string, key: string, options: { [string]: any })
+		shown[key] = where[method](where, bound(overlay, key, options))
+	end
 	local function slider(where: any, key: string, name: string, suffix: string)
 		local options: any = table.clone(Config.OverlayNumbers[key])
 		options.Name, options.Suffix = name, suffix
@@ -329,24 +316,6 @@ function BuiltinTabs.Overlay(tab: any, overlay: Overlays.Overlay, all: { Overlay
 	add(outline, "AddToggle", "Border", { Name = "Show the outline" })
 	slider(outline, "BorderOpacity", "Outline opacity", "%")
 	colors(outline, "Outline", "BorderStyle", "BorderColor")
-	local buttons = group:AddRow()
-	buttons:AddButton({
-		Name = "Use this look for all",
-		Disabled = function()
-			return #all < 2
-		end,
-		Callback = function()
-			for _, other in all do
-				for _, key in Config.OverlayLook do
-					if key ~= "Lines" then
-						other.set(key, overlay.get(key))
-					end
-				end
-			end
-		end,
-	})
-	buttons:AddButton({ Name = "Reset its look", Callback = overlay.resetLook })
-	buttons:AddButton({ Name = "Reset its position", Callback = overlay.resetPosition })
 
 	overlay.onChange = function()
 		for key, control in shown do
@@ -357,6 +326,42 @@ function BuiltinTabs.Overlay(tab: any, overlay: Overlays.Overlay, all: { Overlay
 			end
 		end
 	end
+end
+
+-- What is above the overlays in their tab
+function BuiltinTabs.Overlays(tab: any, look: Look, defaults: Look, all: Overlays.Look)
+	tab:AddLabel("Small windows over the game. While this panel is open, drag them to move them, and put the mouse on one for its buttons and the corner that resizes it. Pinned ones stay when the panel closes, and clicks go through them. \"All overlays: look\" changes the text, colors and size of all of them at once. After that, each one's own \"look\" can still make it different.")
+	tab:AddToggle(field(look, defaults, "SnapOverlays", function() end, { -- read while one is dragged
+		Name = "Snap into place",
+		Info = "An overlay you drag jumps to the edges and the middle of the screen, and lines up with the other overlays",
+	}))
+	local group = tab:AddGroup({ Name = `{all.name}: look` })
+	lookControls(group, all, {})
+	group:AddButton({ Name = "Reset the look of all", Info = "Also of the ones you made different", Callback = all.resetLook })
+end
+
+-- The controls of one overlay. all: every overlay, also the ones added later
+function BuiltinTabs.Overlay(tab: any, overlay: Overlays.Overlay, all: { Overlays.Overlay })
+	local function isHidden(): boolean
+		return not overlay.get("show")
+	end
+	local row = tab:AddRow()
+	local shown = {
+		show = row:AddToggle(bound(overlay, "show", { Name = overlay.name })),
+		pin = row:AddToggle(bound(overlay, "pin", { Name = "Pinned", Disabled = isHidden })),
+	}
+	local group = tab:AddGroup({ Name = `{overlay.name}: look`, Disabled = isHidden })
+	lookControls(group, overlay, shown)
+	local buttons = group:AddRow()
+	buttons:AddButton({
+		Name = "Use this look for all",
+		Disabled = function()
+			return #all < 2
+		end,
+		Callback = overlay.useForAll,
+	})
+	buttons:AddButton({ Name = "Reset its look", Info = "Back to the look of all overlays, or to how the script made it", Callback = overlay.resetLook })
+	buttons:AddButton({ Name = "Reset its position", Callback = overlay.resetPosition })
 end
 
 -- forget: makes a flag not saved any more

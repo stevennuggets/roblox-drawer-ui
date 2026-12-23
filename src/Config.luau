@@ -4,7 +4,7 @@ local HttpService = game:GetService("HttpService")
 
 local Shades = require("./Shades")
 
-local Config = { Version = "1.32.0" }
+local Config = { Version = "1.33.0" }
 
 local function palette(hex: { [string]: string }): { [string]: Color3 }
 	local colors = {}
@@ -135,6 +135,7 @@ export type Saved = {
 	minimized: boolean, -- this and fade: only while floating
 	fade: boolean,
 	overlays: { [string]: OverlayState }, -- by name
+	overlayLook: OverlayState, -- of all of them
 	sections: { [string]: boolean }, -- open or collapsed, by tab name, or "tab/group"
 	profile: string, -- the one in use
 	profiles: { [string]: { [string]: any } }, -- the values of the script's own controls, by flag
@@ -241,6 +242,16 @@ end
 -- Whatever a store returned, in the right shape
 function Config.CleanSaved(raw: any): Saved
 	local saved: any = if type(raw) == "table" then raw else {}
+	local function keepLook(from: { [string]: any }, into: OverlayState)
+		for _, key in Config.OverlayLook do
+			into[key] = Config.Encode(Config.CleanOverlay(key, from[key]))
+		end
+	end
+	local overlayLook: OverlayState = {}
+	if type(saved.overlayLook) == "table" then
+		keepLook(saved.overlayLook, overlayLook)
+		overlayLook.Lines = nil -- only one overlay has them
+	end
 	local overlays: { [string]: OverlayState } = {}
 	for name, state in if type(saved.overlays) == "table" then saved.overlays else {} do
 		if type(name) == "string" and type(state) == "table" then
@@ -251,9 +262,7 @@ function Config.CleanSaved(raw: any): Saved
 				x = if point then point.x else nil,
 				y = if point then point.y else nil,
 			}
-			for _, key in Config.OverlayLook do
-				kept[key] = Config.Encode(Config.CleanOverlay(key, state[key]))
-			end
+			keepLook(state, kept)
 			overlays[name] = kept
 		end
 	end
@@ -283,6 +292,7 @@ function Config.CleanSaved(raw: any): Saved
 		minimized = saved.minimized == true,
 		fade = saved.fade == true,
 		overlays = overlays,
+		overlayLook = overlayLook,
 		sections = sections,
 		profile = profile,
 		profiles = profiles,

@@ -938,6 +938,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		gui = gui,
 		container = shell.Overlays,
 		saved = saved.overlays,
+		look = saved.overlayLook,
 		isOpen = function()
 			return isOpen
 		end,
@@ -2776,6 +2777,9 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		end
 	end
 	table.insert(painters, function() -- another theme has other colors
+		if overlays.All.onChange then
+			overlays.All.onChange()
+		end
 		for _, overlay in overlayList do
 			if overlay.onChange then
 				overlay.onChange()
@@ -2794,7 +2798,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 	window.AddOverlaysTab = function()
 		local tab = addTab(nil, { Name = "Overlays", Icon = "📊" })
 		overlaysTab = tab
-		BuiltinTabs.Overlays(tab, look, defaultLook)
+		BuiltinTabs.Overlays(tab, look, defaultLook, overlays.All)
 		for _, overlay in overlayList do
 			BuiltinTabs.Overlay(tab, overlay, overlayList)
 		end

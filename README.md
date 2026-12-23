@@ -3,7 +3,7 @@
 A slide-in settings drawer for Roblox scripts, ported from [userscript-drawer-ui](https://github.com/stevennuggets/userscript-drawer-ui). One file, loaded with `loadstring`.
 
 ```lua
-local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.32.0/dist/DrawerUI.lua"))()
+local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.33.0/dist/DrawerUI.lua"))()
 
 local Window = DrawerUI:CreateWindow({ Title = "My menu", Store = DrawerUI.FileStore("my-menu") })
 local Main = Window:AddTab({ Name = "Main", Icon = "🏠" })
@@ -105,7 +105,7 @@ Methods:
 Call the built-in tabs last, so they come after your own:
 
 - **Logs:** what `Window:Log` wrote, with a filter, copy and clear.
-- **Overlays:** switches to show and pin each overlay, snapping, and each one's look: text size, width, height, alignment, bold, name, and the colors, gradient or rainbow and opacity of its text, text outline, background and outline. For the performance overlay also what it shows.
+- **Overlays:** switches to show and pin each overlay, snapping, and the look of all of them or of each one: text size, width, height, alignment, bold, name, and the colors, gradient or rainbow and opacity of its text, text outline, background and outline. For the performance overlay also what it shows.
 - **Layout:** drawer or floating window, edge, tab bar side, tab sizes and names, one page per tab or one long list, pane sizes, width and height, faded opacity.
 - **Profiles:** switch between sets of settings; make, rename, delete, export and import them.
 - **Sounds:** pick a sound pack, or the sound of each effect, from a list or your own.
@@ -143,7 +143,7 @@ An overlay is a small window over the game. Its text function runs once a second
 
 While the panel is open, the user drags an overlay to move it. It snaps to the edges and the middle of the screen, and to other overlays. With the mouse on it, it shows its buttons and a corner that resizes it (double-click there for its own size). The buttons lie over the text, so nothing moves when the panel opens or closes.
 
-The user can change each overlay's look in the Overlays tab. What it starts with:
+In the Overlays tab, the user changes the look of all overlays at once, also of ones the script adds later, or of one of them. The last change counts. What an overlay starts with:
 
 | Option | Default |
 |---|---|
@@ -355,7 +355,7 @@ My script:
 Every built-in tab, with one control as an example. Fill in the tabs in the middle.
 
 ```lua
-local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.32.0/dist/DrawerUI.lua"))()
+local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.33.0/dist/DrawerUI.lua"))()
 
 local Window = DrawerUI:CreateWindow({
 	Title = "My script", -- unique per script: running it again replaces the window with this title
@@ -489,6 +489,7 @@ Settings saved by the other library aren't read. The user sets them once more, o
 
 A script keeps the version in its loadstring line until you change that line. From 1.6 or older, that line has `main` in it and always loads the newest version: replace it with the template's. When you update, check these:
 
+- **1.33:** none. New: one look for all overlays at once, in the Overlays tab.
 - **1.32:** none. New: moving gradients, shine, pulse, more rainbows, colors for each letter, and text outlines. An overlay's name now has the look of its text.
 - **1.31:** none. New: gradients and a rainbow for the panel and for overlays, off at first. Overlays snap, can be resized with the mouse, and show their buttons only with the mouse on them.
 - **1.30:** none. New: the user can change each overlay's look in the Overlays tab, and a script can set how it starts.

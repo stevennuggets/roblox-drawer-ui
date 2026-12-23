@@ -374,7 +374,7 @@ local Config = (function()
 local HttpService = game:GetService("HttpService")
 
 
-local Config = { Version = "1.32.0" }
+local Config = { Version = "1.33.0" }
 
 local function palette(hex: { [string]: string }): { [string]: Color3 }
 	local colors = {}
@@ -505,6 +505,7 @@ type Saved = {
 	minimized: boolean, -- this and fade: only while floating
 	fade: boolean,
 	overlays: { [string]: OverlayState }, -- by name
+	overlayLook: OverlayState, -- of all of them
 	sections: { [string]: boolean }, -- open or collapsed, by tab name, or "tab/group"
 	profile: string, -- the one in use
 	profiles: { [string]: { [string]: any } }, -- the values of the script's own controls, by flag
@@ -611,6 +612,16 @@ end
 -- Whatever a store returned, in the right shape
 function Config.CleanSaved(raw: any): Saved
 	local saved: any = if type(raw) == "table" then raw else {}
+	local function keepLook(from: { [string]: any }, into: OverlayState)
+		for _, key in Config.OverlayLook do
+			into[key] = Config.Encode(Config.CleanOverlay(key, from[key]))
+		end
+	end
+	local overlayLook: OverlayState = {}
+	if type(saved.overlayLook) == "table" then
+		keepLook(saved.overlayLook, overlayLook)
+		overlayLook.Lines = nil -- only one overlay has them
+	end
 	local overlays: { [string]: OverlayState } = {}
 	for name, state in if type(saved.overlays) == "table" then saved.overlays else {} do
 		if type(name) == "string" and type(state) == "table" then
@@ -621,9 +632,7 @@ function Config.CleanSaved(raw: any): Saved
 				x = if point then point.x else nil,
 				y = if point then point.y else nil,
 			}
-			for _, key in Config.OverlayLook do
-				kept[key] = Config.Encode(Config.CleanOverlay(key, state[key]))
-			end
+			keepLook(state, kept)
 			overlays[name] = kept
 		end
 	end
@@ -653,6 +662,7 @@ function Config.CleanSaved(raw: any): Saved
 		minimized = saved.minimized == true,
 		fade = saved.fade == true,
 		overlays = overlays,
+		overlayLook = overlayLook,
 		sections = sections,
 		profile = profile,
 		profiles = profiles,
@@ -3712,6 +3722,7 @@ type Context = {
 	gui: ScreenGui,
 	container: Frame, -- where they line up until dragged
 	saved: { [string]: Config.OverlayState },
+	look: Config.OverlayState, -- of all of them
 	isOpen: () -> boolean,
 	place: (object: GuiObject, point: Config.Point) -> (),
 	draggable: (
@@ -3732,17 +3743,23 @@ type Context = {
 	shades: Shades.Shades,
 	save: () -> (),
 }
-type Overlay = {
+-- What has a look: an overlay, or all of them together
+type Look = {
 	name: string,
-	get: (key: string) -> any, -- "show" | "pin" | one of Config.OverlayLook
+	get: (key: string) -> any, -- one of Config.OverlayLook, and for an overlay "show" | "pin"
 	set: (key: string, value: any) -> (),
 	resetLook: () -> (),
-	resetPosition: () -> (),
 	onChange: (() -> ())?, -- the controls in the Overlays tab follow
+}
+type Overlay = Look & {
+	resetPosition: () -> (),
+	useForAll: () -> (), -- gives all of them its look
 }
 type Overlays = {
 	Add: (options: Options) -> Overlay,
 	AddPerformance: (options: First?) -> Overlay,
+	-- One look for all. What is changed here counts for every overlay, until it is changed on one.
+	All: Look,
 	Layout: () -> (), -- the panel opened, closed or moved
 	Update: () -> (), -- texts
 	Reset: () -> (),
@@ -3771,6 +3788,30 @@ function Overlays.Snap(at: number, length: number, screen: number, others: { { n
 	return math.round(best)
 end
 
+-- The usual look. The colors that are not in it are the theme's.
+local LOOK: { [string]: any } = {
+	TextSize = Config.Theme.TextSize.Small,
+	Width = Config.Theme.Size.Overlay,
+	Height = 0,
+	Opacity = 90,
+	Align = "Left",
+	Bold = false,
+	Border = true,
+	BorderOpacity = 100,
+	Title = false,
+	TextStyle = "Solid",
+	TextLetters = false,
+	TextColor2 = Color3.fromHex("#b44dff"),
+	BackgroundStyle = "Solid",
+	Background2 = Color3.fromHex("#1d0a2e"),
+	BorderStyle = "Solid",
+	BorderColor2 = Color3.fromHex("#b44dff"),
+	TextOutline = 0,
+	TextOutlineOpacity = 100,
+	TextOutlineStyle = "Solid",
+	TextOutlineColor = Color3.new(),
+	TextOutlineColor2 = Color3.fromHex("#b44dff"),
+}
 local THEMES = { TextColor = "Text", Background = "Background", BorderColor = "Border", TextOutlineColor = "TextOutline" } -- their names in the theme, if it has them
 
 function Overlays.New(context: Context): Overlays
@@ -3838,37 +3879,66 @@ function Overlays.New(context: Context): Overlays
 		update()
 	end
 
+	local shared = context.look
+	-- The first of the states that has it, else what it is without
+	local function read(key: string, states: { Config.OverlayState }, defaults: { [string]: any }): any
+		for _, state in states do
+			if state[key] ~= nil then
+				return if key == "show" or key == "pin" then state[key] else Config.CleanOverlay(key, state[key])
+			end
+		end
+		return if defaults[key] == nil and THEMES[key] then context.color(THEMES[key]) else defaults[key]
+	end
+	local all: Look
+	local function changedAll()
+		context.save()
+		layoutAll()
+		for _, entry in entries do
+			if entry.overlay.onChange then
+				entry.overlay.onChange()
+			end
+		end
+		if all.onChange then
+			all.onChange()
+		end
+	end
+	local function share(key: string, value: any) -- value: as it is saved
+		shared[key] = value
+		for _, state in context.saved do
+			state[key] = nil
+		end
+	end
+	all = {
+		name = "All overlays",
+		get = function(key)
+			return read(key, { shared }, LOOK)
+		end,
+		set = function(key, value)
+			local new = Config.Encode(value)
+			if not Config.Same(Config.Encode(all.get(key)), new) then
+				share(key, new)
+				changedAll()
+			end
+		end,
+		resetLook = function()
+			for _, key in Config.OverlayLook do
+				if key ~= "Lines" then
+					share(key, nil)
+				end
+			end
+			changedAll()
+		end,
+		onChange = nil :: (() -> ())?,
+	}
+
 	local function add(options: Options): Entry
 		local name = options.Name
 		for _, other in entries do
 			assert(other.overlay.name ~= name, `DrawerUI: there is already an overlay called "{name}"`)
 		end
 		local ui = Builder.Overlay(name)
-		local defaults: { [string]: any } = {
-			show = options.Show ~= false,
-			pin = options.Pinned == true,
-			TextSize = Config.Theme.TextSize.Small,
-			Width = Config.Theme.Size.Overlay,
-			Height = 0,
-			Opacity = 90,
-			Align = "Left",
-			Bold = false,
-			Border = true,
-			BorderOpacity = 100,
-			Title = false,
-			TextStyle = "Solid",
-			TextLetters = false,
-			TextColor2 = Color3.fromHex("#b44dff"),
-			BackgroundStyle = "Solid",
-			Background2 = Color3.fromHex("#1d0a2e"),
-			BorderStyle = "Solid",
-			BorderColor2 = Color3.fromHex("#b44dff"),
-			TextOutline = 0,
-			TextOutlineOpacity = 100,
-			TextOutlineStyle = "Solid",
-			TextOutlineColor = Color3.new(),
-			TextOutlineColor2 = Color3.fromHex("#b44dff"),
-		}
+		local defaults = table.clone(LOOK)
+		defaults.show, defaults.pin = options.Show ~= false, options.Pinned == true
 		for _, key in Config.OverlayLook do
 			local value = (options :: any)[key]
 			if value ~= nil then
@@ -3884,13 +3954,7 @@ function Overlays.New(context: Context): Overlays
 
 		local overlay: Overlay
 		local function get(key: string): any
-			local value = state[key]
-			if value ~= nil then
-				return if key == "show" or key == "pin" then value else Config.CleanOverlay(key, value)
-			elseif defaults[key] == nil and THEMES[key] then
-				return context.color(THEMES[key])
-			end
-			return defaults[key]
+			return read(key, { state, shared }, defaults)
 		end
 		local function visible(): boolean
 			return get("show") and (context.isOpen() or get("pin"))
@@ -3936,6 +4000,19 @@ function Overlays.New(context: Context): Overlays
 			set = set,
 			resetLook = resetLook,
 			resetPosition = resetPosition,
+			useForAll = function()
+				for _, key in Config.OverlayLook do
+					local value = Config.Encode(get(key))
+					local differs = not Config.Same(Config.Encode(all.get(key)), value)
+					for _, entry in entries do
+						differs = differs or not Config.Same(Config.Encode(entry.overlay.get(key)), value)
+					end
+					if differs and key ~= "Lines" then -- else it can go on following the theme
+						share(key, value)
+					end
+				end
+				changedAll()
+			end,
 			onChange = nil :: (() -> ())?,
 		}
 		paintPin = context.windowButton(ui.Pin, function()
@@ -4084,9 +4161,11 @@ function Overlays.New(context: Context): Overlays
 			layoutAll()
 			return entry.overlay
 		end,
+		All = all,
 		Layout = layoutAll,
 		Update = update,
 		Reset = function()
+			all.resetLook()
 			for _, entry in entries do
 				entry.reset()
 			end
@@ -4814,37 +4893,24 @@ function BuiltinTabs.Profiles(tab: any, profiles: Profiles.Profiles, toast: (mes
 	tab:AddLabel("Changes are saved to the current profile as you make them. The panel's own theme, size, sounds and layout are the same in every profile.")
 end
 
--- What is above the overlays in their tab
-function BuiltinTabs.Overlays(tab: any, look: Look, defaults: Look)
-	tab:AddLabel("Small windows over the game. While this panel is open, drag them to move them, and put the mouse on one for its buttons and the corner that resizes it. Pinned ones stay when the panel closes, and clicks go through them. Open an overlay's \"look\" to change its text, colors and size.")
-	tab:AddToggle(field(look, defaults, "SnapOverlays", function() end, { -- read while one is dragged
-		Name = "Snap into place",
-		Info = "An overlay you drag jumps to the edges and the middle of the screen, and lines up with the other overlays",
-	}))
-end
-
 local function outlineSize(value: number): string
 	return if value == 0 then "Off" else `{value}px`
 end
 
--- The controls of one overlay. all: every overlay of the script, also ones that are added later.
-function BuiltinTabs.Overlay(tab: any, overlay: Overlays.Overlay, all: { Overlays.Overlay })
-	local shown: { [string]: any } = {}
-	local function add(where: any, method: string, key: string, options: { [string]: any })
-		options.Default = overlay.get(key)
-		options.Callback = function(value: any)
-			overlay.set(key, value)
-		end
-		shown[key] = where[method](where, options)
+-- The options of a control for one thing of a look
+local function bound(overlay: Overlays.Look, key: string, options: { [string]: any }): { [string]: any }
+	options.Default = overlay.get(key)
+	options.Callback = function(value: any)
+		overlay.set(key, value)
 	end
-	local function isHidden(): boolean
-		return not overlay.get("show")
-	end
-	local row = tab:AddRow()
-	add(row, "AddToggle", "show", { Name = overlay.name })
-	add(row, "AddToggle", "pin", { Name = "Pinned", Disabled = isHidden })
+	return options
+end
 
-	local group = tab:AddGroup({ Name = `{overlay.name}: look`, Disabled = isHidden })
+-- Controls that change a look, and follow it. shown: other ones that are there already, by key
+local function lookControls(group: any, overlay: Overlays.Look, shown: { [string]: any })
+	local function add(where: any, method: string, key: string, options: { [string]: any })
+		shown[key] = where[method](where, bound(overlay, key, options))
+	end
 	local function slider(where: any, key: string, name: string, suffix: string)
 		local options: any = table.clone(Config.OverlayNumbers[key])
 		options.Name, options.Suffix = name, suffix
@@ -4903,24 +4969,6 @@ function BuiltinTabs.Overlay(tab: any, overlay: Overlays.Overlay, all: { Overlay
 	add(outline, "AddToggle", "Border", { Name = "Show the outline" })
 	slider(outline, "BorderOpacity", "Outline opacity", "%")
 	colors(outline, "Outline", "BorderStyle", "BorderColor")
-	local buttons = group:AddRow()
-	buttons:AddButton({
-		Name = "Use this look for all",
-		Disabled = function()
-			return #all < 2
-		end,
-		Callback = function()
-			for _, other in all do
-				for _, key in Config.OverlayLook do
-					if key ~= "Lines" then
-						other.set(key, overlay.get(key))
-					end
-				end
-			end
-		end,
-	})
-	buttons:AddButton({ Name = "Reset its look", Callback = overlay.resetLook })
-	buttons:AddButton({ Name = "Reset its position", Callback = overlay.resetPosition })
 
 	overlay.onChange = function()
 		for key, control in shown do
@@ -4931,6 +4979,42 @@ function BuiltinTabs.Overlay(tab: any, overlay: Overlays.Overlay, all: { Overlay
 			end
 		end
 	end
+end
+
+-- What is above the overlays in their tab
+function BuiltinTabs.Overlays(tab: any, look: Look, defaults: Look, all: Overlays.Look)
+	tab:AddLabel("Small windows over the game. While this panel is open, drag them to move them, and put the mouse on one for its buttons and the corner that resizes it. Pinned ones stay when the panel closes, and clicks go through them. \"All overlays: look\" changes the text, colors and size of all of them at once. After that, each one's own \"look\" can still make it different.")
+	tab:AddToggle(field(look, defaults, "SnapOverlays", function() end, { -- read while one is dragged
+		Name = "Snap into place",
+		Info = "An overlay you drag jumps to the edges and the middle of the screen, and lines up with the other overlays",
+	}))
+	local group = tab:AddGroup({ Name = `{all.name}: look` })
+	lookControls(group, all, {})
+	group:AddButton({ Name = "Reset the look of all", Info = "Also of the ones you made different", Callback = all.resetLook })
+end
+
+-- The controls of one overlay. all: every overlay, also the ones added later
+function BuiltinTabs.Overlay(tab: any, overlay: Overlays.Overlay, all: { Overlays.Overlay })
+	local function isHidden(): boolean
+		return not overlay.get("show")
+	end
+	local row = tab:AddRow()
+	local shown = {
+		show = row:AddToggle(bound(overlay, "show", { Name = overlay.name })),
+		pin = row:AddToggle(bound(overlay, "pin", { Name = "Pinned", Disabled = isHidden })),
+	}
+	local group = tab:AddGroup({ Name = `{overlay.name}: look`, Disabled = isHidden })
+	lookControls(group, overlay, shown)
+	local buttons = group:AddRow()
+	buttons:AddButton({
+		Name = "Use this look for all",
+		Disabled = function()
+			return #all < 2
+		end,
+		Callback = overlay.useForAll,
+	})
+	buttons:AddButton({ Name = "Reset its look", Info = "Back to the look of all overlays, or to how the script made it", Callback = overlay.resetLook })
+	buttons:AddButton({ Name = "Reset its position", Callback = overlay.resetPosition })
 end
 
 -- forget: makes a flag not saved any more
@@ -6151,6 +6235,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		gui = gui,
 		container = shell.Overlays,
 		saved = saved.overlays,
+		look = saved.overlayLook,
 		isOpen = function()
 			return isOpen
 		end,
@@ -7989,6 +8074,9 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		end
 	end
 	table.insert(painters, function() -- another theme has other colors
+		if overlays.All.onChange then
+			overlays.All.onChange()
+		end
 		for _, overlay in overlayList do
 			if overlay.onChange then
 				overlay.onChange()
@@ -8007,7 +8095,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 	window.AddOverlaysTab = function()
 		local tab = addTab(nil, { Name = "Overlays", Icon = "📊" })
 		overlaysTab = tab
-		BuiltinTabs.Overlays(tab, look, defaultLook)
+		BuiltinTabs.Overlays(tab, look, defaultLook, overlays.All)
 		for _, overlay in overlayList do
 			BuiltinTabs.Overlay(tab, overlay, overlayList)
 		end
