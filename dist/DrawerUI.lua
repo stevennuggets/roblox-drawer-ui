@@ -3,7 +3,7 @@ local Config = (function()
 -- Theme tokens, saved-state types and value checks. Nothing in here touches the UI.
 local HttpService = game:GetService("HttpService")
 
-local Config = { Version = "1.27.0" }
+local Config = { Version = "1.28.0" }
 
 local function palette(hex: { [string]: string }): { [string]: Color3 }
 	local colors = {}
@@ -781,8 +781,21 @@ function Sounds.Choices(ownText: string, pack: string): ({ any }, string?)
 end
 
 -- Whether a picked sound is one of Roblox's or from a pack, and still there: it stays when another pack is picked
-function Sounds.Stays(value: string): boolean
-	return IDS[value] ~= nil or (string.find(value, "/", 1, true) ~= nil and assetOf(value) ~= nil)
+function Sounds.Stays(value: any): boolean
+	return type(value) == "string" and (IDS[value] ~= nil or (string.find(value, "/", 1, true) ~= nil and assetOf(value) ~= nil))
+end
+
+-- What plays for a script's own sound: what the user picked ("" for the default), or if that is gone the next best
+function Sounds.Usable(picked: string, default: string): string
+	return if assetOf(picked) then picked elseif assetOf(default) then default else "Ping"
+end
+
+function Sounds.IsSound(value: any): boolean
+	return isFile(tostring(value)) or assetOf(value) ~= nil
+end
+
+function Sounds.NotLoaded(name: string): string
+	return `The sound for "{name}" didn't load. It may be private or removed: try another one.`
 end
 
 type Sounds = {
@@ -792,6 +805,13 @@ type Sounds = {
 	SavePack: () -> (), -- writes what plays now, and how loud, to the pack's pack.json. Errors if it can't.
 	LoadPack: () -> string?, -- the one in the settings. Returns what is wrong with it.
 	Preview: (effect: string, failed: () -> ()) -> (), -- failed: runs if the sound hasn't loaded after a while
+	-- A script's own sounds. The switch and the volume of the panel's sounds don't count for them. volume: percent
+	Script: {
+		Prepare: (name: string, sound: string) -> (), -- loads and measures it, so that the first one heard is in time
+		Play: (name: string, sound: string, volume: number) -> (),
+		Preview: (name: string, sound: () -> string, volume: number, failed: () -> ()) -> (),
+	},
+	Lists: { (choices: { any }) -> () }, -- run when there are other sounds to choose from
 }
 
 -- own: the script's sounds, by effect
@@ -803,7 +823,7 @@ function Sounds.New(parent: Instance, settings: Settings, own: { [string]: strin
 	local defaults = table.clone(builtIn)
 	for key, value in own do
 		assert(defaults[key], `DrawerUI: Sounds has no "{key}"`)
-		assert(isFile(tostring(value)) or assetOf(value), `DrawerUI: Sounds.{key} is a sound's name, ID or file, not "{value}"`)
+		assert(Sounds.IsSound(value), `DrawerUI: Sounds.{key} is a sound's name, ID or file, not "{value}"`)
 		defaults[key] = value
 	end
 	local pack: { [string]: string | number } = {} -- its sounds, by effect
@@ -960,32 +980,57 @@ function Sounds.New(parent: Instance, settings: Settings, own: { [string]: strin
 	measureAll()
 
 	local players: { [string]: Sound } = {}
-	local pending: string? = nil
+	local pending: (() -> ())? = nil
 	local playedAt = -math.huge
-	local function start(effect: string)
-		local id = if settings.Sounds then idOf(effect) else ""
-		if id == "" then
-			return
-		end
-		local player = players[effect]
+	local function playerOf(name: string, id: string): Sound
+		local player = players[name]
 		if not player then
 			player = Instance.new("Sound")
-			player.Name = `Sound{effect}`
+			player.Name = `Sound{name}`
 			player.Parent = parent
-			players[effect] = player
+			players[name] = player
 		end
 		if player.SoundId ~= id then
 			player.SoundId = id
 		end
-		player.Volume = math.min(math.clamp(settings.SoundVolume, 0, 100) / 100 * settings[`Volume{effect}`] / 100 * gainOf(effect, id), 10)
-		player:Play()
-		playedAt = os.clock()
+		return player
+	end
+	-- volume: 1 is Roblox's normal one
+	local function playNow(name: string, id: string, volume: number)
+		if id ~= "" then
+			local player = playerOf(name, id)
+			player.Volume = math.min(volume * gainOf(name, id), 10)
+			player:Play()
+		end
+	end
+	local function start(effect: string)
+		local id = if settings.Sounds then idOf(effect) else ""
+		if id ~= "" then
+			playNow(effect, id, math.clamp(settings.SoundVolume, 0, 100) / 100 * settings[`Volume{effect}`] / 100)
+			playedAt = os.clock()
+		end
 	end
 	-- One press can mean several things: a button that closes the panel, or shows a message. Only the last one is heard.
 	local function flush()
-		local effect = pending :: string
+		local run = pending :: () -> ()
 		pending = nil
-		start(effect)
+		run()
+	end
+	local function queue(run: () -> ())
+		if not pending then
+			task.defer(flush)
+		end
+		pending = run
+	end
+	-- get: asked again at the end, as another sound may be picked by then
+	local function watch(name: string, get: () -> string?, failed: () -> ())
+		local id = get()
+		task.delay(Theme.SoundWait, function()
+			local player = players[name]
+			if player and player.Parent and player.SoundId == id and get() == id and not player.IsLoaded then
+				failed()
+			end
+		end)
 	end
 	local function play(effect: string, always: boolean?)
 		-- These come in a stream, and must not replace the others
@@ -996,10 +1041,12 @@ function Sounds.New(parent: Instance, settings: Settings, own: { [string]: strin
 			start(effect) -- what the answer leads to often has a sound too, and must not replace it
 			return
 		end
-		if not pending then
-			task.defer(flush)
-		end
-		pending = effect
+		queue(function()
+			start(effect)
+		end)
+	end
+	local function scriptName(name: string): string
+		return `Script: {name}` -- never the same as an effect's
 	end
 
 	return {
@@ -1018,13 +1065,31 @@ function Sounds.New(parent: Instance, settings: Settings, own: { [string]: strin
 		end,
 		Preview = function(effect, failed)
 			play(effect, true)
-			task.delay(Theme.SoundWait, function()
-				local player = players[effect]
-				if player and player.Parent and player.SoundId == idOf(effect) and not player.IsLoaded then
-					failed()
-				end
-			end)
+			watch(effect, function()
+				return idOf(effect)
+			end, failed)
 		end,
+		Script = {
+			Prepare = function(name, sound)
+				local id = assetOf(sound) or ""
+				if id ~= "" then
+					playerOf(scriptName(name), id)
+					gainOf(scriptName(name), id)
+				end
+			end,
+			Play = function(name, sound, volume)
+				playNow(scriptName(name), assetOf(sound) or "", volume / 100)
+			end,
+			Preview = function(name, sound, volume, failed)
+				queue(function() -- instead of the press that picked it
+					playNow(scriptName(name), assetOf(sound()) or "", volume / 100)
+				end)
+				watch(scriptName(name), function()
+					return assetOf(sound())
+				end, failed)
+			end,
+		},
+		Lists = {},
 	}
 end
 
@@ -4052,10 +4117,6 @@ function BuiltinTabs.Sounds(
 	local function optionsFor(effect: string): { any }
 		local options = table.clone(choices)
 		table.insert(options, 1, { "", `Default - {sounds.DefaultName(effect)}` })
-		local picked = settings[`Sound{effect}`]
-		if Config.CleanChoice(picked, Config.Choices(options)) == nil and Sounds.Stays(picked) then
-			table.insert(options, picked)
-		end
 		return options
 	end
 	local function redraw(): string?
@@ -4063,6 +4124,9 @@ function BuiltinTabs.Sounds(
 		choices = new
 		for effect, picker in pickers do
 			picker:SetOptions(optionsFor(effect))
+		end
+		for _, list in sounds.Lists do
+			list(choices)
 		end
 		return bad
 	end
@@ -4133,6 +4197,7 @@ function BuiltinTabs.Sounds(
 				end,
 			},
 			Options = optionsFor(effect.key),
+			Stays = Sounds.Stays,
 			Picked = function()
 				sounds.Play(effect.key, true)
 			end,
@@ -4142,7 +4207,7 @@ function BuiltinTabs.Sounds(
 				if settings[key] ~= value then -- the same: it was restored at the start
 					settings[key] = value
 					sounds.Preview(effect.key, function()
-						toast(`The sound for "{effect.name}" didn't load. It may be private or removed: try another one.`, "Warn")
+						toast(Sounds.NotLoaded(effect.name), "Warn")
 					end)
 				end
 			end,
@@ -4288,6 +4353,9 @@ type Element<T> = { Get: (self: any) -> T, Set: (self: any, value: T) -> () }
 -- IsHeld: whether its keys are down right now
 type Keybind = Element<string> & { IsHeld: (self: any) -> boolean }
 
+-- Get: the name, ID or file the user picked, or "" for the default. Play: again from the start, if it still plays.
+type Sound = Element<string> & { Play: (self: any) -> () }
+
 -- true, or a function that is asked again after every change
 type Gate = boolean | () -> boolean
 
@@ -4313,6 +4381,7 @@ type SliderOptions = {
 	Format: ((value: number) -> string)?, -- the text to show, instead of the number and Suffix
 	Presets: { number }?, -- one-click values under the slider
 	Live: boolean?, -- false: applies when the slider is let go, not while it moves
+	Picked: (() -> ())?, -- for AddSound, with Live = false: the user changed it, not a script or a profile
 	Default: number?,
 	Flag: string?,
 	Callback: ((value: number) -> ())?,
@@ -4338,9 +4407,11 @@ type DropdownOptions = {
 	Name: string,
 	Options: { any }, -- values, or { value, text to show } pairs. A value is text or a number.
 	Placeholder: string?, -- adds a first choice with this text, whose value is ""
-	-- For the Sounds tab: a small slider on the line with the name, and what a pick does, also of the same option again
+	-- For lists of sounds: a small slider on the line with the name, what a pick does, also of the same option again,
+	-- and whether a value that isn't in Options is fine too
 	Slider: SliderOptions?,
 	Picked: (() -> ())?,
+	Stays: ((value: any) -> boolean)?,
 	Default: any?,
 	Flag: string?,
 	Callback: ((value: any) -> ())?,
@@ -4400,6 +4471,16 @@ type KeybindOptions = {
 	Disabled: Gate?,
 	Info: string?,
 }
+-- A sound of the script, such as a hit sound. The user picks another one, and its volume.
+type SoundOptions = {
+	Name: string,
+	Default: (string | number)?, -- a name from the list, a Roblox sound ID, or a file in DrawerUI/sounds. "Ping" if left out.
+	Volume: number?, -- percent, 0 to 200, default 100. Saved as "<Flag>.volume"
+	Flag: string?,
+	Callback: ((value: string) -> ())?,
+	Disabled: Gate?, -- also keeps it silent
+	Info: string?,
+}
 -- Confirm: a question to answer first
 type ButtonOptions = { Name: string, Callback: () -> (), Confirm: string?, Disabled: Gate?, Info: string? }
 type BoxOptions = { Name: string, Text: string | () -> string, Disabled: Gate?, Info: string? }
@@ -4415,6 +4496,7 @@ type Controls = {
 	AddColorPicker: (self: any, options: ColorOptions) -> Element<Color3>,
 	AddPalette: (self: any, options: PaletteOptions) -> Element<{ Color3 }>,
 	AddKeybind: (self: any, options: KeybindOptions) -> Keybind,
+	AddSound: (self: any, options: SoundOptions) -> Sound,
 	AddButton: (self: any, options: ButtonOptions) -> (),
 	AddLabel: (self: any, text: string | () -> string, options: Common?) -> (),
 	AddBox: (self: any, options: BoxOptions) -> (), -- a dark box for longer text, that scrolls
@@ -5932,10 +6014,17 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 				end
 			end
 			local element = bind(o.Name, o.Default or o.Min, o.Flag, o.Callback, clean, paint)
+			local function pick(value: number)
+				local before = element:Get()
+				element:Set(value)
+				if o.Picked and element:Get() ~= before then
+					o.Picked()
+				end
+			end
 			local waiting: number? = nil -- Live = false: where the slider is while it is held
 			local function apply()
 				if waiting then
-					element:Set(waiting)
+					pick(waiting)
 					waiting = nil
 				end
 			end
@@ -5973,7 +6062,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 			ui.Value.FocusLost:Connect(function()
 				editing = false
 				local typed = string.match(ui.Value.Text, "-?%d*%.?%d+")
-				element:Set(tonumber(typed) or element:Get())
+				pick(tonumber(typed) or element:Get())
 			end)
 			hoverBox(ui.Value)
 			return element
@@ -6338,10 +6427,14 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 				local function paintButton()
 					ui.Button.Text = `{choices[current].text}  {if ui.Menu.Visible then "▲" else "▼"}`
 				end
-				local first = if o.Default == nil then choices[1].value else o.Default
-				local element = bind(o.Name, first, o.Flag, o.Callback, function(raw: any): any
+				local function clean(raw: any): any
+					if o.Stays and Config.CleanChoice(raw, choices) == nil and o.Stays(raw) then
+						table.insert(choices, { value = raw, text = tostring(raw) })
+					end
 					return Config.CleanChoice(raw, choices)
-				end, function(value: any)
+				end
+				local first = if o.Default == nil then choices[1].value else o.Default
+				local element = bind(o.Name, first, o.Flag, o.Callback, clean, function(value: any)
 					for index, choice in choices do
 						if choice.value == value then
 							current = index
@@ -6390,6 +6483,9 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 				end, function(by) -- left and right on a gamepad: the option before or after
 					sounds.Play("Slide")
 					element:Set(choices[(current - 1 + by) % #choices + 1].value)
+					if o.Picked then
+						o.Picked()
+					end
 				end)
 				hoverBox(ui.Button)
 				hoverRow(ui.Row)
@@ -6405,10 +6501,75 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 						if wanted == nil then
 							-- What was saved may not have been an option until now
 							local kept = if o.Flag then valuesFor(o.Flag)[o.Flag] else nil
-							wanted = if Config.CleanChoice(kept, choices) == nil then element:Get() else kept
+							wanted = if clean(kept) == nil then element:Get() else kept
 						end
-						element:Set(if Config.CleanChoice(wanted, choices) == nil then choices[1].value else wanted)
+						element:Set(if clean(wanted) == nil then choices[1].value else wanted)
 						drawOptions()
+					end,
+				}
+			end,
+
+			AddSound = function(self: any, o: SoundOptions): Sound
+				local default = tostring(o.Default or "Ping")
+				assert(Sounds.IsSound(default), `DrawerUI: the Default of "{o.Name}" is a sound's name, ID or file, not "{default}"`)
+				local name = o.Flag or o.Name
+				local dropdown: Dropdown
+				local function current(): string
+					return Sounds.Usable(dropdown:Get(), default)
+				end
+				local function volume(): number
+					return (dropdown.Slider :: Element<number>):Get()
+				end
+				local function prepare()
+					sounds.Script.Prepare(name, current())
+				end
+				local function preview()
+					sounds.Script.Preview(name, current, volume(), function()
+						messages.Toast(Sounds.NotLoaded(o.Name), "Warn")
+					end)
+				end
+				local function optionsFrom(choices: { any }): { any }
+					local list = table.clone(choices)
+					table.insert(list, 1, { "", `Default - {Sounds.Usable("", default)}` })
+					return list
+				end
+				dropdown = self:AddDropdown({
+					Name = o.Name,
+					Options = optionsFrom((Sounds.Choices(soundSettings.OwnSounds, soundSettings.SoundPack))),
+					Stays = Sounds.Stays,
+					Picked = preview,
+					Slider = {
+						Name = `{o.Name}: volume`,
+						Min = 0,
+						Max = Sounds.MaxVolume,
+						Increment = 5,
+						Suffix = "%",
+						Default = o.Volume or 100,
+						Live = false,
+						Picked = preview,
+						Flag = if o.Flag then `{o.Flag}.volume` else nil,
+					},
+					Flag = o.Flag,
+					Callback = function(value: string)
+						prepare()
+						if o.Callback then
+							o.Callback(value)
+						end
+					end,
+					Disabled = o.Disabled,
+					Info = o.Info,
+				})
+				prepare()
+				table.insert(sounds.Lists, function(choices)
+					dropdown:SetOptions(optionsFrom(choices))
+				end)
+				return {
+					Get = dropdown.Get,
+					Set = dropdown.Set,
+					Play = function(_: any)
+						if not destroyed and not isOff(o.Disabled) then
+							sounds.Script.Play(name, current(), volume())
+						end
 					end,
 				}
 			end,

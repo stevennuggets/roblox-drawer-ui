@@ -3,7 +3,7 @@
 A slide-in settings drawer for Roblox scripts, ported from [userscript-drawer-ui](https://github.com/stevennuggets/userscript-drawer-ui). One file, loaded with `loadstring`.
 
 ```lua
-local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.27.0/dist/DrawerUI.lua"))()
+local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.28.0/dist/DrawerUI.lua"))()
 
 local Window = DrawerUI:CreateWindow({ Title = "My menu", Store = DrawerUI.FileStore("my-menu") })
 local Main = Window:AddTab({ Name = "Main", Icon = "🏠" })
@@ -158,6 +158,19 @@ Sounds = false -- off until the user turns them on
 
 The effects are `Open`, `Close`, `Click`, `Tab`, `On`, `Off`, `Slide`, `Hover` (the mouse or the gamepad moves onto a control; silent if left out), `Message` (also when a question shows up), `Ok` and `Cancel` (its answer), and `Error`.
 
+#### Sounds of your script
+
+`AddSound` is for sounds your script plays itself, such as a hitmarker:
+
+```lua
+local HitSound = Main:AddSound({ Name = "Hit sound", Default = "Ping", Flag = "hitSound" })
+HitSound:Play() -- where your script notices a hit
+```
+
+It puts a list of sounds with a volume slider in your tab, and plays what the user picks. The list has the same sounds as the Sounds tab: the built-in ones or the files of the sound pack that is picked, and the user's own. `Volume` is what the slider starts at, in percent (100). The switch and the volume of the panel's sounds don't change it, so the user can turn off the clicks and still hear hits. Calling `Play` again starts the sound over. `pack.json` is only for the panel's own effects.
+
+The built-in sounds are `Click`, `Soft click`, `Bright click`, `Metal click`, `Switch`, `Tick`, `Select`, `Pop`, `Whistle`, `Snap`, `Ping`, `Sweep`, `Swipe`, `Paper`, `Whoosh`, `Delete`, `Notification` and `Low notification`.
+
 ## Controls
 
 | Method | Options, besides `Name` |
@@ -171,6 +184,7 @@ The effects are `Open`, `Close`, `Click`, `Tab`, `On`, `Off`, `Slide`, `Hover` (
 | `AddColorPicker` | `Default` (a `Color3`) |
 | `AddPalette` | `Default` (a list of `Color3`), `Max` (12) |
 | `AddKeybind` | `Default` (an `Enum.KeyCode`, `Enum.UserInputType.MouseButton2`, or text like `"Alt+Shift+T"`, `"MouseButton2"` or `"None"`), `Pad` (gamepad buttons that do the same, such as `"ButtonL2"` or `"ButtonL1+ButtonX"`; `"None"` if left out), `Pressed` and `Released` (run when it goes down and up). Its value is the text. `:IsHeld()` tells whether it is down now, on either. The box shows and sets the gamepad's buttons while the panel is used with a gamepad, else the key. To set the left mouse button, click the box, then click it again. The buttons are saved as `<Flag>.pad`. A key without Shift, Ctrl or Alt also works while one of those is held. |
+| `AddSound` | `Default` (a name from the [built-in sounds](#sounds-of-your-script), a Roblox sound ID, or a file in `DrawerUI/sounds`; `"Ping"` if left out), `Volume` (percent, 0 to 200; 100 if left out). `:Play()` plays it, unless it is greyed out. Its value is what the user picked, or `""` for the default. The volume is saved as `<Flag>.volume`. |
 | `AddButton` | `Callback` (may yield: shows a spinner, then ✅ or ❌), `Confirm` (a question to answer first) |
 | `AddBox` | `Text`: a dark box for longer text, or a function returning it |
 | `AddLabel(text, options)` | text, or a function returning it |
@@ -232,6 +246,7 @@ First read https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/main
 - Follow every rule in its Rules list: its own Title, FileStore name and ToggleKey, a Flag on every setting, grey out dependent settings with Disabled, call apply() at startup and on change, clean up when the window is destroyed.
 - Put every option the script has in the panel, each with a sensible default.
 - Make every key the script uses an AddKeybind, and give each a gamepad button too with Pad, so I can play with either.
+- If the script plays sounds, such as a hit sound, make each one an AddSound, so I can pick another one.
 - If there is something worth seeing while playing (a counter, a status), show it in an overlay.
 - If I give the script's link or file below, set AutoLoad in CreateWindow the way the README's "Auto load" section shows, else leave AutoLoad out.
 - Give me the whole script in one code block.
@@ -256,6 +271,7 @@ First read https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/main
 - If the script has its own controls for the panel's theme, size, position or key, its own config or profile saving, or its own FPS counter, status window or menu sounds, replace them with the built-in tabs and overlays. Tell me which saved values that loses, if any.
 - Give every setting a Flag, or profiles and saving will skip it.
 - Add gamepad support: give every AddKeybind a Pad. If the script reads keys, mouse buttons or gamepad buttons itself, make those AddKeybinds too, with the old key as Default and the old gamepad button as Pad.
+- If the script plays sounds in the game, such as a hit sound, make each one an AddSound with the old sound ID as its Default, and remove its own Sound object, sound list and volume slider. Tell me which saved values that loses, if any.
 - Use the library's default look: remove Mode, Edge, Tabs, TabSize, Theme, PadFocus and PadTabs from CreateWindow if the script sets them.
 - Fix anything that breaks the README's Rules list.
 - If I give the script's link or file below, set AutoLoad in CreateWindow the way the README's "Auto load" section shows, else leave AutoLoad out.
@@ -279,6 +295,7 @@ First read https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/main
 - Start from the README's starter template and keep its loadstring line exactly. Remove the old UI library, its loadstring line and any UI the script draws itself.
 - Keep every key the script uses for its features, also mouse buttons and keys you hold, as an AddKeybind with the old key as its Default, and the old gamepad button as its Pad. If it had no gamepad button, pick one. Only the key that opened the old menu goes.
 - Keep all the built-in tabs from the template (Layout, Overlays, Logs, Profiles, Sounds, Settings). They replace the old menu's theme, menu key, menu sounds, config and profile pages, so don't port those.
+- Make every sound the script plays in the game, such as a hit sound, an AddSound with the old sound ID as its Default. It replaces the old menu's list of sounds and volume slider for it.
 - Move on-screen counters, watermarks and status text into overlays, notifications into Window:Toast, and useful print() lines into Window:Log.
 - Keep the old names, defaults, ranges, increments and options. If the old library had flags, keep the same names.
 - The one exception: combine a minimum and a maximum slider for the same thing into one AddRangeSlider, with the old two defaults as its Default. Make sure the script reads both ends from it.
@@ -299,7 +316,7 @@ My script:
 Every built-in tab, with one control as an example. Fill in the tabs in the middle.
 
 ```lua
-local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.27.0/dist/DrawerUI.lua"))()
+local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.28.0/dist/DrawerUI.lua"))()
 
 local Window = DrawerUI:CreateWindow({
 	Title = "My script", -- unique per script: running it again replaces the window with this title
@@ -355,6 +372,7 @@ Main:AddColorPicker({ Name = "Highlight", Default = Color3.fromHex("#ff6b6b"), F
 Main:AddPalette({ Name = "Palette", Max = 8, Default = { Color3.new(1, 1, 1) }, Flag = "palette" })    -- a list of Color3
 Main:AddKeybind({ Name = "Run key", Default = "Alt+Shift+R", Flag = "runKey", Pressed = function() Window:Toast("Pressed") end }) -- text
 local Hold = Main:AddKeybind({ Name = "Hold to run", Default = "MouseButton2", Pad = "ButtonL2", Flag = "holdKey" }) -- Hold:IsHeld() in a loop is true while it is down
+local HitSound = Main:AddSound({ Name = "Hit sound", Default = "Ping", Volume = 100, Flag = "hitSound" })  -- HitSound:Play() when it should be heard
 Main:AddTextbox({ Name = "Name", Placeholder = "Anyone", MaxLength = 40, Flag = "name" })              -- text; Rows = 4 for several lines
 Main:AddButton({ Name = "Run now", Callback = function() task.wait(1) Window:Toast("Done", "Success") end }) -- a spinner while it runs
 Main:AddButton({ Name = "Clear", Confirm = "Really clear everything?", Callback = function() end })
@@ -378,6 +396,7 @@ Mode:SetOptions({ "c", "d" }) -- change a dropdown's options later
 - Give every `AddKeybind` a `Pad`, unique in the script. Games use most single buttons, and both would happen, so prefer two together, such as `"ButtonL1+ButtonX"`. For something held while aiming or moving, use one button that fits it, such as `"ButtonL2"`. Not `"DPadDown+ButtonR3"`, which opens the panel, nor `ButtonSelect` and `ButtonStart`, which are Roblox's.
 - Set `AutoLoad` only to a link or file the user gave you: don't make one up. With it, don't call `queue_on_teleport` yourself, or the script runs twice.
 - Leave `Sounds` and `SoundVolume` out of `CreateWindow` unless the user asks for other sounds: don't make up sound IDs.
+- Play the script's own sounds only through `AddSound` and `:Play()`, so the user can change them. Don't create `Sound` objects. As `Default`, use a name from the built-in sounds, or an ID the user or the old script has: don't make one up.
 - Leave `PadToggle` out of `CreateWindow` unless the user asks for other buttons.
 - Never rename a `Flag` or the `FileStore` name in an update: the user's saved value would be lost.
 - A `Callback` runs on a change, and once shortly after the start if a saved value replaced the default. It doesn't run for a value that is still the default, so also call `apply()` once at the end of the script.
@@ -417,6 +436,7 @@ Mode:SetOptions({ "c", "d" }) -- change a dropdown's options later
 | `queue_on_teleport` for the script itself | `AutoLoad` |
 | Theme manager, menu key | `AddSettingsTab` |
 | Menu sounds | nothing to do: the panel has its own, and `AddSoundsTab` changes them |
+| Hit sound, kill sound and the like, with their list and volume | `AddSound`, and `:Play()` where the script plays it |
 | A flags or options table (`Flags.x.Value`) | the control's `:Get()`, or `Window:Get("x")` |
 | Unload, destroy | `Window:Destroy()`, and clean up in `OnDestroy` |
 
@@ -426,6 +446,7 @@ Settings saved by the other library aren't read. The user sets them once more, o
 
 A script keeps the version in its loadstring line until you change that line. From 1.6 or older, that line has `main` in it and always loads the newest version: replace it with the template's. When you update, check these:
 
+- **1.28:** none. New: `AddSound`, for sounds the script plays itself.
 - **1.27:** none. New: the left mouse button can be set for a keybind, with a second click on its box.
 - **1.26:** none. A config exported to a file keeps the letters and signs of the script's title in its name now. If the title has any besides A to Z, 0 to 9, `-` and `_`, rename the old file to import it.
 - **1.25:** none. New: `Ok` and `Cancel` sounds for the answer to a question. They are silent with a `pack.json` that doesn't have them yet.

@@ -191,8 +191,21 @@ function Sounds.Choices(ownText: string, pack: string): ({ any }, string?)
 end
 
 -- Whether a picked sound is one of Roblox's or from a pack, and still there: it stays when another pack is picked
-function Sounds.Stays(value: string): boolean
-	return IDS[value] ~= nil or (string.find(value, "/", 1, true) ~= nil and assetOf(value) ~= nil)
+function Sounds.Stays(value: any): boolean
+	return type(value) == "string" and (IDS[value] ~= nil or (string.find(value, "/", 1, true) ~= nil and assetOf(value) ~= nil))
+end
+
+-- What plays for a script's own sound: what the user picked ("" for the default), or if that is gone the next best
+function Sounds.Usable(picked: string, default: string): string
+	return if assetOf(picked) then picked elseif assetOf(default) then default else "Ping"
+end
+
+function Sounds.IsSound(value: any): boolean
+	return isFile(tostring(value)) or assetOf(value) ~= nil
+end
+
+function Sounds.NotLoaded(name: string): string
+	return `The sound for "{name}" didn't load. It may be private or removed: try another one.`
 end
 
 export type Sounds = {
@@ -202,6 +215,13 @@ export type Sounds = {
 	SavePack: () -> (), -- writes what plays now, and how loud, to the pack's pack.json. Errors if it can't.
 	LoadPack: () -> string?, -- the one in the settings. Returns what is wrong with it.
 	Preview: (effect: string, failed: () -> ()) -> (), -- failed: runs if the sound hasn't loaded after a while
+	-- A script's own sounds. The switch and the volume of the panel's sounds don't count for them. volume: percent
+	Script: {
+		Prepare: (name: string, sound: string) -> (), -- loads and measures it, so that the first one heard is in time
+		Play: (name: string, sound: string, volume: number) -> (),
+		Preview: (name: string, sound: () -> string, volume: number, failed: () -> ()) -> (),
+	},
+	Lists: { (choices: { any }) -> () }, -- run when there are other sounds to choose from
 }
 
 -- own: the script's sounds, by effect
@@ -213,7 +233,7 @@ function Sounds.New(parent: Instance, settings: Settings, own: { [string]: strin
 	local defaults = table.clone(builtIn)
 	for key, value in own do
 		assert(defaults[key], `DrawerUI: Sounds has no "{key}"`)
-		assert(isFile(tostring(value)) or assetOf(value), `DrawerUI: Sounds.{key} is a sound's name, ID or file, not "{value}"`)
+		assert(Sounds.IsSound(value), `DrawerUI: Sounds.{key} is a sound's name, ID or file, not "{value}"`)
 		defaults[key] = value
 	end
 	local pack: { [string]: string | number } = {} -- its sounds, by effect
@@ -370,32 +390,57 @@ function Sounds.New(parent: Instance, settings: Settings, own: { [string]: strin
 	measureAll()
 
 	local players: { [string]: Sound } = {}
-	local pending: string? = nil
+	local pending: (() -> ())? = nil
 	local playedAt = -math.huge
-	local function start(effect: string)
-		local id = if settings.Sounds then idOf(effect) else ""
-		if id == "" then
-			return
-		end
-		local player = players[effect]
+	local function playerOf(name: string, id: string): Sound
+		local player = players[name]
 		if not player then
 			player = Instance.new("Sound")
-			player.Name = `Sound{effect}`
+			player.Name = `Sound{name}`
 			player.Parent = parent
-			players[effect] = player
+			players[name] = player
 		end
 		if player.SoundId ~= id then
 			player.SoundId = id
 		end
-		player.Volume = math.min(math.clamp(settings.SoundVolume, 0, 100) / 100 * settings[`Volume{effect}`] / 100 * gainOf(effect, id), 10)
-		player:Play()
-		playedAt = os.clock()
+		return player
+	end
+	-- volume: 1 is Roblox's normal one
+	local function playNow(name: string, id: string, volume: number)
+		if id ~= "" then
+			local player = playerOf(name, id)
+			player.Volume = math.min(volume * gainOf(name, id), 10)
+			player:Play()
+		end
+	end
+	local function start(effect: string)
+		local id = if settings.Sounds then idOf(effect) else ""
+		if id ~= "" then
+			playNow(effect, id, math.clamp(settings.SoundVolume, 0, 100) / 100 * settings[`Volume{effect}`] / 100)
+			playedAt = os.clock()
+		end
 	end
 	-- One press can mean several things: a button that closes the panel, or shows a message. Only the last one is heard.
 	local function flush()
-		local effect = pending :: string
+		local run = pending :: () -> ()
 		pending = nil
-		start(effect)
+		run()
+	end
+	local function queue(run: () -> ())
+		if not pending then
+			task.defer(flush)
+		end
+		pending = run
+	end
+	-- get: asked again at the end, as another sound may be picked by then
+	local function watch(name: string, get: () -> string?, failed: () -> ())
+		local id = get()
+		task.delay(Theme.SoundWait, function()
+			local player = players[name]
+			if player and player.Parent and player.SoundId == id and get() == id and not player.IsLoaded then
+				failed()
+			end
+		end)
 	end
 	local function play(effect: string, always: boolean?)
 		-- These come in a stream, and must not replace the others
@@ -406,10 +451,12 @@ function Sounds.New(parent: Instance, settings: Settings, own: { [string]: strin
 			start(effect) -- what the answer leads to often has a sound too, and must not replace it
 			return
 		end
-		if not pending then
-			task.defer(flush)
-		end
-		pending = effect
+		queue(function()
+			start(effect)
+		end)
+	end
+	local function scriptName(name: string): string
+		return `Script: {name}` -- never the same as an effect's
 	end
 
 	return {
@@ -428,13 +475,31 @@ function Sounds.New(parent: Instance, settings: Settings, own: { [string]: strin
 		end,
 		Preview = function(effect, failed)
 			play(effect, true)
-			task.delay(Theme.SoundWait, function()
-				local player = players[effect]
-				if player and player.Parent and player.SoundId == idOf(effect) and not player.IsLoaded then
-					failed()
-				end
-			end)
+			watch(effect, function()
+				return idOf(effect)
+			end, failed)
 		end,
+		Script = {
+			Prepare = function(name, sound)
+				local id = assetOf(sound) or ""
+				if id ~= "" then
+					playerOf(scriptName(name), id)
+					gainOf(scriptName(name), id)
+				end
+			end,
+			Play = function(name, sound, volume)
+				playNow(scriptName(name), assetOf(sound) or "", volume / 100)
+			end,
+			Preview = function(name, sound, volume, failed)
+				queue(function() -- instead of the press that picked it
+					playNow(scriptName(name), assetOf(sound()) or "", volume / 100)
+				end)
+				watch(scriptName(name), function()
+					return assetOf(sound())
+				end, failed)
+			end,
+		},
+		Lists = {},
 	}
 end
 

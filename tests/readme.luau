@@ -34,6 +34,12 @@ h.test(function()
 	window:Destroy()
 	is(#root.children, 0, "destroyed")
 
+	-- the built-in sounds, which AIs pick from
+	local list = string.match(fs.readFile("src/Sounds.luau"), "local BUILT_IN.-\nlocal IDS")
+	for name in string.gmatch(list, '{ "([^"]+)", %d+ }') do
+		is(string.find(string.match(readme, "The built%-in sounds are [^\n]+"), `\`{name}\``, 1, true) ~= nil, true, `the README lists {name}`)
+	end
+
 	-- every method the README names exists
 	luau.load(code("Starter template"), { environment = env })()
 	window = genv.DrawerUIWindows["My script"]

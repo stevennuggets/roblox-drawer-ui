@@ -1,6 +1,6 @@
 -- Try every control. Click the button top right or press Insert to open. Changes nothing in the game; every change is written to the Logs tab.
 -- Run: loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/main/playground.lua"))()
-local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.27.0/dist/DrawerUI.lua"))()
+local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.28.0/dist/DrawerUI.lua"))()
 local HttpService = game:GetService("HttpService")
 local Players = game:GetService("Players")
 
@@ -98,6 +98,8 @@ Toasts:AddButton({ Name = "Info", Callback = function() Window:Toast("Something 
 Toasts:AddButton({ Name = "Success", Callback = function() Window:Toast("It worked", "Success") end })
 Toasts:AddButton({ Name = "Warning", Callback = function() Window:Toast("Careful", "Warn") end })
 Toasts:AddButton({ Name = "Error", Info = "Stays until clicked", Callback = function() Window:Toast("It broke", "Error", 0) end })
+local Hit = Feedback:AddSound({ Name = "A script's own sound, such as a hitmarker", Default = "Ping", Flag = "hitSound" })
+Feedback:AddButton({ Name = "Play it", Callback = function() Hit:Play() end })
 Feedback:AddButton({ Name = "Slow action (2 s spinner)", Callback = function() task.wait(2) end })
 Feedback:AddButton({ Name = "Failing action", Callback = function() task.wait(0.8) error("This action failed on purpose") end })
 Feedback:AddButton({ Name = "Action that asks first", Confirm = "Really do the thing?", Callback = function() Window:Toast("Did the thing", "Success") end })

@@ -33,6 +33,9 @@ export type Element<T> = { Get: (self: any) -> T, Set: (self: any, value: T) -> 
 -- IsHeld: whether its keys are down right now
 export type Keybind = Element<string> & { IsHeld: (self: any) -> boolean }
 
+-- Get: the name, ID or file the user picked, or "" for the default. Play: again from the start, if it still plays.
+export type Sound = Element<string> & { Play: (self: any) -> () }
+
 -- true, or a function that is asked again after every change
 export type Gate = boolean | () -> boolean
 
@@ -58,6 +61,7 @@ export type SliderOptions = {
 	Format: ((value: number) -> string)?, -- the text to show, instead of the number and Suffix
 	Presets: { number }?, -- one-click values under the slider
 	Live: boolean?, -- false: applies when the slider is let go, not while it moves
+	Picked: (() -> ())?, -- for AddSound, with Live = false: the user changed it, not a script or a profile
 	Default: number?,
 	Flag: string?,
 	Callback: ((value: number) -> ())?,
@@ -83,9 +87,11 @@ export type DropdownOptions = {
 	Name: string,
 	Options: { any }, -- values, or { value, text to show } pairs. A value is text or a number.
 	Placeholder: string?, -- adds a first choice with this text, whose value is ""
-	-- For the Sounds tab: a small slider on the line with the name, and what a pick does, also of the same option again
+	-- For lists of sounds: a small slider on the line with the name, what a pick does, also of the same option again,
+	-- and whether a value that isn't in Options is fine too
 	Slider: SliderOptions?,
 	Picked: (() -> ())?,
+	Stays: ((value: any) -> boolean)?,
 	Default: any?,
 	Flag: string?,
 	Callback: ((value: any) -> ())?,
@@ -145,6 +151,16 @@ export type KeybindOptions = {
 	Disabled: Gate?,
 	Info: string?,
 }
+-- A sound of the script, such as a hit sound. The user picks another one, and its volume.
+export type SoundOptions = {
+	Name: string,
+	Default: (string | number)?, -- a name from the list, a Roblox sound ID, or a file in DrawerUI/sounds. "Ping" if left out.
+	Volume: number?, -- percent, 0 to 200, default 100. Saved as "<Flag>.volume"
+	Flag: string?,
+	Callback: ((value: string) -> ())?,
+	Disabled: Gate?, -- also keeps it silent
+	Info: string?,
+}
 -- Confirm: a question to answer first
 export type ButtonOptions = { Name: string, Callback: () -> (), Confirm: string?, Disabled: Gate?, Info: string? }
 export type BoxOptions = { Name: string, Text: string | () -> string, Disabled: Gate?, Info: string? }
@@ -160,6 +176,7 @@ export type Controls = {
 	AddColorPicker: (self: any, options: ColorOptions) -> Element<Color3>,
 	AddPalette: (self: any, options: PaletteOptions) -> Element<{ Color3 }>,
 	AddKeybind: (self: any, options: KeybindOptions) -> Keybind,
+	AddSound: (self: any, options: SoundOptions) -> Sound,
 	AddButton: (self: any, options: ButtonOptions) -> (),
 	AddLabel: (self: any, text: string | () -> string, options: Common?) -> (),
 	AddBox: (self: any, options: BoxOptions) -> (), -- a dark box for longer text, that scrolls
@@ -1677,10 +1694,17 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 				end
 			end
 			local element = bind(o.Name, o.Default or o.Min, o.Flag, o.Callback, clean, paint)
+			local function pick(value: number)
+				local before = element:Get()
+				element:Set(value)
+				if o.Picked and element:Get() ~= before then
+					o.Picked()
+				end
+			end
 			local waiting: number? = nil -- Live = false: where the slider is while it is held
 			local function apply()
 				if waiting then
-					element:Set(waiting)
+					pick(waiting)
 					waiting = nil
 				end
 			end
@@ -1718,7 +1742,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 			ui.Value.FocusLost:Connect(function()
 				editing = false
 				local typed = string.match(ui.Value.Text, "-?%d*%.?%d+")
-				element:Set(tonumber(typed) or element:Get())
+				pick(tonumber(typed) or element:Get())
 			end)
 			hoverBox(ui.Value)
 			return element
@@ -2083,10 +2107,14 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 				local function paintButton()
 					ui.Button.Text = `{choices[current].text}  {if ui.Menu.Visible then "▲" else "▼"}`
 				end
-				local first = if o.Default == nil then choices[1].value else o.Default
-				local element = bind(o.Name, first, o.Flag, o.Callback, function(raw: any): any
+				local function clean(raw: any): any
+					if o.Stays and Config.CleanChoice(raw, choices) == nil and o.Stays(raw) then
+						table.insert(choices, { value = raw, text = tostring(raw) })
+					end
 					return Config.CleanChoice(raw, choices)
-				end, function(value: any)
+				end
+				local first = if o.Default == nil then choices[1].value else o.Default
+				local element = bind(o.Name, first, o.Flag, o.Callback, clean, function(value: any)
 					for index, choice in choices do
 						if choice.value == value then
 							current = index
@@ -2135,6 +2163,9 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 				end, function(by) -- left and right on a gamepad: the option before or after
 					sounds.Play("Slide")
 					element:Set(choices[(current - 1 + by) % #choices + 1].value)
+					if o.Picked then
+						o.Picked()
+					end
 				end)
 				hoverBox(ui.Button)
 				hoverRow(ui.Row)
@@ -2150,10 +2181,75 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 						if wanted == nil then
 							-- What was saved may not have been an option until now
 							local kept = if o.Flag then valuesFor(o.Flag)[o.Flag] else nil
-							wanted = if Config.CleanChoice(kept, choices) == nil then element:Get() else kept
+							wanted = if clean(kept) == nil then element:Get() else kept
 						end
-						element:Set(if Config.CleanChoice(wanted, choices) == nil then choices[1].value else wanted)
+						element:Set(if clean(wanted) == nil then choices[1].value else wanted)
 						drawOptions()
+					end,
+				}
+			end,
+
+			AddSound = function(self: any, o: SoundOptions): Sound
+				local default = tostring(o.Default or "Ping")
+				assert(Sounds.IsSound(default), `DrawerUI: the Default of "{o.Name}" is a sound's name, ID or file, not "{default}"`)
+				local name = o.Flag or o.Name
+				local dropdown: Dropdown
+				local function current(): string
+					return Sounds.Usable(dropdown:Get(), default)
+				end
+				local function volume(): number
+					return (dropdown.Slider :: Element<number>):Get()
+				end
+				local function prepare()
+					sounds.Script.Prepare(name, current())
+				end
+				local function preview()
+					sounds.Script.Preview(name, current, volume(), function()
+						messages.Toast(Sounds.NotLoaded(o.Name), "Warn")
+					end)
+				end
+				local function optionsFrom(choices: { any }): { any }
+					local list = table.clone(choices)
+					table.insert(list, 1, { "", `Default - {Sounds.Usable("", default)}` })
+					return list
+				end
+				dropdown = self:AddDropdown({
+					Name = o.Name,
+					Options = optionsFrom((Sounds.Choices(soundSettings.OwnSounds, soundSettings.SoundPack))),
+					Stays = Sounds.Stays,
+					Picked = preview,
+					Slider = {
+						Name = `{o.Name}: volume`,
+						Min = 0,
+						Max = Sounds.MaxVolume,
+						Increment = 5,
+						Suffix = "%",
+						Default = o.Volume or 100,
+						Live = false,
+						Picked = preview,
+						Flag = if o.Flag then `{o.Flag}.volume` else nil,
+					},
+					Flag = o.Flag,
+					Callback = function(value: string)
+						prepare()
+						if o.Callback then
+							o.Callback(value)
+						end
+					end,
+					Disabled = o.Disabled,
+					Info = o.Info,
+				})
+				prepare()
+				table.insert(sounds.Lists, function(choices)
+					dropdown:SetOptions(optionsFrom(choices))
+				end)
+				return {
+					Get = dropdown.Get,
+					Set = dropdown.Set,
+					Play = function(_: any)
+						if not destroyed and not isOff(o.Disabled) then
+							sounds.Script.Play(name, current(), volume())
+						end
 					end,
 				}
 			end,

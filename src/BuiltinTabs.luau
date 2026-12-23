@@ -248,10 +248,6 @@ function BuiltinTabs.Sounds(
 	local function optionsFor(effect: string): { any }
 		local options = table.clone(choices)
 		table.insert(options, 1, { "", `Default - {sounds.DefaultName(effect)}` })
-		local picked = settings[`Sound{effect}`]
-		if Config.CleanChoice(picked, Config.Choices(options)) == nil and Sounds.Stays(picked) then
-			table.insert(options, picked)
-		end
 		return options
 	end
 	local function redraw(): string?
@@ -259,6 +255,9 @@ function BuiltinTabs.Sounds(
 		choices = new
 		for effect, picker in pickers do
 			picker:SetOptions(optionsFor(effect))
+		end
+		for _, list in sounds.Lists do
+			list(choices)
 		end
 		return bad
 	end
@@ -329,6 +328,7 @@ function BuiltinTabs.Sounds(
 				end,
 			},
 			Options = optionsFor(effect.key),
+			Stays = Sounds.Stays,
 			Picked = function()
 				sounds.Play(effect.key, true)
 			end,
@@ -338,7 +338,7 @@ function BuiltinTabs.Sounds(
 				if settings[key] ~= value then -- the same: it was restored at the start
 					settings[key] = value
 					sounds.Preview(effect.key, function()
-						toast(`The sound for "{effect.name}" didn't load. It may be private or removed: try another one.`, "Warn")
+						toast(Sounds.NotLoaded(effect.name), "Warn")
 					end)
 				end
 			end,
