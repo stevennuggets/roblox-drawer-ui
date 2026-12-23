@@ -340,4 +340,33 @@ h.test(function()
 		local ok, problem = pcall(start, `, {key} = "Rainbows"`)
 		is(not ok and string.find(tostring(problem), message) ~= nil, true, `mistake in {key} reported`)
 	end
+	-- a control that is added while letters are on
+	local late = env.loadstring([[local W = loadstring(game:HttpGet(""))():CreateWindow({ Title = "late", Open = true, TextStyle = "Gradient", TextLetters = true })
+		local T = W:AddTab({ Name = "Main" })
+		T:AddToggle({ Name = "ab", Info = "x" }) T:AddGroup({ Name = "gr", Info = "x" }) return W]])()
+	task.wait(0.05)
+	local function plain(name) return (string.gsub(late.Gui:find(name):find("Label").Text, "<.->", "")) end
+	is(`{plain("ab")}, {plain("gr")}`, "ab  (i), gr  (i)", "its name can be read")
+	late:Destroy()
+
+	-- only what can be seen moves
+	local moving = env.loadstring([[local W = loadstring(game:HttpGet(""))():CreateWindow({ Title = "moving", Open = true, TextStyle = "Rainbow", OutlineStyle = "Rainbow" })
+		for _, name in { "One", "Two" } do W:AddTab({ Name = name }):AddTextbox({ Name = "in " .. name }) end return W]])()
+	local function first(name, part)
+		local object = moving.Gui:find(name):find(part)
+		return (if part == "Box" then object:FindFirstChildOfClass("UIStroke") else object):FindFirstChild("Shade").Color.Keypoints[1].Value:ToHex()
+	end
+	local function colors(name) return `{first(name, "Label")} {first(name, "Box")}` end
+	local one, two = colors("in One"), colors("in Two")
+	now += 1
+	h.frame:Fire()
+	task.wait(0.05)
+	is(`{colors("in One") ~= one} {colors("in Two") == two}`, "true true", "a page that is hidden stands still")
+	is(first("in One", "Box") ~= string.sub(one, 8), true, "outlines move too")
+	click(moving.Gui:find("Tabs"):find("Two"))
+	now += 1
+	h.frame:Fire()
+	task.wait(0.05)
+	is(colors("in Two") ~= two, true, "until it is opened")
+	moving:Destroy()
 end)

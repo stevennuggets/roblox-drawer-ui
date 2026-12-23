@@ -160,8 +160,9 @@ local LOOK: { [string]: any } = {
 local THEMES = { TextColor = "Text", Background = "Background", BorderColor = "Border", TextOutlineColor = "TextOutline" } -- their names in the theme, if it has them
 
 function Overlays.New(context: Context): Overlays
-	type Entry = { overlay: Look, layout: () -> (), update: () -> (), reset: () -> (), visible: () -> boolean, frame: Frame }
+	type Entry = { overlay: Look, layout: () -> (), update: () -> (), visible: () -> boolean, frame: Frame }
 	local entries: { Entry } = {}
+	local list = context.container:FindFirstChildOfClass("UIListLayout") :: UIListLayout
 	local timer: thread? = nil
 	local frames: RBXScriptConnection? = nil
 	local performance_: Entry? = nil
@@ -432,7 +433,6 @@ function Overlays.New(context: Context): Overlays
 			local corner = ui.Frame.AbsolutePosition - context.gui.AbsolutePosition
 			context.startDrag(input, function(position)
 				local by = position - from
-				local list = context.container:FindFirstChildOfClass("UIListLayout") :: UIListLayout
 				local grows = list.HorizontalAlignment == Enum.HorizontalAlignment.Left and list.VerticalAlignment == Enum.VerticalAlignment.Top
 				if not grows and not state.x and by.Magnitude >= Config.Theme.Size.DragStart then
 					-- Lined up from the right or the bottom, it would grow away from the mouse
@@ -468,7 +468,6 @@ function Overlays.New(context: Context): Overlays
 				paintControls()
 				paintPin()
 				-- The pinned ones stay when the panel closes, so they come first: the others going must not move them
-				local list = context.container:FindFirstChildOfClass("UIListLayout") :: UIListLayout
 				local first = get("pin") == (list.VerticalAlignment == Enum.VerticalAlignment.Top)
 				ui.Frame.LayoutOrder = if first then place else place + 1000
 				ui.Title.Visible = get("Title")
@@ -501,12 +500,6 @@ function Overlays.New(context: Context): Overlays
 				if visible() then
 					ui.Text.Text = Config.TextOf(options.Text)
 				end
-			end,
-			reset = function()
-				resetPosition()
-				resetLook()
-				set("show", defaults.show)
-				set("pin", defaults.pin)
 			end,
 		}
 		table.insert(entries, entry)
@@ -541,11 +534,11 @@ function Overlays.New(context: Context): Overlays
 		Layout = layoutAll,
 		Update = update,
 		Reset = function()
-			all.resetLook()
-			for _, entry in entries do
-				entry.reset()
+			table.clear(shared)
+			for _, state in context.saved do
+				table.clear(state)
 			end
-			layoutAll()
+			changed()
 		end,
 		Covers = function(point)
 			for _, entry in entries do

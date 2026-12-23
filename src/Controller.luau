@@ -804,8 +804,14 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 			section.pane.ScrollingEnabled = enabled
 		end
 	end
+	local tipFor: GuiObject? = nil
+	local function hideTip()
+		tipFor = nil
+		shell.Tip.Visible = false
+	end
 	local function startDrag(input: InputObject, move: (position: Vector3) -> (), finish: (() -> ())?)
 		drag = { input = input, move = move, finish = finish }
+		hideTip() -- it would stay where it is
 		setScrolling(false) -- a finger on a slider must not scroll the page too
 	end
 	local function endDrag()
@@ -844,11 +850,6 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		)
 	end
 
-	local tipFor: GuiObject? = nil
-	local function hideTip()
-		tipFor = nil
-		shell.Tip.Visible = false
-	end
 	-- A tooltip after resting on an object: below it, or above it near the bottom of the screen
 	local function tip(object: GuiObject, text: string, when: (() -> boolean)?)
 		onHover(object, function(hot)
@@ -1690,6 +1691,11 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		local count = 1 -- a card's heading is 1
 		return function(row: GuiObject, o: Common, text: string?): Slot
 			count += 1
+			local info = o.Info
+			local name = if info then row:FindFirstChild("Label", true) else nil
+			if name and name:IsA("TextLabel") then
+				name.Text ..= "  (i)" -- before skin, which can turn the text into rich text
+			end
 			local slot = Builder.Slot(row, outer ~= nil, count == 2)
 			slot.Root.LayoutOrder = count
 			slot.Root.Parent = parent
@@ -1733,18 +1739,14 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 					end
 				end
 			end)
-			local info = o.Info
 			if info then
-				local name = row:FindFirstChild("Label", true)
-				if name and name:IsA("TextLabel") then
-					name.Text ..= "  (i)"
-				end
 				tip(slot.Root, info)
 			end
 			return entry
 		end
 	end
 
+	local groups: { [string]: boolean } = {} -- the names they are saved under
 	-- path: the tab, and the groups in it. fold: of the whole section. Both nil in a row.
 	local function controls(mount: Mount, path: string?, fold: (() -> ())?): Controls
 		-- The value behind a control. clean: the value if it fits the control, else nil. paint: show it.
@@ -2412,7 +2414,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 			AddSound = function(self: any, o: SoundOptions): Sound
 				local default = tostring(o.Default or "Ping")
 				assert(Sounds.IsSound(default), `DrawerUI: the Default of "{o.Name}" is a sound's name, ID or file, not "{default}"`)
-				local name = o.Flag or o.Name
+				local name = `{o.Flag or o.Name} {#sounds.Lists}` -- two without a Flag can have the same Name
 				local dropdown: Dropdown
 				local function current(): string
 					return Sounds.Usable(dropdown:Get(), default)
@@ -2645,8 +2647,16 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 
 			AddGroup = function(_: any, o: GroupOptions): Controls
 				local refold = assert(fold, `DrawerUI: the group "{o.Name}" can't be in a row. Put the row in the group.`)
-				local key = `{path}/{o.Name}`
+				local key, count = `{path}/{o.Name}`, 1
+				while groups[key] do
+					count += 1
+					key = `{path}/{o.Name} {count}`
+				end
+				groups[key] = true
 				local ui = Builder.Group(o.Name)
+				if o.Info then
+					ui.Label.Text ..= "  (i)"
+				end
 				local slot = mount(ui.Row, { Disabled = o.Disabled, Hidden = o.Hidden })
 				local function isUnfolded(): boolean
 					local kept = saved.sections[key]
@@ -2668,7 +2678,6 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 				end)
 				hoverRow(ui.Heading)
 				if o.Info then
-					ui.Label.Text ..= "  (i)"
 					tip(ui.Heading, o.Info)
 				end
 				return controls(mounter(ui.Body, { slots = slots, fold = refold }, nil), key, refold)

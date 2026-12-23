@@ -712,4 +712,23 @@ h.test(function()
 	is(root:find("DrawerUI_tp3"):find(NAME), nil, "no switch without AutoLoad")
 	W:Destroy()
 	env.queue_on_teleport = nil
+	-- a keybind on the left button, and a click in another script's menu
+	genv.hits = 0
+	local pair = { env.loadstring([[local D = loadstring(game:HttpGet(""))()
+		local A = D:CreateWindow({ Title = "A" })
+		A:AddTab({ Name = "Main" }):AddKeybind({ Name = "k", Default = "MouseButton1", Pressed = function() getgenv().hits += 1 end })
+		return A, D:CreateWindow({ Title = "B", ToggleKey = "Insert" })]])() }
+	local function clickAt(x, y)
+		input.InputBegan:Fire({ UserInputType = Enum.UserInputType.MouseButton1, KeyCode = Enum.KeyCode.None, Position = roblox.Vector3.new(x, y, 0) }, true)
+		task.wait(0.05)
+		return genv.hits
+	end
+	is(clickAt(500, 400), 1, "it works in a game that uses the button too")
+	pair[1].Gui:find("Handle").Visible = false
+	is(clickAt(150, 5), 1, "not on the button that opens the other menu")
+	pair[2]:Open()
+	is(clickAt(500, 400), 1, "nor in that menu")
+	pair[2]:Destroy()
+	is(clickAt(500, 400), 2, "once it is gone it does again")
+	pair[1]:Destroy()
 end)

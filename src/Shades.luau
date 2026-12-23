@@ -134,7 +134,8 @@ local function holdsGradient(object: any, property: string): boolean
 end
 
 -- Whether any of it can be on the screen
-local function onScreen(target: GuiObject): boolean
+local function onScreen(instance: Instance): boolean
+	local target = (if instance:IsA("GuiObject") then instance else instance.Parent) :: GuiObject -- an outline's box or text
 	local object: Instance? = target
 	while object and object:IsA("GuiObject") do
 		if not object.Visible then
@@ -242,14 +243,15 @@ function Shades.New(context: Context): Shades
 					continue
 				end
 				any = true
-				if still or not entry.shown() then
+				local isLetters = entry.medium == "Letters"
+				if still or (isLetters and not lettersNext) or not entry.shown() or not onScreen(target) then
 					continue
 				elseif entry.gradient then
 					colors[spec] = colors[spec] or sequence(spec, time)
 					entry.gradient.Color = colors[spec]
 				elseif entry.medium == "Follow" then
 					follow(target, property, spec, time)
-				elseif lettersNext and onScreen(target :: GuiObject) then
+				else
 					writeLetters(target, entry, time)
 				end
 			end

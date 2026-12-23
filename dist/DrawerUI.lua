@@ -135,7 +135,8 @@ local function holdsGradient(object: any, property: string): boolean
 end
 
 -- Whether any of it can be on the screen
-local function onScreen(target: GuiObject): boolean
+local function onScreen(instance: Instance): boolean
+	local target = (if instance:IsA("GuiObject") then instance else instance.Parent) :: GuiObject -- an outline's box or text
 	local object: Instance? = target
 	while object and object:IsA("GuiObject") do
 		if not object.Visible then
@@ -243,14 +244,15 @@ function Shades.New(context: Context): Shades
 					continue
 				end
 				any = true
-				if still or not entry.shown() then
+				local isLetters = entry.medium == "Letters"
+				if still or (isLetters and not lettersNext) or not entry.shown() or not onScreen(target) then
 					continue
 				elseif entry.gradient then
 					colors[spec] = colors[spec] or sequence(spec, time)
 					entry.gradient.Color = colors[spec]
 				elseif entry.medium == "Follow" then
 					follow(target, property, spec, time)
-				elseif lettersNext and onScreen(target :: GuiObject) then
+				else
 					writeLetters(target, entry, time)
 				end
 			end
@@ -374,7 +376,7 @@ local Config = (function()
 local HttpService = game:GetService("HttpService")
 
 
-local Config = { Version = "1.36.1" }
+local Config = { Version = "1.36.2" }
 
 local function palette(hex: { [string]: string }): { [string]: Color3 }
 	local colors = {}
@@ -3436,11 +3438,22 @@ function Keys.New(context: Context): Keys
 
 	-- --- opening ---
 	-- With several windows only the newest one gets the press
-	type Rank = { order: number, key: string, pad: string }
+	-- busy: whether a click there is for its panel, which is open, or for the button that opens it
+	type Rank = { order: number, key: string, pad: string, busy: ((at: Vector3) -> boolean)? }
 	local ranks: { [string]: Rank } = shared_.DrawerUIRanks or {}
 	shared_.DrawerUIRanks = ranks
-	local rank: Rank = { order = os.clock(), key = "None", pad = "None" }
+	local rank: Rank = { order = os.clock(), key = "None", pad = "None", busy = function(at)
+		return context.isOpen() or context.onHandle(at)
+	end }
 	ranks[context.title] = rank
+	local function anyBusy(at: Vector3): boolean
+		for _, other in ranks do
+			if other.busy and other.busy(at) then -- an older version of the library doesn't have it
+				return true
+			end
+		end
+		return false
+	end
 	-- Combinations that are held down and have done their work, for all windows. "poll": the press itself may still come
 	local claims: { [string]: string } = shared_.DrawerUIClaims or {}
 	shared_.DrawerUIClaims = claims
@@ -3602,7 +3615,7 @@ function Keys.New(context: Context): Keys
 				stopRecording(if clears(input) then "None" else nil)
 			elseif recording then
 				recording.key, recording.combo = key, comboOf(key)
-			elseif not processed or (mouse and not context.isOpen() and not context.onHandle(input.Position)) then
+			elseif not processed or (mouse and not anyBusy(input.Position)) then
 				-- A game that uses the button itself marks it as processed
 				for _, keybind in keybinds do
 					if isPressed(keybind.get(), key) then
@@ -3849,8 +3862,9 @@ local LOOK: { [string]: any } = {
 local THEMES = { TextColor = "Text", Background = "Background", BorderColor = "Border", TextOutlineColor = "TextOutline" } -- their names in the theme, if it has them
 
 function Overlays.New(context: Context): Overlays
-	type Entry = { overlay: Look, layout: () -> (), update: () -> (), reset: () -> (), visible: () -> boolean, frame: Frame }
+	type Entry = { overlay: Look, layout: () -> (), update: () -> (), visible: () -> boolean, frame: Frame }
 	local entries: { Entry } = {}
+	local list = context.container:FindFirstChildOfClass("UIListLayout") :: UIListLayout
 	local timer: thread? = nil
 	local frames: RBXScriptConnection? = nil
 	local performance_: Entry? = nil
@@ -4121,7 +4135,6 @@ function Overlays.New(context: Context): Overlays
 			local corner = ui.Frame.AbsolutePosition - context.gui.AbsolutePosition
 			context.startDrag(input, function(position)
 				local by = position - from
-				local list = context.container:FindFirstChildOfClass("UIListLayout") :: UIListLayout
 				local grows = list.HorizontalAlignment == Enum.HorizontalAlignment.Left and list.VerticalAlignment == Enum.VerticalAlignment.Top
 				if not grows and not state.x and by.Magnitude >= Config.Theme.Size.DragStart then
 					-- Lined up from the right or the bottom, it would grow away from the mouse
@@ -4157,7 +4170,6 @@ function Overlays.New(context: Context): Overlays
 				paintControls()
 				paintPin()
 				-- The pinned ones stay when the panel closes, so they come first: the others going must not move them
-				local list = context.container:FindFirstChildOfClass("UIListLayout") :: UIListLayout
 				local first = get("pin") == (list.VerticalAlignment == Enum.VerticalAlignment.Top)
 				ui.Frame.LayoutOrder = if first then place else place + 1000
 				ui.Title.Visible = get("Title")
@@ -4190,12 +4202,6 @@ function Overlays.New(context: Context): Overlays
 				if visible() then
 					ui.Text.Text = Config.TextOf(options.Text)
 				end
-			end,
-			reset = function()
-				resetPosition()
-				resetLook()
-				set("show", defaults.show)
-				set("pin", defaults.pin)
 			end,
 		}
 		table.insert(entries, entry)
@@ -4230,11 +4236,11 @@ function Overlays.New(context: Context): Overlays
 		Layout = layoutAll,
 		Update = update,
 		Reset = function()
-			all.resetLook()
-			for _, entry in entries do
-				entry.reset()
+			table.clear(shared)
+			for _, state in context.saved do
+				table.clear(state)
 			end
-			layoutAll()
+			changed()
 		end,
 		Covers = function(point)
 			for _, entry in entries do
@@ -5125,7 +5131,11 @@ function BuiltinTabs.Overlays(
 			return sorted
 		end
 		local saved = tab:AddGroup({ Name = "Saved looks", Info = "They work in every script that has this menu" })
-		local options = names(readLooks())
+		local read, first = pcall(readLooks)
+		if not read then -- the script must go on without them
+			warn(`DrawerUI: couldn't read the saved overlay looks: {first}`)
+		end
+		local options = names(if read then first else {})
 		local pick = saved:AddDropdown({
 			Name = "Saved look",
 			Options = options,
@@ -6303,8 +6313,14 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 			section.pane.ScrollingEnabled = enabled
 		end
 	end
+	local tipFor: GuiObject? = nil
+	local function hideTip()
+		tipFor = nil
+		shell.Tip.Visible = false
+	end
 	local function startDrag(input: InputObject, move: (position: Vector3) -> (), finish: (() -> ())?)
 		drag = { input = input, move = move, finish = finish }
+		hideTip() -- it would stay where it is
 		setScrolling(false) -- a finger on a slider must not scroll the page too
 	end
 	local function endDrag()
@@ -6343,11 +6359,6 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		)
 	end
 
-	local tipFor: GuiObject? = nil
-	local function hideTip()
-		tipFor = nil
-		shell.Tip.Visible = false
-	end
 	-- A tooltip after resting on an object: below it, or above it near the bottom of the screen
 	local function tip(object: GuiObject, text: string, when: (() -> boolean)?)
 		onHover(object, function(hot)
@@ -7189,6 +7200,11 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		local count = 1 -- a card's heading is 1
 		return function(row: GuiObject, o: Common, text: string?): Slot
 			count += 1
+			local info = o.Info
+			local name = if info then row:FindFirstChild("Label", true) else nil
+			if name and name:IsA("TextLabel") then
+				name.Text ..= "  (i)" -- before skin, which can turn the text into rich text
+			end
 			local slot = Builder.Slot(row, outer ~= nil, count == 2)
 			slot.Root.LayoutOrder = count
 			slot.Root.Parent = parent
@@ -7232,18 +7248,14 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 					end
 				end
 			end)
-			local info = o.Info
 			if info then
-				local name = row:FindFirstChild("Label", true)
-				if name and name:IsA("TextLabel") then
-					name.Text ..= "  (i)"
-				end
 				tip(slot.Root, info)
 			end
 			return entry
 		end
 	end
 
+	local groups: { [string]: boolean } = {} -- the names they are saved under
 	-- path: the tab, and the groups in it. fold: of the whole section. Both nil in a row.
 	local function controls(mount: Mount, path: string?, fold: (() -> ())?): Controls
 		-- The value behind a control. clean: the value if it fits the control, else nil. paint: show it.
@@ -7911,7 +7923,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 			AddSound = function(self: any, o: SoundOptions): Sound
 				local default = tostring(o.Default or "Ping")
 				assert(Sounds.IsSound(default), `DrawerUI: the Default of "{o.Name}" is a sound's name, ID or file, not "{default}"`)
-				local name = o.Flag or o.Name
+				local name = `{o.Flag or o.Name} {#sounds.Lists}` -- two without a Flag can have the same Name
 				local dropdown: Dropdown
 				local function current(): string
 					return Sounds.Usable(dropdown:Get(), default)
@@ -8144,8 +8156,16 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 
 			AddGroup = function(_: any, o: GroupOptions): Controls
 				local refold = assert(fold, `DrawerUI: the group "{o.Name}" can't be in a row. Put the row in the group.`)
-				local key = `{path}/{o.Name}`
+				local key, count = `{path}/{o.Name}`, 1
+				while groups[key] do
+					count += 1
+					key = `{path}/{o.Name} {count}`
+				end
+				groups[key] = true
 				local ui = Builder.Group(o.Name)
+				if o.Info then
+					ui.Label.Text ..= "  (i)"
+				end
 				local slot = mount(ui.Row, { Disabled = o.Disabled, Hidden = o.Hidden })
 				local function isUnfolded(): boolean
 					local kept = saved.sections[key]
@@ -8167,7 +8187,6 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 				end)
 				hoverRow(ui.Heading)
 				if o.Info then
-					ui.Label.Text ..= "  (i)"
 					tip(ui.Heading, o.Info)
 				end
 				return controls(mounter(ui.Body, { slots = slots, fold = refold }, nil), key, refold)

@@ -363,11 +363,22 @@ function Keys.New(context: Context): Keys
 
 	-- --- opening ---
 	-- With several windows only the newest one gets the press
-	type Rank = { order: number, key: string, pad: string }
+	-- busy: whether a click there is for its panel, which is open, or for the button that opens it
+	type Rank = { order: number, key: string, pad: string, busy: ((at: Vector3) -> boolean)? }
 	local ranks: { [string]: Rank } = shared_.DrawerUIRanks or {}
 	shared_.DrawerUIRanks = ranks
-	local rank: Rank = { order = os.clock(), key = "None", pad = "None" }
+	local rank: Rank = { order = os.clock(), key = "None", pad = "None", busy = function(at)
+		return context.isOpen() or context.onHandle(at)
+	end }
 	ranks[context.title] = rank
+	local function anyBusy(at: Vector3): boolean
+		for _, other in ranks do
+			if other.busy and other.busy(at) then -- an older version of the library doesn't have it
+				return true
+			end
+		end
+		return false
+	end
 	-- Combinations that are held down and have done their work, for all windows. "poll": the press itself may still come
 	local claims: { [string]: string } = shared_.DrawerUIClaims or {}
 	shared_.DrawerUIClaims = claims
@@ -529,7 +540,7 @@ function Keys.New(context: Context): Keys
 				stopRecording(if clears(input) then "None" else nil)
 			elseif recording then
 				recording.key, recording.combo = key, comboOf(key)
-			elseif not processed or (mouse and not context.isOpen() and not context.onHandle(input.Position)) then
+			elseif not processed or (mouse and not anyBusy(input.Position)) then
 				-- A game that uses the button itself marks it as processed
 				for _, keybind in keybinds do
 					if isPressed(keybind.get(), key) then

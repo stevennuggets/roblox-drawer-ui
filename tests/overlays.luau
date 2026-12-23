@@ -389,4 +389,39 @@ h.test(function()
 	is(string.gsub(look("A"), "600", "200"), first, "a damaged file: only what fits counts")
 	is(pcall(W.AddOverlay, W, { Name = "bad", Text = "", Align = "Middle" }), false, "a script's mistake is reported")
 	W:Destroy()
+	-- the name that shows under the mouse
+	h.files["DrawerUI/o.json"] = nil
+	start()
+	a = window("A")
+	a.MouseEnter:Fire()
+	task.wait(0.45)
+	is(screen:find("Tip").Visible, true, "its name shows")
+	a.InputBegan:Fire({ UserInputType = Enum.UserInputType.MouseButton1, Position = roblox.Vector3.new(0, 0, 0) })
+	is(screen:find("Tip").Visible, false, "but doesn't stay behind when it is dragged")
+	h.input.InputEnded:Fire({ UserInputType = Enum.UserInputType.MouseButton1 })
+
+	-- a full reset, also of what only one overlay has
+	click(a:find("Pin"))
+	click(window("B"):find("Hide"))
+	local texts = 0
+	W:AddOverlay({ Name = "counts", Text = function() texts += 1 return "" end })
+	texts = 0
+	click(screen:find("Reset everything to defaults"):find("Action"))
+	click(screen:find("Dialog"):find("OK"))
+	is(texts < 12, true, `at once, not step by step: {texts}`)
+	is(window("B").Visible, true, "shown again")
+	W:Close()
+	is(`{a.Visible} {window("B").Visible}`, "false true", "and pinned as the script has it")
+	W:Destroy()
+
+	-- the file of the saved looks can't be read
+	local read, warned = env.readfile, {}
+	h.files["DrawerUI/storage.data.json"] = "{}"
+	env.readfile = function(path) return if string.find(path, "storage") then error("in use", 0) else read(path) end
+	before = env.warn
+	env.warn = function(message) table.insert(warned, message) end
+	start()
+	is(`{#warned} {string.find(warned[1], "in use") ~= nil} {screen:find("Scroll"):find("Settings") ~= nil}`, "1 true true", "the script goes on, with a warning")
+	env.readfile, env.warn = read, before
+	W:Destroy()
 end)

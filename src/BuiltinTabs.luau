@@ -412,7 +412,11 @@ function BuiltinTabs.Overlays(
 			return sorted
 		end
 		local saved = tab:AddGroup({ Name = "Saved looks", Info = "They work in every script that has this menu" })
-		local options = names(readLooks())
+		local read, first = pcall(readLooks)
+		if not read then -- the script must go on without them
+			warn(`DrawerUI: couldn't read the saved overlay looks: {first}`)
+		end
+		local options = names(if read then first else {})
 		local pick = saved:AddDropdown({
 			Name = "Saved look",
 			Options = options,

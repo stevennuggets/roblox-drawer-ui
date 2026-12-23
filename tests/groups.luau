@@ -173,4 +173,19 @@ h.test(function()
 	is(#warnings, 1, "no more warnings after all that")
 	env.warn = before
 	W:Destroy()
+	-- two with one name
+	local make2 = [[local D = loadstring(game:HttpGet(""))()
+		local T = D:CreateWindow({ Title = "same", Open = true, Store = D.FileStore("same") }):AddTab({ Name = "Main" })
+		for i = 1, 2 do T:AddGroup({ Name = "Same" }):AddToggle({ Name = "in " .. i }) end]]
+	local function both()
+		pages = root:find("DrawerUI_same"):find("Scroll")
+		return `{shows("in 1")} {shows("in 2")}`
+	end
+	env.loadstring(make2)()
+	click(root:find("DrawerUI_same"):find("Same"):find("Heading"))
+	is(both(), "true false", "only the one that was clicked unfolds")
+	task.wait(0.6)
+	env.loadstring(make2)()
+	task.wait(0.05)
+	is(both(), "true false", "and stays so")
 end)

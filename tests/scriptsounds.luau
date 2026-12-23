@@ -41,7 +41,7 @@ h.test(function()
 
 	start()
 	is(heard(), "", "silent until it is played")
-	is(screen:find("SoundScript: hit").SoundId, `rbxassetid://{PING}`, "but loaded")
+	is(screen:find("SoundScript: hit 0").SoundId, `rbxassetid://{PING}`, "but loaded")
 	is(row("Hit sound"):find("Default - Ping") ~= nil, true, "in a list")
 	is(playIt(), `{PING} at 100`, "plays")
 	Hit:Play()
@@ -136,4 +136,14 @@ h.test(function()
 	is(row("Hit sound"):find("Default - Ping") ~= nil, true, "which the list names")
 	W:Destroy()
 	is(pcall(start, ', Default = "Popp"'), false, "mistake reported")
+	-- two sounds with one name, and no Flag
+	local pistol, rifle = env.loadstring([[local W = loadstring(game:HttpGet(""))():CreateWindow({ Title = "two" })
+		return W:AddTab({ Name = "Pistol" }):AddSound({ Name = "Hit" }), W:AddTab({ Name = "Rifle" }):AddSound({ Name = "Hit", Default = "Pop" })]])()
+	pistol:Play() rifle:Play()
+	local ids = {}
+	for _, object in root:find("DrawerUI_two"):GetDescendants() do
+		if object.ClassName == "Sound" then table.insert(ids, (string.match(object.SoundId, "%d+"))) end
+	end
+	table.sort(ids)
+	is(table.concat(ids, " "), `{PING} {POP}`, "each has its own player")
 end)
