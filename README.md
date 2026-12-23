@@ -3,7 +3,7 @@
 A slide-in settings drawer for Roblox scripts, ported from [userscript-drawer-ui](https://github.com/stevennuggets/userscript-drawer-ui). One file, loaded with `loadstring`.
 
 ```lua
-local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.33.0/dist/DrawerUI.lua"))()
+local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.34.0/dist/DrawerUI.lua"))()
 
 local Window = DrawerUI:CreateWindow({ Title = "My menu", Store = DrawerUI.FileStore("my-menu") })
 local Main = Window:AddTab({ Name = "Main", Icon = "🏠" })
@@ -97,7 +97,7 @@ Methods:
 - `GetProfile()`, `GetProfiles()`, `SetProfile(name)`, `CreateProfile(name)`, `RenameProfile(name)`, `DeleteProfile(name)`: see [Profiles](#profiles)
 - `ImportSettings(data)`: sets controls in the current profile from a config, or `{ flag = value }`. Returns how many fit.
 - `ResetPosition()`: everything back in its place and size
-- `Refresh()`: runs label, box, overlay and `Disabled` functions again now, after something else changed
+- `Refresh()`: runs label, box, overlay, `Disabled` and `Hidden` functions again now, after something else changed
 - `Columns()`: whether sections are side by side right now
 
 `Window.Gui` is the ScreenGui.
@@ -105,7 +105,7 @@ Methods:
 Call the built-in tabs last, so they come after your own:
 
 - **Logs:** what `Window:Log` wrote, with a filter, copy and clear.
-- **Overlays:** switches to show and pin each overlay, snapping, and the look of all of them or of each one: text size, width, height, alignment, bold, name, and the colors, gradient or rainbow and opacity of its text, text outline, background and outline. For the performance overlay also what it shows.
+- **Overlays:** switches to show and pin each overlay, snapping, and one set of controls for the look of all of them, or of the one you pick: text, text outline, background, outline and size. A look can be saved under a name, and used in every script. For the performance overlay also what it shows.
 - **Layout:** drawer or floating window, edge, tab bar side, tab sizes and names, one page per tab or one long list, pane sizes, width and height, faded opacity.
 - **Profiles:** switch between sets of settings; make, rename, delete, export and import them.
 - **Sounds:** pick a sound pack, or the sound of each effect, from a list or your own.
@@ -143,7 +143,7 @@ An overlay is a small window over the game. Its text function runs once a second
 
 While the panel is open, the user drags an overlay to move it. It snaps to the edges and the middle of the screen, and to other overlays. With the mouse on it, it shows its buttons and a corner that resizes it (double-click there for its own size). The buttons lie over the text, so nothing moves when the panel opens or closes.
 
-In the Overlays tab, the user changes the look of all overlays at once, also of ones the script adds later, or of one of them. The last change counts. What an overlay starts with:
+In the Overlays tab, the user changes the look of all overlays at once, also of ones the script adds later, or of the one picked at "Change the look of". The last change counts. Saved looks are the same in all scripts. What an overlay starts with:
 
 | Option | Default |
 |---|---|
@@ -227,11 +227,11 @@ The built-in sounds are `Click`, `Soft click`, `Bright click`, `Metal click`, `S
 | `AddLabel(text, options)` | text, or a function returning it |
 | `AddLog()` | the log viewer, if you want it outside its own tab |
 | `AddRow(options)` | returns a row; controls added to it go side by side, and wrap when it is too narrow |
-| `AddGroup` | `Open` (`true`: starts unfolded). Returns a group with the same `Add…` methods: a click on its name folds its controls away or shows them again. It stays as the user left it. The search looks inside too. `Disabled` greys out all of it. It can be in another group, but not in a row. |
+| `AddGroup` | `Open` (`true`: starts unfolded). Returns a group with the same `Add…` methods: a click on its name folds its controls away or shows them again. It stays as the user left it. The search looks inside too. `Disabled` greys out all of it, and `Hidden` hides it. It can be in another group, but not in a row. |
 
 `Options` are values (text or numbers), or `{ value, text }` pairs: `Options = { { "a", "Option A" }, { "b", "Option B" } }`.
 
-Everything but the log takes `Info` (a tooltip, marked with (i)) and `Disabled` (`true`, or a function that greys the control out while it returns true). The ones with a value take:
+Everything but the log takes `Info` (a tooltip, marked with (i)) and `Disabled` (`true`, or a function that greys the control out while it returns true). `Hidden` works the same way, but takes the control away. The ones with a value take:
 
 - `Callback(value)`: runs on every change, and once at the start if a saved value replaced the default.
 - `Flag`: the name to save the value under. Without it the value isn't saved.
@@ -355,7 +355,7 @@ My script:
 Every built-in tab, with one control as an example. Fill in the tabs in the middle.
 
 ```lua
-local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.33.0/dist/DrawerUI.lua"))()
+local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.34.0/dist/DrawerUI.lua"))()
 
 local Window = DrawerUI:CreateWindow({
 	Title = "My script", -- unique per script: running it again replaces the window with this title
@@ -448,8 +448,9 @@ Mode:SetOptions({ "c", "d" }) -- change a dropdown's options later
 - Saved and imported values are already checked against each control. Do check anything the script reads from the game.
 - Clean up in the window's `OnDestroy`: loops, connections, highlights, changed properties. The library only removes its own. Don't use `Window.Gui.Destroying`: in many games it fires late, after the script's next run has started.
 - Roblox shows its logo instead of a character that its fonts don't have. Common emoji work in names, icons and texts, but not the newest ones, nor symbols such as ✓, ✕, ▾ and ⓘ.
-- If a `Text` function errors, its label shows ⚠ and the error. If a `Disabled` function errors, its control is greyed out.
-- Keep `Text`, `Disabled` and `Format` functions quick and without waiting. They run after every change, and an overlay's text also once a second.
+- If a `Text` function errors, its label shows ⚠ and the error. If a `Disabled` function errors, its control is greyed out. If a `Hidden` function errors, its control shows.
+- Use `Disabled` for what the user can turn on again nearby, and `Hidden` for what makes no sense right now, such as the options of a mode that isn't picked.
+- Keep `Text`, `Disabled`, `Hidden` and `Format` functions quick and without waiting. They run after every change, and an overlay's text also once a second.
 - A button's `Callback` may wait or error: the button shows a spinner, and an error goes to a toast and the log.
 - Don't use a textbox for passwords or keys: values are saved as plain text.
 
@@ -489,6 +490,7 @@ Settings saved by the other library aren't read. The user sets them once more, o
 
 A script keeps the version in its loadstring line until you change that line. From 1.6 or older, that line has `main` in it and always loads the newest version: replace it with the template's. When you update, check these:
 
+- **1.34:** none. New: `Hidden`, for controls that only show when they matter. The Overlays tab has one set of controls for all looks, and looks can be saved for every script.
 - **1.33:** none. New: one look for all overlays at once, in the Overlays tab.
 - **1.32:** none. New: moving gradients, shine, pulse, more rainbows, colors for each letter, and text outlines. An overlay's name now has the look of its text.
 - **1.31:** none. New: gradients and a rainbow for the panel and for overlays, off at first. Overlays snap, can be resized with the mouse, and show their buttons only with the mouse on them.

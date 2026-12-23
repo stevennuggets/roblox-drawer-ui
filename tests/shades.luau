@@ -241,7 +241,7 @@ h.test(function()
 	set("uiTextOutlineOpacity", 50)
 	set("uiTextOutlineStyle", "Gradient")
 	is(`{look(around(label), "Color")} {around(label).Transparency}`, "#000000 #b44dff 0.5", "a gradient")
-	local menu = h.open(pages:find("Text alignment"))
+	local menu = h.open(h.within(pages:find("Overlays"), "Text", "Alignment"))
 	local missing = 0
 	for _, object in pages:GetDescendants() do
 		if (object.real:IsA("TextLabel") or object.real:IsA("TextButton")) and object.Text ~= "" and not around(object) then missing += 1 end
@@ -255,39 +255,45 @@ h.test(function()
 	for _, object in screen:GetDescendants() do if object.Name == "O" and object:find("Controls") then overlay = object end end
 	local text = overlay:find("Text")
 	is(`{look(overlay)} {look(text, "TextColor3")} {look(outline(overlay), "Color")}`, "solid solid solid", "overlays keep their own look")
-	local group = pages:find("O: look")
-	local function pick(name, option) click(h.open(group:find(name)):find(option)) end
-	pick("Text style", "Rainbow")
-	pick("Outline style", "Gradient")
-	group:find("Outline opacity"):find("Value").Text = "25"
-	group:find("Outline opacity"):find("Value").FocusLost:Fire()
-	task.wait(0.05)
+	local tab = pages:find("Overlays")
+	click(h.open(tab:find("Change the look of")):find("O"))
+	local function pick(group, option) click(h.open(h.within(tab, group, "Style")):find(option)) end
+	local function type_(group, name, value)
+		local box = h.within(tab, group, name):find("Value")
+		box.Text = value
+		box.FocusLost:Fire()
+		task.wait(0.05)
+	end
+	for _, name in { "Text", "Text outline", "Outline" } do -- unfold them
+		for _, object in tab:GetDescendants() do
+			if object.Name == name and object:FindFirstChild("Heading") then click(object:FindFirstChild("Heading")) end
+		end
+	end
+	is(h.within(tab, "Text", "Style").Visible, true, "unfolded")
+	is(h.within(tab, "Text", "Color each letter").Visible, false, "one color: no letters to color")
+	pick("Text", "Rainbow")
+	is(`{h.within(tab, "Text", "Color each letter").Visible} {h.within(tab, "Text", "Color").Visible}`, "true false", "a rainbow has no color to pick")
+	is(h.within(tab, "Outline", "Second color").Visible, false, "one color")
+	pick("Outline", "Gradient")
+	is(h.within(tab, "Outline", "Color").Visible and h.within(tab, "Outline", "Second color").Visible, true, "two colors")
+	type_("Outline", "Opacity", "25")
 	is(`{look(overlay)} {look(text, "TextColor3")} {look(outline(overlay), "Color")} {outline(overlay).Transparency}`, "solid rainbow #1e252e #b44dff 0.75", "each part")
 	W:Close()
 	was = shade(text).Color.Keypoints[1].Value:ToHex()
 	step(1)
 	is(shade(text).Color.Keypoints[1].Value:ToHex() ~= was, true, "a pinned one moves while the panel is closed")
 	W:Open()
-	click(group:find("Color each letter"):find("Color each letter"))
+	click(h.within(tab, "Text", "Color each letter"):find("Color each letter"))
 	step(1) step(1)
 	is(`{#letters(text)} {letters(text)[1].text}`, "1 o", "each letter")
-	pick("Text outline style", "Rainbow")
-	local function type_(name, value)
-		for _, object in group:GetDescendants() do
-			if object.Name == name and object:FindFirstChild("Top") then
-				object:find("Value").Text = value
-				object:find("Value").FocusLost:Fire()
-				task.wait(0.05)
-				return
-			end
-		end
-		error(name)
-	end
-	type_("Text outline", "2")
+	is(h.within(tab, "Text outline", "Style").Visible, false, "no outline: nothing more to set")
+	type_("Text outline", "Thickness", "2")
+	is(h.within(tab, "Text outline", "Style").Visible, true, "with one there is")
+	pick("Text outline", "Rainbow")
 	is(`{around(text).Thickness} {look(around(text), "Color")} {around(overlay:find("Title")).Thickness}`, "2 rainbow 2", "text outline, on its name too")
 	is(around(label), nil, "not on the panel")
-	pick("Text outline style", "Solid")
-	pick("Text style", "Solid")
+	pick("Text outline", "Solid")
+	pick("Text", "Solid")
 	is(`{text.Text} {text.RichText}`, "o false", "plain again")
 	set("uiAccentStyle", "Solid")
 	step(1)

@@ -36,7 +36,21 @@ h.test(function()
 		local text, stroke = frame:find("Text"), frame:FindFirstChildOfClass("UIStroke")
 		return `{text.TextSize} {frame.Size.X.Offset} {math.round((1 - frame.BackgroundTransparency) * 100)} #{text.TextColor3:ToHex()} #{frame.BackgroundColor3:ToHex()} {text.TextXAlignment.Name} {string.find(text.Font.Name, "Bold") ~= nil} {stroke.Enabled}`
 	end
-	local function control(overlay, name) return h.open(tab:find(`{overlay}: look`):find(name)) end
+	-- where each one is: the group, and its name in there. The others are in the tab itself
+	local PLACES = {
+		["Text size"] = { "Text", "Size" }, ["Text color"] = { "Text", "Color" }, ["Text alignment"] = { "Text", "Alignment" }, Bold = { "Text", "Bold" },
+		["Background opacity"] = { "Background", "Opacity" }, ["Background color"] = { "Background", "Color" }, ["Show the outline"] = { "Outline", "Show" },
+		Width = { "Width and height", "Width" },
+	}
+	local function pick(overlay)
+		local row = tab:find("Change the look of")
+		if string.find(row:find("Current").Text, `{overlay}  `, 1, true) ~= 1 then click(h.open(row):find(overlay)) end
+	end
+	local function control(overlay, name)
+		pick(overlay)
+		local place = PLACES[name]
+		return h.open(if place then h.within(tab, place[1], place[2]) else tab:find(name))
+	end
 	local function type_(overlay, name, value)
 		local box = control(overlay, name):find("Value")
 		box.Text = value
@@ -58,7 +72,7 @@ h.test(function()
 	type_("A", "Text color", "#00ff00")
 	type_("A", "Background color", "#0000ff")
 	click(control("A", "Text alignment"):find("Center"))
-	for _, name in { "Bold", "Show the outline" } do click(control("A", name):find(name)) end
+	for _, name in { "Bold", "Show the outline" } do local row = control("A", name) click(row:find(row.Name)) end
 	is(look("A"), "30 400 50 #00ff00 #0000ff Center true false", "all of it, at once")
 	is(string.sub(look("B"), 1, 10), "20 300 0 #", "only this one")
 
@@ -143,8 +157,8 @@ h.test(function()
 	is(`{other.Position.X.Offset} {other.Position.Y.Offset} {other.Size.X.Offset}`, "700 40 250", "so it stays where it is")
 	W:Set("uiEdge", "Right")
 	other.fake.AbsolutePosition, other.fake.AbsoluteSize = nil, nil
-	click(control("Performance", "Reset its position"):find("Action"))
-	click(control("Performance", "Reset its look"):find("Action"))
+	click(control("Performance", "Reset position"):find("Action"))
+	click(control("Performance", "Reset look"):find("Action"))
 	a.fake.AbsoluteSize = nil
 	drag(600, 100)
 	type_("A", "Width", "500")
@@ -166,7 +180,8 @@ h.test(function()
 	is(fps.Text, "FPS: 50\nFrame: 20.0 ms\nSlowest: 20.0 ms\nMemory: 1234 MB", "at first")
 	for _, name in { "Ping", "Frame time", "Slowest frame", "Memory" } do click(control("Performance", "What it shows"):find(name)) end
 	is(fps.Text, "FPS: 50\nPing: 50 ms", "only what was picked, at once")
-	is(tab:find("A: look"):find("What it shows"), nil, "others have no such list")
+	is(control("Performance", "What it shows").Visible, true, "its list")
+	is(control("A", "What it shows").Visible, false, "others have none")
 
 	-- the next run
 	task.wait(0.6)
@@ -179,7 +194,7 @@ h.test(function()
 	is(window("Performance"):find("Text").Text, "FPS: 50\nPing: 50 ms", "the lines too")
 
 	-- for all, and back
-	click(control("A", "Use this look for all"):find("Action"))
+	click(control("A", "Use for all overlays"):find("Action"))
 	is(`{look("B") == look("A")} {look("Performance") == look("A")}`, "true true", "one look for all")
 	is(control("B", "Text size"):find("Value").Text, "30px", "the tab follows")
 	is(window("Performance"):find("Text").Text, "FPS: 50\nPing: 50 ms", "but not what they show")
@@ -188,9 +203,9 @@ h.test(function()
 	local function sizes() return `{part("A", 1)} {part("B", 1)} {part("Performance", 1)}` end
 	type_("B", "Text size", "12")
 	is(sizes(), "30 12 30", "one can still be different")
-	click(control("B", "Reset its look"):find("Action"))
+	click(control("B", "Reset look"):find("Action"))
 	is(sizes(), "30 30 30", "and go back to the look of all")
-	click(control("All overlays", "Reset the look of all"):find("Action"))
+	click(control("All overlays", "Reset look"):find("Action"))
 	is(string.gsub(look("B"), " #%x+ Right", " # Right"), "20 300 0 #ff0000 # Right true false", "back to the script's")
 	is(`{look("A") == first} {control("All overlays", "Text size"):find("Value").Text}`, "true 13px", "all of them")
 	is(window("Performance"):find("Text").Text, "FPS: 50\nPing: 50 ms", "but not what they show")
@@ -207,7 +222,7 @@ h.test(function()
 	is(`{part("A", 4) ~= string.split(first, " ")[4]} {part("B", 4)}`, "true #ff0000", "another theme isn't a change for all")
 	W:Set("uiTheme", "Midnight")
 	task.wait(0.05)
-	click(control("A", "Use this look for all"):find("Action"))
+	click(control("A", "Use for all overlays"):find("Action"))
 	is(part("B", 4), part("A", 4), "the theme's color for all")
 	is(`{part("B", 2)} {part("A", 5) == part("B", 5)}`, "200 true", "with the rest")
 	W:Set("uiTheme", "Light")
@@ -222,7 +237,7 @@ h.test(function()
 	start()
 	is(sizes(), "16 16 16", "kept for the next run")
 	is(control("All overlays", "Text size"):find("Value").Text, "16px", "with its control")
-	click(control("A", "Reset its position"):find("Action"))
+	click(control("A", "Reset position"):find("Action"))
 	is(window("A").Parent.Name ~= screen.Name, true, "back in line")
 	click(screen:find("Reset everything to defaults"):find("Action"))
 	click(screen:find("Dialog"):find("OK"))
@@ -230,7 +245,74 @@ h.test(function()
 	task.wait(0.6)
 	W:Destroy()
 
+	-- saved looks
+	start()
+	is(control("All overlays", "Use for all overlays").Visible, false, "all of them are all already")
+	is(control("A", "Use for all overlays").Visible, true, "one isn't")
+	is(tab:find("Change the look of"):find("Current").Text ~= nil and control("B", "Text size"):find("Value").Text, "20px", "one set of controls, for whichever is picked")
+	is(control("A", "Text size"):find("Value").Text, "13px", "and back")
+	is(look("B"), look("B"), "only looking changes nothing")
+	local function inLooks(name) return h.within(tab, "Saved looks", name) end
+	local function saveAs(name)
+		inLooks("Save the look above as"):find("Box").Text = name
+		task.wait(0.05)
+		click(inLooks("Save"):find("Action"))
+	end
+	for _, object in tab:GetDescendants() do -- unfold it
+		if object.Name == "Saved looks" and object:FindFirstChild("Heading") then click(object:FindFirstChild("Heading")) end
+	end
+	is(inLooks("Save").Visible and not inLooks("Saved look").Visible, true, "none to pick yet")
+	pick("B")
+	saveAs("  Red  ")
+	is(`{inLooks("Saved look").Visible} {string.match(inLooks("Saved look"):find("Current").Text, "%w+")} {inLooks("Use it").Visible}`, "true Red true", "saved, and picked")
+	is(inLooks("Save the look above as"):find("Box").Text, "", "the name box is empty again")
+	pick("A")
+	saveAs("Plain")
+	click(h.open(inLooks("Saved look")):find("Red"))
+	click(inLooks("Use it"):find("Action"))
+	is(look("A"), look("B"), "used on another one")
+	is(sizes(), "20 20 13", "and only on that")
+	type_("A", "Text size", "33")
+	saveAs("Red")
+	click(control("A", "Reset look"):find("Action"))
+	task.wait(0.6)
+	W:Destroy()
+	h.files["DrawerUI/o.json"] = nil -- as in another script, which has other settings
+	local before, problem = env.warn, ""
+	env.warn = function(text) problem = text end
+	start()
+	for _, object in tab:GetDescendants() do
+		if object.Name == "Saved looks" and object:FindFirstChild("Heading") then click(object:FindFirstChild("Heading")) end
+	end
+	is(`{look("A") == first} {inLooks("Use it").Parent.Parent.Visible}`, "true false", "nothing picked at the start")
+	click(h.open(inLooks("Saved look")):find("Red"))
+	click(inLooks("Use it"):find("Action"))
+	is(sizes(), "33 33 33", "in every script, for all of them, and the same name was replaced")
+	click(inLooks("Delete it"):find("Action"))
+	click(screen:find("Dialog"):find("OK"))
+	is(h.open(inLooks("Saved look")):find("Red"), nil, "deleted")
+	is(sizes(), "33 33 33", "what uses it stays")
+	click(h.open(inLooks("Saved look")):find("Plain"))
+	click(inLooks("Use it"):find("Action"))
+	is(look("A"), first, "the other one is still there")
+	type_("A", "Text size", "40")
+	click(inLooks("Use it"):find("Action"))
+	is(sizes(), "13 13 13", "over what was changed on that one")
+	saveAs("   ")
+	env.warn = before
+	is(string.find(problem, "Type a name") ~= nil and string.match(h.files["DrawerUI/storage.data.json"], '"   "') == nil, true, "a look needs a name")
+	task.wait(0.6)
+	W:Destroy()
+
 	-- what can't be right
+	h.files["DrawerUI/storage.data.json"] = '{ "uiOverlayLooks": { "Odd": { "TextSize": "big", "Width": 300 }, "Bad": 5 } }'
+	start()
+	is(h.open(inLooks("Saved look")):find("Bad"), nil, "what is no look isn't in the list")
+	click(inLooks("Saved look"):find("Odd"))
+	click(inLooks("Use it"):find("Action"))
+	is(string.sub(look("A"), 1, 7), "13 300 ", "only what fits counts")
+	task.wait(0.6)
+	W:Destroy()
 	h.files["DrawerUI/o.json"] = '{ "overlays": { "A": { "TextSize": "big", "Width": 99999, "TextColor": 5, "Align": "Up", "Bold": 1, "Lines": 3 } } }'
 	start()
 	is(string.gsub(look("A"), "600", "200"), first, "a damaged file: only what fits counts")

@@ -374,7 +374,7 @@ local Config = (function()
 local HttpService = game:GetService("HttpService")
 
 
-local Config = { Version = "1.33.0" }
+local Config = { Version = "1.34.0" }
 
 local function palette(hex: { [string]: string }): { [string]: Color3 }
 	local colors = {}
@@ -3748,22 +3748,20 @@ type Look = {
 	name: string,
 	get: (key: string) -> any, -- one of Config.OverlayLook, and for an overlay "show" | "pin"
 	set: (key: string, value: any) -> (),
+	save: () -> { [string]: any }, -- all of it but Lines, as it is saved
+	load: (values: { [string]: any }) -> (), -- what was saved. What isn't in there or doesn't fit stays.
 	resetLook: () -> (),
-	onChange: (() -> ())?, -- the controls in the Overlays tab follow
-}
-type Overlay = Look & {
 	resetPosition: () -> (),
-	useForAll: () -> (), -- gives all of them its look
 }
 type Overlays = {
-	Add: (options: Options) -> Overlay,
-	AddPerformance: (options: First?) -> Overlay,
+	Add: (options: Options) -> Look,
+	AddPerformance: (options: First?) -> Look,
 	-- One look for all. What is changed here counts for every overlay, until it is changed on one.
 	All: Look,
+	Changed: (() -> ())?, -- a look, or what shows: the Overlays tab follows
 	Layout: () -> (), -- the panel opened, closed or moved
 	Update: () -> (), -- texts
 	Reset: () -> (),
-	ResetPositions: () -> (),
 	Covers: (point: Vector3) -> boolean, -- whether one that shows is there
 	Destroy: () -> (),
 }
@@ -3815,7 +3813,7 @@ local LOOK: { [string]: any } = {
 local THEMES = { TextColor = "Text", Background = "Background", BorderColor = "Border", TextOutlineColor = "TextOutline" } -- their names in the theme, if it has them
 
 function Overlays.New(context: Context): Overlays
-	type Entry = { overlay: Overlay, layout: () -> (), update: () -> (), reset: () -> (), visible: () -> boolean, frame: Frame }
+	type Entry = { overlay: Look, layout: () -> (), update: () -> (), reset: () -> (), visible: () -> boolean, frame: Frame }
 	local entries: { Entry } = {}
 	local timer: thread? = nil
 	local frames: RBXScriptConnection? = nil
@@ -3889,19 +3887,37 @@ function Overlays.New(context: Context): Overlays
 		end
 		return if defaults[key] == nil and THEMES[key] then context.color(THEMES[key]) else defaults[key]
 	end
-	local all: Look
-	local function changedAll()
+	local overlays: Overlays
+	local function changed()
 		context.save()
 		layoutAll()
-		for _, entry in entries do
-			if entry.overlay.onChange then
-				entry.overlay.onChange()
-			end
-		end
-		if all.onChange then
-			all.onChange()
+		if overlays.Changed then
+			overlays.Changed()
 		end
 	end
+	local function save(look: Look): { [string]: any }
+		local values: { [string]: any } = {}
+		for _, key in Config.OverlayLook do
+			if key ~= "Lines" then
+				values[key] = Config.Encode(look.get(key))
+			end
+		end
+		return values
+	end
+	-- What isn't different isn't stored, so that it can go on following the theme
+	local function load(values: { [string]: any }, looks: { Look }, store: (key: string, value: any) -> ())
+		for _, key in Config.OverlayLook do
+			local value = Config.Encode(Config.CleanOverlay(key, values[key]))
+			for _, look in if value == nil or key == "Lines" then {} else looks do
+				if not Config.Same(Config.Encode(look.get(key)), value) then
+					store(key, value)
+					break
+				end
+			end
+		end
+		changed()
+	end
+	local all: Look
 	local function share(key: string, value: any) -- value: as it is saved
 		shared[key] = value
 		for _, state in context.saved do
@@ -3917,8 +3933,18 @@ function Overlays.New(context: Context): Overlays
 			local new = Config.Encode(value)
 			if not Config.Same(Config.Encode(all.get(key)), new) then
 				share(key, new)
-				changedAll()
+				changed()
 			end
+		end,
+		save = function()
+			return save(all)
+		end,
+		load = function(values)
+			local looks = { all }
+			for _, entry in entries do
+				table.insert(looks, entry.overlay)
+			end
+			load(values, looks, share)
 		end,
 		resetLook = function()
 			for _, key in Config.OverlayLook do
@@ -3926,9 +3952,14 @@ function Overlays.New(context: Context): Overlays
 					share(key, nil)
 				end
 			end
-			changedAll()
+			changed()
 		end,
-		onChange = nil :: (() -> ())?,
+		resetPosition = function()
+			for _, state in context.saved do
+				state.x, state.y = nil, nil
+			end
+			changed()
+		end,
 	}
 
 	local function add(options: Options): Entry
@@ -3952,7 +3983,7 @@ function Overlays.New(context: Context): Overlays
 		local hot = false -- the mouse is on it
 		ui.Frame.Parent = context.container
 
-		local overlay: Overlay
+		local overlay: Look
 		local function get(key: string): any
 			return read(key, { state, shared }, defaults)
 		end
@@ -3969,14 +4000,6 @@ function Overlays.New(context: Context): Overlays
 			end
 		end
 		local paintPin: () -> ()
-		local function changed()
-			context.save()
-			layoutAll()
-			paintPin()
-			if overlay.onChange then
-				overlay.onChange()
-			end
-		end
 		local function set(key: string, value: any)
 			local new = Config.Encode(value)
 			if not Config.Same(Config.Encode(get(key)), new) then
@@ -4000,20 +4023,14 @@ function Overlays.New(context: Context): Overlays
 			set = set,
 			resetLook = resetLook,
 			resetPosition = resetPosition,
-			useForAll = function()
-				for _, key in Config.OverlayLook do
-					local value = Config.Encode(get(key))
-					local differs = not Config.Same(Config.Encode(all.get(key)), value)
-					for _, entry in entries do
-						differs = differs or not Config.Same(Config.Encode(entry.overlay.get(key)), value)
-					end
-					if differs and key ~= "Lines" then -- else it can go on following the theme
-						share(key, value)
-					end
-				end
-				changedAll()
+			save = function()
+				return save(overlay)
 			end,
-			onChange = nil :: (() -> ())?,
+			load = function(values)
+				load(values, { overlay }, function(key, value)
+					state[key] = value
+				end)
+			end,
 		}
 		paintPin = context.windowButton(ui.Pin, function()
 			return get("pin")
@@ -4092,6 +4109,7 @@ function Overlays.New(context: Context): Overlays
 				ui.Frame.Visible = visible()
 				ui.Frame.Active = open
 				paintControls()
+				paintPin()
 				-- The pinned ones stay when the panel closes, so they come first: the others going must not move them
 				local list = context.container:FindFirstChildOfClass("UIListLayout") :: UIListLayout
 				local first = get("pin") == (list.VerticalAlignment == Enum.VerticalAlignment.Top)
@@ -4138,7 +4156,8 @@ function Overlays.New(context: Context): Overlays
 		return entry
 	end
 
-	return {
+	overlays = {
+		Changed = nil :: (() -> ())?,
 		Add = function(options)
 			local entry = add(options)
 			layoutAll()
@@ -4171,12 +4190,6 @@ function Overlays.New(context: Context): Overlays
 			end
 			layoutAll()
 		end,
-		ResetPositions = function()
-			for name in context.saved do
-				context.saved[name].x, context.saved[name].y = nil, nil
-			end
-			layoutAll()
-		end,
 		Covers = function(point)
 			for _, entry in entries do
 				if entry.visible() and Builder.Covers(entry.frame, point) then
@@ -4194,6 +4207,7 @@ function Overlays.New(context: Context): Overlays
 			end
 		end,
 	}
+	return overlays
 end
 
 return Overlays
@@ -4897,124 +4911,261 @@ local function outlineSize(value: number): string
 	return if value == 0 then "Off" else `{value}px`
 end
 
--- The options of a control for one thing of a look
-local function bound(overlay: Overlays.Look, key: string, options: { [string]: any }): { [string]: any }
-	options.Default = overlay.get(key)
-	options.Callback = function(value: any)
-		overlay.set(key, value)
-	end
-	return options
-end
+local SAVED_LOOKS = "uiOverlayLooks" -- in Config.Storage: { [name]: look }
 
--- Controls that change a look, and follow it. shown: other ones that are there already, by key
-local function lookControls(group: any, overlay: Overlays.Look, shown: { [string]: any })
-	local function add(where: any, method: string, key: string, options: { [string]: any })
-		shown[key] = where[method](where, bound(overlay, key, options))
+-- Returns what adds an overlay to the tab
+function BuiltinTabs.Overlays(
+	tab: any,
+	look: Look,
+	defaults: Look,
+	overlays: Overlays.Overlays,
+	toast: (message: string, level: string?, seconds: number?) -> ()
+): (overlay: Overlays.Look) -> ()
+	local all = overlays.All
+	local target = all -- whose look the controls change
+	local function isAll(): boolean
+		return target == all
 	end
-	local function slider(where: any, key: string, name: string, suffix: string)
-		local options: any = table.clone(Config.OverlayNumbers[key])
-		options.Name, options.Suffix = name, suffix
-		if key == "Height" then
-			options.Info = "At least this tall"
-			options.Format = function(value: number): string
-				return if value == 0 then "Fits" else `{value}px`
-			end
+	local follow: { () -> () } = {} -- each control shows what it is for
+	local function bind(where: any, method: string, key: string, options: { [string]: any }, of: () -> Overlays.Look)
+		options.Default = of().get(key)
+		options.Callback = function(value: any)
+			of().set(key, value)
 		end
-		if key == "TextOutline" then
-			options.Format = outlineSize
-		end
-		add(where, "AddSlider", key, options)
-	end
-	-- key: of the first color
-	local function colors(where: any, name: string, style: string, key: string)
-		add(where, "AddDropdown", style, { Name = `{name} style`, Options = Shades.Styles })
-		add(where, "AddColorPicker", key, {
-			Name = `{name} color`,
-			Disabled = function()
-				return overlay.get(style) ~= "Solid" and not Shades.HasColors(overlay.get(style))
-			end,
-		})
-		add(where, "AddColorPicker", `{key}2`, {
-			Name = `{name} color 2`,
-			Info = "The other end of the gradient. Its direction and speed are in Settings, under Gradients and rainbow.",
-			Disabled = function()
-				return not Shades.HasColors(overlay.get(style))
-			end,
-		})
-	end
-	if overlay.get("Lines") then
-		add(group, "AddMultiDropdown", "Lines", {
-			Name = "What it shows",
-			Options = { "FPS", { "Frame", "Frame time" }, { "Slowest", "Slowest frame" }, "Memory", "Ping" },
-		})
-	end
-	slider(group, "TextSize", "Text size", "px")
-	slider(group, "Width", "Width", "px")
-	slider(group, "Height", "Height", "px")
-	add(group, "AddDropdown", "Align", { Name = "Text alignment", Options = Config.OverlayAligns })
-	local switches = group:AddRow()
-	add(switches, "AddToggle", "Bold", { Name = "Bold" })
-	add(switches, "AddToggle", "Title", { Name = "Always show its name" })
-	local text = group:AddGroup({ Name = "Text colors" })
-	colors(text, "Text", "TextStyle", "TextColor")
-	add(text, "AddToggle", "TextLetters", { Name = "Color each letter", Info = "Fits the colors to the text instead of the overlay" })
-	local around = group:AddGroup({ Name = "Text outline" })
-	slider(around, "TextOutline", "Text outline", "px")
-	slider(around, "TextOutlineOpacity", "Text outline opacity", "%")
-	colors(around, "Text outline", "TextOutlineStyle", "TextOutlineColor")
-	local background = group:AddGroup({ Name = "Background" })
-	slider(background, "Opacity", "Background opacity", "%")
-	colors(background, "Background", "BackgroundStyle", "Background")
-	local outline = group:AddGroup({ Name = "Outline" })
-	add(outline, "AddToggle", "Border", { Name = "Show the outline" })
-	slider(outline, "BorderOpacity", "Outline opacity", "%")
-	colors(outline, "Outline", "BorderStyle", "BorderColor")
-
-	overlay.onChange = function()
-		for key, control in shown do
-			local value = overlay.get(key)
+		local control = where[method](where, options)
+		table.insert(follow, function()
+			local value = of().get(key)
 			-- As text: a color is kept as that, and setting it to the rounded one would lose the hue of a grey
-			if not Config.Same(Config.Encode(control:Get()), Config.Encode(value)) then
+			if value ~= nil and not Config.Same(Config.Encode(control:Get()), Config.Encode(value)) then
 				control:Set(value)
 			end
+		end)
+	end
+	local function refresh()
+		for _, run in follow do
+			run()
 		end
 	end
-end
+	overlays.Changed = refresh
 
--- What is above the overlays in their tab
-function BuiltinTabs.Overlays(tab: any, look: Look, defaults: Look, all: Overlays.Look)
-	tab:AddLabel("Small windows over the game. While this panel is open, drag them to move them, and put the mouse on one for its buttons and the corner that resizes it. Pinned ones stay when the panel closes, and clicks go through them. \"All overlays: look\" changes the text, colors and size of all of them at once. After that, each one's own \"look\" can still make it different.")
+	tab:AddLabel("Drag an overlay to move it, or its corner to resize it. Pinned ones stay on the screen when you close this menu.")
+	local list = tab:AddGroup({ Name = "Show and pin", Open = true })
 	tab:AddToggle(field(look, defaults, "SnapOverlays", function() end, { -- read while one is dragged
 		Name = "Snap into place",
 		Info = "An overlay you drag jumps to the edges and the middle of the screen, and lines up with the other overlays",
 	}))
-	local group = tab:AddGroup({ Name = `{all.name}: look` })
-	lookControls(group, all, {})
-	group:AddButton({ Name = "Reset the look of all", Info = "Also of the ones you made different", Callback = all.resetLook })
-end
 
--- The controls of one overlay. all: every overlay, also the ones added later
-function BuiltinTabs.Overlay(tab: any, overlay: Overlays.Overlay, all: { Overlays.Overlay })
-	local function isHidden(): boolean
-		return not overlay.get("show")
-	end
-	local row = tab:AddRow()
-	local shown = {
-		show = row:AddToggle(bound(overlay, "show", { Name = overlay.name })),
-		pin = row:AddToggle(bound(overlay, "pin", { Name = "Pinned", Disabled = isHidden })),
-	}
-	local group = tab:AddGroup({ Name = `{overlay.name}: look`, Disabled = isHidden })
-	lookControls(group, overlay, shown)
-	local buttons = group:AddRow()
-	buttons:AddButton({
-		Name = "Use this look for all",
-		Disabled = function()
-			return #all < 2
+	local targets: { any } = { { "", "All overlays" } }
+	local byName: { [string]: Overlays.Look } = { [""] = all }
+	local picker = tab:AddDropdown({
+		Name = "Change the look of",
+		Info = "What you change for all of them also counts for the ones you made different before",
+		Options = targets,
+		Callback = function(name: string)
+			target = byName[name]
+			refresh()
 		end,
-		Callback = overlay.useForAll,
 	})
-	buttons:AddButton({ Name = "Reset its look", Info = "Back to the look of all overlays, or to how the script made it", Callback = overlay.resetLook })
-	buttons:AddButton({ Name = "Reset its position", Callback = overlay.resetPosition })
+
+	local function add(where: any, method: string, key: string, options: { [string]: any })
+		bind(where, method, key, options, function()
+			return target
+		end)
+	end
+	local function slider(where: any, key: string, name: string, options: { [string]: any })
+		for option, value in Config.OverlayNumbers[key] :: any do
+			options[option] = value
+		end
+		options.Name = name
+		add(where, "AddSlider", key, options)
+	end
+	-- key: of the first color. hidden: there is nothing to color
+	local function colors(where: any, style: string, key: string, hidden: () -> boolean)
+		add(where, "AddDropdown", style, {
+			Name = "Style",
+			Info = "The rainbow's colors, the direction and the speed are in Settings, under Gradients and rainbow",
+			Options = Shades.Styles,
+			Hidden = hidden,
+		})
+		add(where, "AddColorPicker", key, {
+			Name = "Color",
+			Hidden = function()
+				return hidden() or (target.get(style) ~= "Solid" and not Shades.HasColors(target.get(style)))
+			end,
+		})
+		add(where, "AddColorPicker", `{key}2`, {
+			Name = "Second color",
+			Hidden = function()
+				return hidden() or not Shades.HasColors(target.get(style))
+			end,
+		})
+	end
+	local function never(): boolean
+		return false
+	end
+	add(tab, "AddMultiDropdown", "Lines", {
+		Name = "What it shows",
+		Options = { "FPS", { "Frame", "Frame time" }, { "Slowest", "Slowest frame" }, "Memory", "Ping" },
+		Hidden = function()
+			return target.get("Lines") == nil
+		end,
+	})
+
+	local text = tab:AddGroup({ Name = "Text" })
+	slider(text, "TextSize", "Size", { Suffix = "px" })
+	add(text, "AddDropdown", "Align", { Name = "Alignment", Options = Config.OverlayAligns })
+	local switches = text:AddRow()
+	add(switches, "AddToggle", "Bold", { Name = "Bold" })
+	add(switches, "AddToggle", "Title", { Name = "Show its name" })
+	colors(text, "TextStyle", "TextColor", never)
+	add(text, "AddToggle", "TextLetters", {
+		Name = "Color each letter",
+		Info = "Fits the colors to the text instead of the overlay",
+		Hidden = function()
+			return target.get("TextStyle") == "Solid"
+		end,
+	})
+
+	local around = tab:AddGroup({ Name = "Text outline" })
+	local function noTextOutline(): boolean
+		return target.get("TextOutline") == 0
+	end
+	slider(around, "TextOutline", "Thickness", { Format = outlineSize })
+	slider(around, "TextOutlineOpacity", "Opacity", { Suffix = "%", Hidden = noTextOutline })
+	colors(around, "TextOutlineStyle", "TextOutlineColor", noTextOutline)
+
+	local background = tab:AddGroup({ Name = "Background" })
+	local function noBackground(): boolean
+		return target.get("Opacity") == 0
+	end
+	slider(background, "Opacity", "Opacity", { Suffix = "%" })
+	colors(background, "BackgroundStyle", "Background", noBackground)
+
+	local outline = tab:AddGroup({ Name = "Outline" })
+	local function noOutline(): boolean
+		return not target.get("Border")
+	end
+	add(outline, "AddToggle", "Border", { Name = "Show" })
+	slider(outline, "BorderOpacity", "Opacity", { Suffix = "%", Hidden = noOutline })
+	colors(outline, "BorderStyle", "BorderColor", noOutline)
+
+	local size = tab:AddGroup({ Name = "Width and height" })
+	slider(size, "Width", "Width", { Suffix = "px" })
+	slider(size, "Height", "Height", {
+		Info = "At least this tall",
+		Format = function(value: number): string
+			return if value == 0 then "Fits" else `{value}px`
+		end,
+	})
+
+	if writefile then
+		-- Read again each time: other scripts that run save theirs in the same place
+		local function readLooks(): { [string]: { [string]: any } }
+			local looks: { [string]: { [string]: any } } = {}
+			local raw = Config.Storage.Get(SAVED_LOOKS)
+			for name, values in if type(raw) == "table" then raw else {} do
+				if type(name) == "string" and type(values) == "table" then
+					looks[name] = values
+				end
+			end
+			return looks
+		end
+		local function names(looks: { [string]: any }): { string }
+			local sorted: { string } = {}
+			for name in looks do
+				table.insert(sorted, name)
+			end
+			table.sort(sorted)
+			return sorted
+		end
+		local saved = tab:AddGroup({ Name = "Saved looks", Info = "They work in every script that has this menu" })
+		local options = names(readLooks())
+		local pick = saved:AddDropdown({
+			Name = "Saved look",
+			Options = options,
+			Placeholder = "Pick one",
+			Hidden = function()
+				return #options == 0
+			end,
+		})
+		local function show(looks: { [string]: any }, name: string)
+			options = names(looks)
+			pick:SetOptions(options, name)
+		end
+		local function nonePicked(): boolean
+			return pick:Get() == ""
+		end
+		local row = saved:AddRow({ Hidden = nonePicked })
+		row:AddButton({
+			Name = "Use it",
+			Callback = function()
+				target.load(assert(readLooks()[pick:Get()], "This look was deleted"))
+			end,
+		})
+		row:AddButton({
+			Name = "Delete it",
+			Confirm = "Delete this saved look?",
+			Callback = function()
+				local looks = readLooks()
+				looks[pick:Get()] = nil
+				Config.Storage.Set(SAVED_LOOKS, looks)
+				show(looks, "")
+			end,
+		})
+		local typed = saved:AddTextbox({ Name = "Save the look above as", Placeholder = "A name for it", MaxLength = 40 })
+		saved:AddButton({
+			Name = "Save",
+			Info = "A look that already has this name is replaced",
+			Callback = function()
+				local name = string.match(typed:Get(), "^%s*(.-)%s*$") :: string
+				assert(name ~= "", "Type a name for the look first")
+				local looks = readLooks()
+				looks[name] = target.save()
+				Config.Storage.Set(SAVED_LOOKS, looks)
+				show(looks, name)
+				typed:Set("")
+				toast(`Saved "{name}"`, "Success")
+			end,
+		})
+	end
+
+	local buttons = tab:AddRow()
+	buttons:AddButton({
+		Name = "Use for all overlays",
+		Hidden = isAll,
+		Callback = function()
+			all.load(target.save())
+		end,
+	})
+	buttons:AddButton({
+		Name = "Reset look",
+		Callback = function()
+			target.resetLook()
+		end,
+	})
+	buttons:AddButton({
+		Name = "Reset position",
+		Callback = function()
+			target.resetPosition()
+		end,
+	})
+
+	return function(overlay)
+		local function of(): Overlays.Look
+			return overlay
+		end
+		local row = list:AddRow()
+		bind(row, "AddToggle", "show", { Name = overlay.name }, of)
+		bind(row, "AddToggle", "pin", {
+			Name = "Pinned",
+			Disabled = function()
+				return not overlay.get("show")
+			end,
+		}, of)
+		byName[overlay.name] = overlay
+		table.insert(targets, { overlay.name, overlay.name })
+		picker:SetOptions(targets)
+	end
 end
 
 -- forget: makes a flag not saved any more
@@ -5243,29 +5394,34 @@ function BuiltinTabs.Settings(
 	} do
 		local key, name = part[1], part[2]
 		local group = shades:AddGroup({ Name = name })
+		local function nothing(): boolean
+			return key == "TextOutline" and look.TextOutlineSize == 0
+		end
+		local function isSolid(): boolean
+			return (look :: any)[`{key}Style`] == "Solid"
+		end
 		local function hasNone(): boolean
-			return not Shades.HasColors((look :: any)[`{key}Style`])
+			return nothing() or not Shades.HasColors((look :: any)[`{key}Style`])
 		end
 		if key == "TextOutline" then
-			addTo(group, "AddSlider", "TextOutlineSize", { Name = "Text outline: size", Min = 0, Max = 4, Increment = 0.5, Format = outlineSize })
-			addTo(group, "AddSlider", "TextOutlineOpacity", { Name = "Text outline: opacity", Min = 0, Max = 100, Increment = 5, Suffix = "%" })
+			addTo(group, "AddSlider", "TextOutlineSize", { Name = "Thickness", Min = 0, Max = 4, Increment = 0.5, Format = outlineSize })
 		end
-		addTo(group, "AddDropdown", `{key}Style`, { Name = `{name}: style`, Options = Shades.Styles })
+		if key == "TextOutline" or key == "Outline" then
+			addTo(group, "AddSlider", `{key}Opacity`, { Name = "Opacity", Min = 0, Max = 100, Increment = 5, Suffix = "%", Hidden = nothing })
+		end
+		addTo(group, "AddDropdown", `{key}Style`, { Name = "Style", Options = Shades.Styles, Hidden = nothing })
 		if key ~= "Accent" then
-			addTo(group, "AddColorPicker", `{key}From`, { Name = `{name}: first color`, Disabled = function()
-				return hasNone() and not (key == "TextOutline" and look.TextOutlineStyle == "Solid")
+			addTo(group, "AddColorPicker", `{key}From`, { Name = "Color", Hidden = function()
+				return hasNone() and (nothing() or key ~= "TextOutline" or not isSolid()) -- which has a solid color of its own
 			end })
 		end
 		addTo(group, "AddColorPicker", `{key}To`, {
-			Name = `{name}: second color`,
-			Info = if key == "Accent" then "The gradient starts at the accent color above" else nil,
-			Disabled = hasNone,
+			Name = "Second color",
+			Info = if key == "Accent" then "The first one is the accent color above" else nil,
+			Hidden = hasNone,
 		})
 		if key == "Text" then
-			addTo(group, "AddToggle", "TextLetters", { Name = "Text: color each letter", Info = "Fits the colors to the text instead of the space it is in. Buttons get them too." })
-		end
-		if key == "Outline" then
-			addTo(group, "AddSlider", "OutlineOpacity", { Name = "Outlines: opacity", Min = 0, Max = 100, Increment = 5, Suffix = "%" })
+			addTo(group, "AddToggle", "TextLetters", { Name = "Color each letter", Hidden = isSolid, Info = "Fits the colors to the text instead of the space it is in. Buttons get them too." })
 		end
 	end
 	addTo(shades, "AddDropdown", "RainbowColors", { Name = "Rainbow colors", Options = Shades.Rainbows, Info = "What every rainbow goes through. Overlays use it too." })
@@ -5339,7 +5495,7 @@ type Gate = boolean | () -> boolean
 
 -- Default: without one a switch is off, a slider at Min, a dropdown on its first option, and the rest empty.
 -- Info: an (i) after the name, with this text as a tooltip.
--- Disabled: greys the control out while it is (or returns) true.
+-- Disabled: greys the control out while it is (or returns) true. Hidden: takes it away.
 -- Flag: the name a value is saved under; without one it isn't saved.
 -- Callback: runs on every change, and once at the start if a saved value replaced the default.
 type ToggleOptions = {
@@ -5348,6 +5504,7 @@ type ToggleOptions = {
 	Flag: string?,
 	Callback: ((value: boolean) -> ())?,
 	Disabled: Gate?,
+	Hidden: Gate?,
 	Info: string?,
 }
 type SliderOptions = {
@@ -5364,6 +5521,7 @@ type SliderOptions = {
 	Flag: string?,
 	Callback: ((value: number) -> ())?,
 	Disabled: Gate?,
+	Hidden: Gate?,
 	Info: string?,
 }
 -- Its value is { low, high }
@@ -5379,6 +5537,7 @@ type RangeOptions = {
 	Flag: string?,
 	Callback: ((value: { number }) -> ())?,
 	Disabled: Gate?,
+	Hidden: Gate?,
 	Info: string?,
 }
 type DropdownOptions = {
@@ -5394,6 +5553,7 @@ type DropdownOptions = {
 	Flag: string?,
 	Callback: ((value: any) -> ())?,
 	Disabled: Gate?,
+	Hidden: Gate?,
 	Info: string?,
 }
 type MultiOptions = {
@@ -5403,6 +5563,7 @@ type MultiOptions = {
 	Flag: string?,
 	Callback: ((value: { any }) -> ())?,
 	Disabled: Gate?,
+	Hidden: Gate?,
 	Info: string?,
 }
 type TextboxOptions = {
@@ -5415,6 +5576,7 @@ type TextboxOptions = {
 	Flag: string?,
 	Callback: ((value: string) -> ())?,
 	Disabled: Gate?,
+	Hidden: Gate?,
 	Info: string?,
 }
 type ColorOptions = {
@@ -5423,6 +5585,7 @@ type ColorOptions = {
 	Flag: string?,
 	Callback: ((value: Color3) -> ())?,
 	Disabled: Gate?,
+	Hidden: Gate?,
 	Info: string?,
 }
 type PaletteOptions = {
@@ -5432,6 +5595,7 @@ type PaletteOptions = {
 	Flag: string?,
 	Callback: ((value: { Color3 }) -> ())?,
 	Disabled: Gate?,
+	Hidden: Gate?,
 	Info: string?,
 }
 -- A key combination is text such as "T", "Ctrl+Shift+T" or "None". Default also takes a KeyCode.
@@ -5447,6 +5611,7 @@ type KeybindOptions = {
 	Flag: string?,
 	Callback: ((value: string) -> ())?,
 	Disabled: Gate?,
+	Hidden: Gate?,
 	Info: string?,
 }
 -- A sound of the script, such as a hit sound. The user picks another one, and its volume.
@@ -5457,14 +5622,15 @@ type SoundOptions = {
 	Flag: string?,
 	Callback: ((value: string) -> ())?,
 	Disabled: Gate?, -- also keeps it silent
+	Hidden: Gate?,
 	Info: string?,
 }
 -- Confirm: a question to answer first
-type ButtonOptions = { Name: string, Callback: () -> (), Confirm: string?, Disabled: Gate?, Info: string? }
-type BoxOptions = { Name: string, Text: string | () -> string, Disabled: Gate?, Info: string? }
-type Common = { Disabled: Gate?, Info: string? }
+type ButtonOptions = { Name: string, Callback: () -> (), Confirm: string?, Disabled: Gate?, Hidden: Gate?, Info: string? }
+type BoxOptions = { Name: string, Text: string | () -> string, Disabled: Gate?, Hidden: Gate?, Info: string? }
+type Common = { Disabled: Gate?, Hidden: Gate?, Info: string? }
 -- Open: starts unfolded; after that the saved state decides
-type GroupOptions = { Name: string, Open: boolean?, Disabled: Gate?, Info: string? }
+type GroupOptions = { Name: string, Open: boolean?, Disabled: Gate?, Hidden: Gate?, Info: string? }
 
 type Controls = {
 	AddToggle: (self: any, options: ToggleOptions) -> Element<boolean>,
@@ -5858,7 +6024,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 
 	-- root: a control's slot, or the whole row it is in. text: what the search looks in.
 	-- group: folds what is in it. all: its own name matches. Returns whether the search found something in it.
-	type Slot = { root: Frame, text: string, group: ((all: boolean) -> boolean)? }
+	type Slot = { root: Frame, text: string, hidden: boolean?, group: ((all: boolean) -> boolean)? }
 	type Section = {
 		card: Frame,
 		pane: ScrollingFrame,
@@ -6912,6 +7078,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 			if slot.group then
 				match = slot.group(match) or match
 			end
+			match = match and not slot.hidden
 			slot.root.Visible = open and match
 			hit = hit or match
 		end
@@ -6956,20 +7123,36 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 				table.insert(section.slots, entry)
 				section.fold() -- it may be collapsed
 			end
-			local gate = o.Disabled
-			local warned = false
-			local function update()
-				local off, problem = isOff(gate)
-				slot.Cover.Visible = off
-				if problem and not warned then
-					warned = true
-					warn(`DrawerUI: the Disabled function of "{row.Name}" failed: {problem}`)
+			-- on: what the option says now. It counts as failed if its function did.
+			local function watch(option: string, gate: Gate?, apply: (on: boolean, failed: boolean) -> ())
+				local warned = false
+				local function update()
+					local on, problem = isOff(gate)
+					apply(on, problem ~= nil)
+					if problem and not warned then
+						warned = true
+						warn(`DrawerUI: the {option} function of "{row.Name}" failed: {problem}`)
+					end
+				end
+				update()
+				if type(gate) == "function" then
+					table.insert(refreshers, update)
 				end
 			end
-			update()
-			if type(gate) == "function" then
-				table.insert(refreshers, update)
-			end
+			watch("Disabled", o.Disabled, function(on)
+				slot.Cover.Visible = on
+			end)
+			watch("Hidden", o.Hidden, function(on, failed)
+				local hidden = on and not failed
+				if outer then
+					slot.Root.Visible = not hidden
+				elseif (entry.hidden == true) ~= hidden then
+					entry.hidden = hidden
+					if section then
+						section.fold()
+					end
+				end
+			end)
 			local info = o.Info
 			if info then
 				local name = row:FindFirstChild("Label", true)
@@ -7694,6 +7877,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 						end
 					end,
 					Disabled = o.Disabled,
+					Hidden = o.Hidden,
 					Info = o.Info,
 				})
 				prepare()
@@ -7883,7 +8067,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 				local refold = assert(fold, `DrawerUI: the group "{o.Name}" can't be in a row. Put the row in the group.`)
 				local key = `{path}/{o.Name}`
 				local ui = Builder.Group(o.Name)
-				local slot = mount(ui.Row, { Disabled = o.Disabled })
+				local slot = mount(ui.Row, { Disabled = o.Disabled, Hidden = o.Hidden })
 				local function isUnfolded(): boolean
 					local kept = saved.sections[key]
 					return if kept == nil then o.Open == true else kept
@@ -8065,22 +8249,17 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 	end
 
 	-- --- built-in tabs ---
-	local overlayList: { Overlays.Overlay } = {}
-	local overlaysTab: Tab? = nil
-	local function addOverlay(overlay: Overlays.Overlay)
+	local overlayList: { Overlays.Look } = {}
+	local showInTab: ((overlay: Overlays.Look) -> ())? = nil
+	local function addOverlay(overlay: Overlays.Look)
 		table.insert(overlayList, overlay)
-		if overlaysTab then
-			BuiltinTabs.Overlay(overlaysTab, overlay, overlayList)
+		if showInTab then
+			showInTab(overlay)
 		end
 	end
 	table.insert(painters, function() -- another theme has other colors
-		if overlays.All.onChange then
-			overlays.All.onChange()
-		end
-		for _, overlay in overlayList do
-			if overlay.onChange then
-				overlay.onChange()
-			end
+		if overlays.Changed then
+			overlays.Changed()
 		end
 	end)
 
@@ -8094,11 +8273,11 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 	end
 	window.AddOverlaysTab = function()
 		local tab = addTab(nil, { Name = "Overlays", Icon = "📊" })
-		overlaysTab = tab
-		BuiltinTabs.Overlays(tab, look, defaultLook, overlays.All)
+		local add = BuiltinTabs.Overlays(tab, look, defaultLook, overlays, messages.Toast)
 		for _, overlay in overlayList do
-			BuiltinTabs.Overlay(tab, overlay, overlayList)
+			add(overlay)
 		end
+		showInTab = add
 	end
 	window.AddOverlay = function(_: any, overlayOptions: Overlays.Options)
 		addOverlay(overlays.Add(overlayOptions))
@@ -8200,7 +8379,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		saved.window, saved.handle, saved.full = nil, nil, false
 		setSize("Width", defaultLayout.Width)
 		setSize("Height", defaultLayout.Height)
-		overlays.ResetPositions()
+		overlays.All.resetPosition()
 		queueSave()
 		applyLayout()
 	end

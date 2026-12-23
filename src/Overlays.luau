@@ -75,22 +75,20 @@ export type Look = {
 	name: string,
 	get: (key: string) -> any, -- one of Config.OverlayLook, and for an overlay "show" | "pin"
 	set: (key: string, value: any) -> (),
+	save: () -> { [string]: any }, -- all of it but Lines, as it is saved
+	load: (values: { [string]: any }) -> (), -- what was saved. What isn't in there or doesn't fit stays.
 	resetLook: () -> (),
-	onChange: (() -> ())?, -- the controls in the Overlays tab follow
-}
-export type Overlay = Look & {
 	resetPosition: () -> (),
-	useForAll: () -> (), -- gives all of them its look
 }
 export type Overlays = {
-	Add: (options: Options) -> Overlay,
-	AddPerformance: (options: First?) -> Overlay,
+	Add: (options: Options) -> Look,
+	AddPerformance: (options: First?) -> Look,
 	-- One look for all. What is changed here counts for every overlay, until it is changed on one.
 	All: Look,
+	Changed: (() -> ())?, -- a look, or what shows: the Overlays tab follows
 	Layout: () -> (), -- the panel opened, closed or moved
 	Update: () -> (), -- texts
 	Reset: () -> (),
-	ResetPositions: () -> (),
 	Covers: (point: Vector3) -> boolean, -- whether one that shows is there
 	Destroy: () -> (),
 }
@@ -142,7 +140,7 @@ local LOOK: { [string]: any } = {
 local THEMES = { TextColor = "Text", Background = "Background", BorderColor = "Border", TextOutlineColor = "TextOutline" } -- their names in the theme, if it has them
 
 function Overlays.New(context: Context): Overlays
-	type Entry = { overlay: Overlay, layout: () -> (), update: () -> (), reset: () -> (), visible: () -> boolean, frame: Frame }
+	type Entry = { overlay: Look, layout: () -> (), update: () -> (), reset: () -> (), visible: () -> boolean, frame: Frame }
 	local entries: { Entry } = {}
 	local timer: thread? = nil
 	local frames: RBXScriptConnection? = nil
@@ -216,19 +214,37 @@ function Overlays.New(context: Context): Overlays
 		end
 		return if defaults[key] == nil and THEMES[key] then context.color(THEMES[key]) else defaults[key]
 	end
-	local all: Look
-	local function changedAll()
+	local overlays: Overlays
+	local function changed()
 		context.save()
 		layoutAll()
-		for _, entry in entries do
-			if entry.overlay.onChange then
-				entry.overlay.onChange()
-			end
-		end
-		if all.onChange then
-			all.onChange()
+		if overlays.Changed then
+			overlays.Changed()
 		end
 	end
+	local function save(look: Look): { [string]: any }
+		local values: { [string]: any } = {}
+		for _, key in Config.OverlayLook do
+			if key ~= "Lines" then
+				values[key] = Config.Encode(look.get(key))
+			end
+		end
+		return values
+	end
+	-- What isn't different isn't stored, so that it can go on following the theme
+	local function load(values: { [string]: any }, looks: { Look }, store: (key: string, value: any) -> ())
+		for _, key in Config.OverlayLook do
+			local value = Config.Encode(Config.CleanOverlay(key, values[key]))
+			for _, look in if value == nil or key == "Lines" then {} else looks do
+				if not Config.Same(Config.Encode(look.get(key)), value) then
+					store(key, value)
+					break
+				end
+			end
+		end
+		changed()
+	end
+	local all: Look
 	local function share(key: string, value: any) -- value: as it is saved
 		shared[key] = value
 		for _, state in context.saved do
@@ -244,8 +260,18 @@ function Overlays.New(context: Context): Overlays
 			local new = Config.Encode(value)
 			if not Config.Same(Config.Encode(all.get(key)), new) then
 				share(key, new)
-				changedAll()
+				changed()
 			end
+		end,
+		save = function()
+			return save(all)
+		end,
+		load = function(values)
+			local looks = { all }
+			for _, entry in entries do
+				table.insert(looks, entry.overlay)
+			end
+			load(values, looks, share)
 		end,
 		resetLook = function()
 			for _, key in Config.OverlayLook do
@@ -253,9 +279,14 @@ function Overlays.New(context: Context): Overlays
 					share(key, nil)
 				end
 			end
-			changedAll()
+			changed()
 		end,
-		onChange = nil :: (() -> ())?,
+		resetPosition = function()
+			for _, state in context.saved do
+				state.x, state.y = nil, nil
+			end
+			changed()
+		end,
 	}
 
 	local function add(options: Options): Entry
@@ -279,7 +310,7 @@ function Overlays.New(context: Context): Overlays
 		local hot = false -- the mouse is on it
 		ui.Frame.Parent = context.container
 
-		local overlay: Overlay
+		local overlay: Look
 		local function get(key: string): any
 			return read(key, { state, shared }, defaults)
 		end
@@ -296,14 +327,6 @@ function Overlays.New(context: Context): Overlays
 			end
 		end
 		local paintPin: () -> ()
-		local function changed()
-			context.save()
-			layoutAll()
-			paintPin()
-			if overlay.onChange then
-				overlay.onChange()
-			end
-		end
 		local function set(key: string, value: any)
 			local new = Config.Encode(value)
 			if not Config.Same(Config.Encode(get(key)), new) then
@@ -327,20 +350,14 @@ function Overlays.New(context: Context): Overlays
 			set = set,
 			resetLook = resetLook,
 			resetPosition = resetPosition,
-			useForAll = function()
-				for _, key in Config.OverlayLook do
-					local value = Config.Encode(get(key))
-					local differs = not Config.Same(Config.Encode(all.get(key)), value)
-					for _, entry in entries do
-						differs = differs or not Config.Same(Config.Encode(entry.overlay.get(key)), value)
-					end
-					if differs and key ~= "Lines" then -- else it can go on following the theme
-						share(key, value)
-					end
-				end
-				changedAll()
+			save = function()
+				return save(overlay)
 			end,
-			onChange = nil :: (() -> ())?,
+			load = function(values)
+				load(values, { overlay }, function(key, value)
+					state[key] = value
+				end)
+			end,
 		}
 		paintPin = context.windowButton(ui.Pin, function()
 			return get("pin")
@@ -419,6 +436,7 @@ function Overlays.New(context: Context): Overlays
 				ui.Frame.Visible = visible()
 				ui.Frame.Active = open
 				paintControls()
+				paintPin()
 				-- The pinned ones stay when the panel closes, so they come first: the others going must not move them
 				local list = context.container:FindFirstChildOfClass("UIListLayout") :: UIListLayout
 				local first = get("pin") == (list.VerticalAlignment == Enum.VerticalAlignment.Top)
@@ -465,7 +483,8 @@ function Overlays.New(context: Context): Overlays
 		return entry
 	end
 
-	return {
+	overlays = {
+		Changed = nil :: (() -> ())?,
 		Add = function(options)
 			local entry = add(options)
 			layoutAll()
@@ -498,12 +517,6 @@ function Overlays.New(context: Context): Overlays
 			end
 			layoutAll()
 		end,
-		ResetPositions = function()
-			for name in context.saved do
-				context.saved[name].x, context.saved[name].y = nil, nil
-			end
-			layoutAll()
-		end,
 		Covers = function(point)
 			for _, entry in entries do
 				if entry.visible() and Builder.Covers(entry.frame, point) then
@@ -521,6 +534,7 @@ function Overlays.New(context: Context): Overlays
 			end
 		end,
 	}
+	return overlays
 end
 
 return Overlays

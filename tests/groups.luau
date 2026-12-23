@@ -128,4 +128,49 @@ h.test(function()
 	is(seen(), "plain Aim Empty Above", "reset folds as at first")
 	is(pcall(Row.AddGroup, Row, { Name = "no" }), false, "not in a row")
 	W:Destroy()
+
+	-- Hidden
+	W = env.loadstring([[local DrawerUI = loadstring(game:HttpGet(""))()
+		local W = DrawerUI:CreateWindow({ Title = "g", Search = true, Open = true })
+		local T = W:AddTab({ Name = "Main" })
+		local function hidden() return G.hidden end
+		T:AddToggle({ Name = "one", Flag = "one", Hidden = hidden })
+		T:AddToggle({ Name = "never", Hidden = true })
+		T:AddToggle({ Name = "switch", Callback = function(on) G.hidden = on end })
+		local Row = T:AddRow() Row:AddToggle({ Name = "left", Hidden = hidden }) Row:AddToggle({ Name = "right" })
+		T:AddGroup({ Name = "Group", Open = true, Hidden = hidden }):AddToggle({ Name = "in it" })
+		local Folded = T:AddGroup({ Name = "Folded" }) Folded:AddToggle({ Name = "deep", Hidden = hidden })
+		T:AddToggle({ Name = "broken", Hidden = function() error("oops") end })
+		return W]])
+	local warnings, before = {}, env.warn
+	env.warn = function(text) table.insert(warnings, text) end
+	W = W()
+	pages = root:find("DrawerUI_g"):find("Scroll")
+	screen = root:find("DrawerUI_g")
+	task.wait(0.05)
+	local function visible()
+		local list = {}
+		for _, name in { "one", "never", "switch", "left", "right", "Group", "in it", "deep", "broken" } do
+			if shows(name) then table.insert(list, name) end
+		end
+		return table.concat(list, ", ")
+	end
+	is(visible(), "one, switch, left, right, Group, in it, broken", "Hidden; one whose function fails still shows")
+	is(`{#warnings} {string.find(warnings[1], "Hidden function of \"broken\"", 1, true) ~= nil}`, "1 true", "and says so once")
+	click(pages:find("switch"):find("switch"))
+	is(visible(), "switch, right, broken", "hidden by a change, also in a row, and a group")
+	W:Set("one", true)
+	is(W:Get("one"), true, "it still works")
+	screen:find("Query").Text = "one"
+	task.wait(0.05)
+	is(`{visible()} {screen:find("NoMatches").Visible}`, " true", "the search doesn't find it")
+	screen:find("Query").Text = ""
+	task.wait(0.05)
+	press("Folded")
+	is(shows("deep"), false, "nor does unfolding show it")
+	click(pages:find("switch"):find("switch"))
+	is(visible(), "one, switch, left, right, Group, in it, deep, broken", "and back")
+	is(#warnings, 1, "no more warnings after all that")
+	env.warn = before
+	W:Destroy()
 end)

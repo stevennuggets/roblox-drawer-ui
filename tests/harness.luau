@@ -63,7 +63,8 @@ function methods.GetDescendants(self)
 	local all = {}
 	for _, child in self.children do
 		table.insert(all, child)
-		table.move(child:GetDescendants(), 1, 1e4, #all + 1, all)
+		local below = child:GetDescendants()
+		table.move(below, 1, #below, #all + 1, all)
 	end
 	return all
 end
@@ -225,6 +226,13 @@ local function is(actual, expected, what)
 		process.exit(1)
 	end
 end
+-- A control in a folding group of a tab
+local function within(tab, group, name)
+	for _, object in tab:GetDescendants() do
+		if object.Name == group and object:FindFirstChild(group) and object:find(group):find("Body") then return object:find(group):find("Body"):find(name) end
+	end
+	error(`no group {group}`)
+end
 -- Runs a test and exits: Lune 0.11 otherwise stays running after the end, or after an error
 local function test(body)
 	local ok, err = xpcall(body, function(problem) return `{problem}\n{debug.traceback()}` end)
@@ -234,5 +242,5 @@ end
 
 return {
 	env = env, services = services, root = root, bound = bound, input = input, gui = gui, frame = run_.RenderStepped, files = files, printed = printed,
-	loudness = loudness, played = played, chat = chat, genv = genv, run = run, key = key, click = click, open = open, is = is, test = test,
+	loudness = loudness, played = played, chat = chat, genv = genv, run = run, key = key, click = click, open = open, within = within, is = is, test = test,
 }

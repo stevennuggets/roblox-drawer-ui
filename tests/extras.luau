@@ -83,12 +83,17 @@ h.test(function()
 	pages:find("Overlay demo"):find("Box").Text = "New"
 	task.wait(0.05)
 	is(mine:find("Text").Text, "New\nCounted to 0", "follows a change at once")
-	click(mine:find("Pin"))
 	local pinSwitch
-	for _, slot in pages:find("Overlays").children do -- one row for each overlay
-		if slot:find("My overlay") then pinSwitch = slot:find("Pinned") end
+	for _, row in pages:find("Overlays"):find("Show and pin"):GetDescendants() do -- one for each overlay
+		if row.Name == "Row" and row:find("My overlay") then pinSwitch = row:find("Pinned") end
 	end
-	is(pinSwitch:find("Knob").Position.X.Offset > 10, true, "the switch in the Overlays tab follows")
+	local unpinned, off = mine:find("Pin").TextColor3, pinSwitch:find("Knob").Position.X.Offset
+	click(mine:find("Pin"))
+	local pinned = mine:find("Pin").TextColor3
+	click(pinSwitch:find("Pinned"))
+	is(pinned ~= unpinned and mine:find("Pin").TextColor3 == unpinned, true, "its button follows the switch")
+	click(mine:find("Pin"))
+	is(pinSwitch:find("Knob").Position.X.Offset > off, true, "the switch in the Overlays tab follows")
 	click(screen:find("Close"))
 	is(mine.Visible, true, "pinned: stays when the panel closes")
 	is(mine:find("Controls").Visible or mine.Active, false, "without buttons, and clicks go through")

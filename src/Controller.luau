@@ -42,7 +42,7 @@ export type Gate = boolean | () -> boolean
 
 -- Default: without one a switch is off, a slider at Min, a dropdown on its first option, and the rest empty.
 -- Info: an (i) after the name, with this text as a tooltip.
--- Disabled: greys the control out while it is (or returns) true.
+-- Disabled: greys the control out while it is (or returns) true. Hidden: takes it away.
 -- Flag: the name a value is saved under; without one it isn't saved.
 -- Callback: runs on every change, and once at the start if a saved value replaced the default.
 export type ToggleOptions = {
@@ -51,6 +51,7 @@ export type ToggleOptions = {
 	Flag: string?,
 	Callback: ((value: boolean) -> ())?,
 	Disabled: Gate?,
+	Hidden: Gate?,
 	Info: string?,
 }
 export type SliderOptions = {
@@ -67,6 +68,7 @@ export type SliderOptions = {
 	Flag: string?,
 	Callback: ((value: number) -> ())?,
 	Disabled: Gate?,
+	Hidden: Gate?,
 	Info: string?,
 }
 -- Its value is { low, high }
@@ -82,6 +84,7 @@ export type RangeOptions = {
 	Flag: string?,
 	Callback: ((value: { number }) -> ())?,
 	Disabled: Gate?,
+	Hidden: Gate?,
 	Info: string?,
 }
 export type DropdownOptions = {
@@ -97,6 +100,7 @@ export type DropdownOptions = {
 	Flag: string?,
 	Callback: ((value: any) -> ())?,
 	Disabled: Gate?,
+	Hidden: Gate?,
 	Info: string?,
 }
 export type MultiOptions = {
@@ -106,6 +110,7 @@ export type MultiOptions = {
 	Flag: string?,
 	Callback: ((value: { any }) -> ())?,
 	Disabled: Gate?,
+	Hidden: Gate?,
 	Info: string?,
 }
 export type TextboxOptions = {
@@ -118,6 +123,7 @@ export type TextboxOptions = {
 	Flag: string?,
 	Callback: ((value: string) -> ())?,
 	Disabled: Gate?,
+	Hidden: Gate?,
 	Info: string?,
 }
 export type ColorOptions = {
@@ -126,6 +132,7 @@ export type ColorOptions = {
 	Flag: string?,
 	Callback: ((value: Color3) -> ())?,
 	Disabled: Gate?,
+	Hidden: Gate?,
 	Info: string?,
 }
 export type PaletteOptions = {
@@ -135,6 +142,7 @@ export type PaletteOptions = {
 	Flag: string?,
 	Callback: ((value: { Color3 }) -> ())?,
 	Disabled: Gate?,
+	Hidden: Gate?,
 	Info: string?,
 }
 -- A key combination is text such as "T", "Ctrl+Shift+T" or "None". Default also takes a KeyCode.
@@ -150,6 +158,7 @@ export type KeybindOptions = {
 	Flag: string?,
 	Callback: ((value: string) -> ())?,
 	Disabled: Gate?,
+	Hidden: Gate?,
 	Info: string?,
 }
 -- A sound of the script, such as a hit sound. The user picks another one, and its volume.
@@ -160,14 +169,15 @@ export type SoundOptions = {
 	Flag: string?,
 	Callback: ((value: string) -> ())?,
 	Disabled: Gate?, -- also keeps it silent
+	Hidden: Gate?,
 	Info: string?,
 }
 -- Confirm: a question to answer first
-export type ButtonOptions = { Name: string, Callback: () -> (), Confirm: string?, Disabled: Gate?, Info: string? }
-export type BoxOptions = { Name: string, Text: string | () -> string, Disabled: Gate?, Info: string? }
-export type Common = { Disabled: Gate?, Info: string? }
+export type ButtonOptions = { Name: string, Callback: () -> (), Confirm: string?, Disabled: Gate?, Hidden: Gate?, Info: string? }
+export type BoxOptions = { Name: string, Text: string | () -> string, Disabled: Gate?, Hidden: Gate?, Info: string? }
+export type Common = { Disabled: Gate?, Hidden: Gate?, Info: string? }
 -- Open: starts unfolded; after that the saved state decides
-export type GroupOptions = { Name: string, Open: boolean?, Disabled: Gate?, Info: string? }
+export type GroupOptions = { Name: string, Open: boolean?, Disabled: Gate?, Hidden: Gate?, Info: string? }
 
 export type Controls = {
 	AddToggle: (self: any, options: ToggleOptions) -> Element<boolean>,
@@ -561,7 +571,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 
 	-- root: a control's slot, or the whole row it is in. text: what the search looks in.
 	-- group: folds what is in it. all: its own name matches. Returns whether the search found something in it.
-	type Slot = { root: Frame, text: string, group: ((all: boolean) -> boolean)? }
+	type Slot = { root: Frame, text: string, hidden: boolean?, group: ((all: boolean) -> boolean)? }
 	type Section = {
 		card: Frame,
 		pane: ScrollingFrame,
@@ -1615,6 +1625,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 			if slot.group then
 				match = slot.group(match) or match
 			end
+			match = match and not slot.hidden
 			slot.root.Visible = open and match
 			hit = hit or match
 		end
@@ -1659,20 +1670,36 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 				table.insert(section.slots, entry)
 				section.fold() -- it may be collapsed
 			end
-			local gate = o.Disabled
-			local warned = false
-			local function update()
-				local off, problem = isOff(gate)
-				slot.Cover.Visible = off
-				if problem and not warned then
-					warned = true
-					warn(`DrawerUI: the Disabled function of "{row.Name}" failed: {problem}`)
+			-- on: what the option says now. It counts as failed if its function did.
+			local function watch(option: string, gate: Gate?, apply: (on: boolean, failed: boolean) -> ())
+				local warned = false
+				local function update()
+					local on, problem = isOff(gate)
+					apply(on, problem ~= nil)
+					if problem and not warned then
+						warned = true
+						warn(`DrawerUI: the {option} function of "{row.Name}" failed: {problem}`)
+					end
+				end
+				update()
+				if type(gate) == "function" then
+					table.insert(refreshers, update)
 				end
 			end
-			update()
-			if type(gate) == "function" then
-				table.insert(refreshers, update)
-			end
+			watch("Disabled", o.Disabled, function(on)
+				slot.Cover.Visible = on
+			end)
+			watch("Hidden", o.Hidden, function(on, failed)
+				local hidden = on and not failed
+				if outer then
+					slot.Root.Visible = not hidden
+				elseif (entry.hidden == true) ~= hidden then
+					entry.hidden = hidden
+					if section then
+						section.fold()
+					end
+				end
+			end)
 			local info = o.Info
 			if info then
 				local name = row:FindFirstChild("Label", true)
@@ -2397,6 +2424,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 						end
 					end,
 					Disabled = o.Disabled,
+					Hidden = o.Hidden,
 					Info = o.Info,
 				})
 				prepare()
@@ -2586,7 +2614,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 				local refold = assert(fold, `DrawerUI: the group "{o.Name}" can't be in a row. Put the row in the group.`)
 				local key = `{path}/{o.Name}`
 				local ui = Builder.Group(o.Name)
-				local slot = mount(ui.Row, { Disabled = o.Disabled })
+				local slot = mount(ui.Row, { Disabled = o.Disabled, Hidden = o.Hidden })
 				local function isUnfolded(): boolean
 					local kept = saved.sections[key]
 					return if kept == nil then o.Open == true else kept
@@ -2768,22 +2796,17 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 	end
 
 	-- --- built-in tabs ---
-	local overlayList: { Overlays.Overlay } = {}
-	local overlaysTab: Tab? = nil
-	local function addOverlay(overlay: Overlays.Overlay)
+	local overlayList: { Overlays.Look } = {}
+	local showInTab: ((overlay: Overlays.Look) -> ())? = nil
+	local function addOverlay(overlay: Overlays.Look)
 		table.insert(overlayList, overlay)
-		if overlaysTab then
-			BuiltinTabs.Overlay(overlaysTab, overlay, overlayList)
+		if showInTab then
+			showInTab(overlay)
 		end
 	end
 	table.insert(painters, function() -- another theme has other colors
-		if overlays.All.onChange then
-			overlays.All.onChange()
-		end
-		for _, overlay in overlayList do
-			if overlay.onChange then
-				overlay.onChange()
-			end
+		if overlays.Changed then
+			overlays.Changed()
 		end
 	end)
 
@@ -2797,11 +2820,11 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 	end
 	window.AddOverlaysTab = function()
 		local tab = addTab(nil, { Name = "Overlays", Icon = "📊" })
-		overlaysTab = tab
-		BuiltinTabs.Overlays(tab, look, defaultLook, overlays.All)
+		local add = BuiltinTabs.Overlays(tab, look, defaultLook, overlays, messages.Toast)
 		for _, overlay in overlayList do
-			BuiltinTabs.Overlay(tab, overlay, overlayList)
+			add(overlay)
 		end
+		showInTab = add
 	end
 	window.AddOverlay = function(_: any, overlayOptions: Overlays.Options)
 		addOverlay(overlays.Add(overlayOptions))
@@ -2903,7 +2926,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		saved.window, saved.handle, saved.full = nil, nil, false
 		setSize("Width", defaultLayout.Width)
 		setSize("Height", defaultLayout.Height)
-		overlays.ResetPositions()
+		overlays.All.resetPosition()
 		queueSave()
 		applyLayout()
 	end

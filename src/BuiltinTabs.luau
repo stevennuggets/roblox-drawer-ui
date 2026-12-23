@@ -244,124 +244,261 @@ local function outlineSize(value: number): string
 	return if value == 0 then "Off" else `{value}px`
 end
 
--- The options of a control for one thing of a look
-local function bound(overlay: Overlays.Look, key: string, options: { [string]: any }): { [string]: any }
-	options.Default = overlay.get(key)
-	options.Callback = function(value: any)
-		overlay.set(key, value)
-	end
-	return options
-end
+local SAVED_LOOKS = "uiOverlayLooks" -- in Config.Storage: { [name]: look }
 
--- Controls that change a look, and follow it. shown: other ones that are there already, by key
-local function lookControls(group: any, overlay: Overlays.Look, shown: { [string]: any })
-	local function add(where: any, method: string, key: string, options: { [string]: any })
-		shown[key] = where[method](where, bound(overlay, key, options))
+-- Returns what adds an overlay to the tab
+function BuiltinTabs.Overlays(
+	tab: any,
+	look: Look,
+	defaults: Look,
+	overlays: Overlays.Overlays,
+	toast: (message: string, level: string?, seconds: number?) -> ()
+): (overlay: Overlays.Look) -> ()
+	local all = overlays.All
+	local target = all -- whose look the controls change
+	local function isAll(): boolean
+		return target == all
 	end
-	local function slider(where: any, key: string, name: string, suffix: string)
-		local options: any = table.clone(Config.OverlayNumbers[key])
-		options.Name, options.Suffix = name, suffix
-		if key == "Height" then
-			options.Info = "At least this tall"
-			options.Format = function(value: number): string
-				return if value == 0 then "Fits" else `{value}px`
-			end
+	local follow: { () -> () } = {} -- each control shows what it is for
+	local function bind(where: any, method: string, key: string, options: { [string]: any }, of: () -> Overlays.Look)
+		options.Default = of().get(key)
+		options.Callback = function(value: any)
+			of().set(key, value)
 		end
-		if key == "TextOutline" then
-			options.Format = outlineSize
-		end
-		add(where, "AddSlider", key, options)
-	end
-	-- key: of the first color
-	local function colors(where: any, name: string, style: string, key: string)
-		add(where, "AddDropdown", style, { Name = `{name} style`, Options = Shades.Styles })
-		add(where, "AddColorPicker", key, {
-			Name = `{name} color`,
-			Disabled = function()
-				return overlay.get(style) ~= "Solid" and not Shades.HasColors(overlay.get(style))
-			end,
-		})
-		add(where, "AddColorPicker", `{key}2`, {
-			Name = `{name} color 2`,
-			Info = "The other end of the gradient. Its direction and speed are in Settings, under Gradients and rainbow.",
-			Disabled = function()
-				return not Shades.HasColors(overlay.get(style))
-			end,
-		})
-	end
-	if overlay.get("Lines") then
-		add(group, "AddMultiDropdown", "Lines", {
-			Name = "What it shows",
-			Options = { "FPS", { "Frame", "Frame time" }, { "Slowest", "Slowest frame" }, "Memory", "Ping" },
-		})
-	end
-	slider(group, "TextSize", "Text size", "px")
-	slider(group, "Width", "Width", "px")
-	slider(group, "Height", "Height", "px")
-	add(group, "AddDropdown", "Align", { Name = "Text alignment", Options = Config.OverlayAligns })
-	local switches = group:AddRow()
-	add(switches, "AddToggle", "Bold", { Name = "Bold" })
-	add(switches, "AddToggle", "Title", { Name = "Always show its name" })
-	local text = group:AddGroup({ Name = "Text colors" })
-	colors(text, "Text", "TextStyle", "TextColor")
-	add(text, "AddToggle", "TextLetters", { Name = "Color each letter", Info = "Fits the colors to the text instead of the overlay" })
-	local around = group:AddGroup({ Name = "Text outline" })
-	slider(around, "TextOutline", "Text outline", "px")
-	slider(around, "TextOutlineOpacity", "Text outline opacity", "%")
-	colors(around, "Text outline", "TextOutlineStyle", "TextOutlineColor")
-	local background = group:AddGroup({ Name = "Background" })
-	slider(background, "Opacity", "Background opacity", "%")
-	colors(background, "Background", "BackgroundStyle", "Background")
-	local outline = group:AddGroup({ Name = "Outline" })
-	add(outline, "AddToggle", "Border", { Name = "Show the outline" })
-	slider(outline, "BorderOpacity", "Outline opacity", "%")
-	colors(outline, "Outline", "BorderStyle", "BorderColor")
-
-	overlay.onChange = function()
-		for key, control in shown do
-			local value = overlay.get(key)
+		local control = where[method](where, options)
+		table.insert(follow, function()
+			local value = of().get(key)
 			-- As text: a color is kept as that, and setting it to the rounded one would lose the hue of a grey
-			if not Config.Same(Config.Encode(control:Get()), Config.Encode(value)) then
+			if value ~= nil and not Config.Same(Config.Encode(control:Get()), Config.Encode(value)) then
 				control:Set(value)
 			end
+		end)
+	end
+	local function refresh()
+		for _, run in follow do
+			run()
 		end
 	end
-end
+	overlays.Changed = refresh
 
--- What is above the overlays in their tab
-function BuiltinTabs.Overlays(tab: any, look: Look, defaults: Look, all: Overlays.Look)
-	tab:AddLabel("Small windows over the game. While this panel is open, drag them to move them, and put the mouse on one for its buttons and the corner that resizes it. Pinned ones stay when the panel closes, and clicks go through them. \"All overlays: look\" changes the text, colors and size of all of them at once. After that, each one's own \"look\" can still make it different.")
+	tab:AddLabel("Drag an overlay to move it, or its corner to resize it. Pinned ones stay on the screen when you close this menu.")
+	local list = tab:AddGroup({ Name = "Show and pin", Open = true })
 	tab:AddToggle(field(look, defaults, "SnapOverlays", function() end, { -- read while one is dragged
 		Name = "Snap into place",
 		Info = "An overlay you drag jumps to the edges and the middle of the screen, and lines up with the other overlays",
 	}))
-	local group = tab:AddGroup({ Name = `{all.name}: look` })
-	lookControls(group, all, {})
-	group:AddButton({ Name = "Reset the look of all", Info = "Also of the ones you made different", Callback = all.resetLook })
-end
 
--- The controls of one overlay. all: every overlay, also the ones added later
-function BuiltinTabs.Overlay(tab: any, overlay: Overlays.Overlay, all: { Overlays.Overlay })
-	local function isHidden(): boolean
-		return not overlay.get("show")
-	end
-	local row = tab:AddRow()
-	local shown = {
-		show = row:AddToggle(bound(overlay, "show", { Name = overlay.name })),
-		pin = row:AddToggle(bound(overlay, "pin", { Name = "Pinned", Disabled = isHidden })),
-	}
-	local group = tab:AddGroup({ Name = `{overlay.name}: look`, Disabled = isHidden })
-	lookControls(group, overlay, shown)
-	local buttons = group:AddRow()
-	buttons:AddButton({
-		Name = "Use this look for all",
-		Disabled = function()
-			return #all < 2
+	local targets: { any } = { { "", "All overlays" } }
+	local byName: { [string]: Overlays.Look } = { [""] = all }
+	local picker = tab:AddDropdown({
+		Name = "Change the look of",
+		Info = "What you change for all of them also counts for the ones you made different before",
+		Options = targets,
+		Callback = function(name: string)
+			target = byName[name]
+			refresh()
 		end,
-		Callback = overlay.useForAll,
 	})
-	buttons:AddButton({ Name = "Reset its look", Info = "Back to the look of all overlays, or to how the script made it", Callback = overlay.resetLook })
-	buttons:AddButton({ Name = "Reset its position", Callback = overlay.resetPosition })
+
+	local function add(where: any, method: string, key: string, options: { [string]: any })
+		bind(where, method, key, options, function()
+			return target
+		end)
+	end
+	local function slider(where: any, key: string, name: string, options: { [string]: any })
+		for option, value in Config.OverlayNumbers[key] :: any do
+			options[option] = value
+		end
+		options.Name = name
+		add(where, "AddSlider", key, options)
+	end
+	-- key: of the first color. hidden: there is nothing to color
+	local function colors(where: any, style: string, key: string, hidden: () -> boolean)
+		add(where, "AddDropdown", style, {
+			Name = "Style",
+			Info = "The rainbow's colors, the direction and the speed are in Settings, under Gradients and rainbow",
+			Options = Shades.Styles,
+			Hidden = hidden,
+		})
+		add(where, "AddColorPicker", key, {
+			Name = "Color",
+			Hidden = function()
+				return hidden() or (target.get(style) ~= "Solid" and not Shades.HasColors(target.get(style)))
+			end,
+		})
+		add(where, "AddColorPicker", `{key}2`, {
+			Name = "Second color",
+			Hidden = function()
+				return hidden() or not Shades.HasColors(target.get(style))
+			end,
+		})
+	end
+	local function never(): boolean
+		return false
+	end
+	add(tab, "AddMultiDropdown", "Lines", {
+		Name = "What it shows",
+		Options = { "FPS", { "Frame", "Frame time" }, { "Slowest", "Slowest frame" }, "Memory", "Ping" },
+		Hidden = function()
+			return target.get("Lines") == nil
+		end,
+	})
+
+	local text = tab:AddGroup({ Name = "Text" })
+	slider(text, "TextSize", "Size", { Suffix = "px" })
+	add(text, "AddDropdown", "Align", { Name = "Alignment", Options = Config.OverlayAligns })
+	local switches = text:AddRow()
+	add(switches, "AddToggle", "Bold", { Name = "Bold" })
+	add(switches, "AddToggle", "Title", { Name = "Show its name" })
+	colors(text, "TextStyle", "TextColor", never)
+	add(text, "AddToggle", "TextLetters", {
+		Name = "Color each letter",
+		Info = "Fits the colors to the text instead of the overlay",
+		Hidden = function()
+			return target.get("TextStyle") == "Solid"
+		end,
+	})
+
+	local around = tab:AddGroup({ Name = "Text outline" })
+	local function noTextOutline(): boolean
+		return target.get("TextOutline") == 0
+	end
+	slider(around, "TextOutline", "Thickness", { Format = outlineSize })
+	slider(around, "TextOutlineOpacity", "Opacity", { Suffix = "%", Hidden = noTextOutline })
+	colors(around, "TextOutlineStyle", "TextOutlineColor", noTextOutline)
+
+	local background = tab:AddGroup({ Name = "Background" })
+	local function noBackground(): boolean
+		return target.get("Opacity") == 0
+	end
+	slider(background, "Opacity", "Opacity", { Suffix = "%" })
+	colors(background, "BackgroundStyle", "Background", noBackground)
+
+	local outline = tab:AddGroup({ Name = "Outline" })
+	local function noOutline(): boolean
+		return not target.get("Border")
+	end
+	add(outline, "AddToggle", "Border", { Name = "Show" })
+	slider(outline, "BorderOpacity", "Opacity", { Suffix = "%", Hidden = noOutline })
+	colors(outline, "BorderStyle", "BorderColor", noOutline)
+
+	local size = tab:AddGroup({ Name = "Width and height" })
+	slider(size, "Width", "Width", { Suffix = "px" })
+	slider(size, "Height", "Height", {
+		Info = "At least this tall",
+		Format = function(value: number): string
+			return if value == 0 then "Fits" else `{value}px`
+		end,
+	})
+
+	if writefile then
+		-- Read again each time: other scripts that run save theirs in the same place
+		local function readLooks(): { [string]: { [string]: any } }
+			local looks: { [string]: { [string]: any } } = {}
+			local raw = Config.Storage.Get(SAVED_LOOKS)
+			for name, values in if type(raw) == "table" then raw else {} do
+				if type(name) == "string" and type(values) == "table" then
+					looks[name] = values
+				end
+			end
+			return looks
+		end
+		local function names(looks: { [string]: any }): { string }
+			local sorted: { string } = {}
+			for name in looks do
+				table.insert(sorted, name)
+			end
+			table.sort(sorted)
+			return sorted
+		end
+		local saved = tab:AddGroup({ Name = "Saved looks", Info = "They work in every script that has this menu" })
+		local options = names(readLooks())
+		local pick = saved:AddDropdown({
+			Name = "Saved look",
+			Options = options,
+			Placeholder = "Pick one",
+			Hidden = function()
+				return #options == 0
+			end,
+		})
+		local function show(looks: { [string]: any }, name: string)
+			options = names(looks)
+			pick:SetOptions(options, name)
+		end
+		local function nonePicked(): boolean
+			return pick:Get() == ""
+		end
+		local row = saved:AddRow({ Hidden = nonePicked })
+		row:AddButton({
+			Name = "Use it",
+			Callback = function()
+				target.load(assert(readLooks()[pick:Get()], "This look was deleted"))
+			end,
+		})
+		row:AddButton({
+			Name = "Delete it",
+			Confirm = "Delete this saved look?",
+			Callback = function()
+				local looks = readLooks()
+				looks[pick:Get()] = nil
+				Config.Storage.Set(SAVED_LOOKS, looks)
+				show(looks, "")
+			end,
+		})
+		local typed = saved:AddTextbox({ Name = "Save the look above as", Placeholder = "A name for it", MaxLength = 40 })
+		saved:AddButton({
+			Name = "Save",
+			Info = "A look that already has this name is replaced",
+			Callback = function()
+				local name = string.match(typed:Get(), "^%s*(.-)%s*$") :: string
+				assert(name ~= "", "Type a name for the look first")
+				local looks = readLooks()
+				looks[name] = target.save()
+				Config.Storage.Set(SAVED_LOOKS, looks)
+				show(looks, name)
+				typed:Set("")
+				toast(`Saved "{name}"`, "Success")
+			end,
+		})
+	end
+
+	local buttons = tab:AddRow()
+	buttons:AddButton({
+		Name = "Use for all overlays",
+		Hidden = isAll,
+		Callback = function()
+			all.load(target.save())
+		end,
+	})
+	buttons:AddButton({
+		Name = "Reset look",
+		Callback = function()
+			target.resetLook()
+		end,
+	})
+	buttons:AddButton({
+		Name = "Reset position",
+		Callback = function()
+			target.resetPosition()
+		end,
+	})
+
+	return function(overlay)
+		local function of(): Overlays.Look
+			return overlay
+		end
+		local row = list:AddRow()
+		bind(row, "AddToggle", "show", { Name = overlay.name }, of)
+		bind(row, "AddToggle", "pin", {
+			Name = "Pinned",
+			Disabled = function()
+				return not overlay.get("show")
+			end,
+		}, of)
+		byName[overlay.name] = overlay
+		table.insert(targets, { overlay.name, overlay.name })
+		picker:SetOptions(targets)
+	end
 end
 
 -- forget: makes a flag not saved any more
@@ -590,29 +727,34 @@ function BuiltinTabs.Settings(
 	} do
 		local key, name = part[1], part[2]
 		local group = shades:AddGroup({ Name = name })
+		local function nothing(): boolean
+			return key == "TextOutline" and look.TextOutlineSize == 0
+		end
+		local function isSolid(): boolean
+			return (look :: any)[`{key}Style`] == "Solid"
+		end
 		local function hasNone(): boolean
-			return not Shades.HasColors((look :: any)[`{key}Style`])
+			return nothing() or not Shades.HasColors((look :: any)[`{key}Style`])
 		end
 		if key == "TextOutline" then
-			addTo(group, "AddSlider", "TextOutlineSize", { Name = "Text outline: size", Min = 0, Max = 4, Increment = 0.5, Format = outlineSize })
-			addTo(group, "AddSlider", "TextOutlineOpacity", { Name = "Text outline: opacity", Min = 0, Max = 100, Increment = 5, Suffix = "%" })
+			addTo(group, "AddSlider", "TextOutlineSize", { Name = "Thickness", Min = 0, Max = 4, Increment = 0.5, Format = outlineSize })
 		end
-		addTo(group, "AddDropdown", `{key}Style`, { Name = `{name}: style`, Options = Shades.Styles })
+		if key == "TextOutline" or key == "Outline" then
+			addTo(group, "AddSlider", `{key}Opacity`, { Name = "Opacity", Min = 0, Max = 100, Increment = 5, Suffix = "%", Hidden = nothing })
+		end
+		addTo(group, "AddDropdown", `{key}Style`, { Name = "Style", Options = Shades.Styles, Hidden = nothing })
 		if key ~= "Accent" then
-			addTo(group, "AddColorPicker", `{key}From`, { Name = `{name}: first color`, Disabled = function()
-				return hasNone() and not (key == "TextOutline" and look.TextOutlineStyle == "Solid")
+			addTo(group, "AddColorPicker", `{key}From`, { Name = "Color", Hidden = function()
+				return hasNone() and (nothing() or key ~= "TextOutline" or not isSolid()) -- which has a solid color of its own
 			end })
 		end
 		addTo(group, "AddColorPicker", `{key}To`, {
-			Name = `{name}: second color`,
-			Info = if key == "Accent" then "The gradient starts at the accent color above" else nil,
-			Disabled = hasNone,
+			Name = "Second color",
+			Info = if key == "Accent" then "The first one is the accent color above" else nil,
+			Hidden = hasNone,
 		})
 		if key == "Text" then
-			addTo(group, "AddToggle", "TextLetters", { Name = "Text: color each letter", Info = "Fits the colors to the text instead of the space it is in. Buttons get them too." })
-		end
-		if key == "Outline" then
-			addTo(group, "AddSlider", "OutlineOpacity", { Name = "Outlines: opacity", Min = 0, Max = 100, Increment = 5, Suffix = "%" })
+			addTo(group, "AddToggle", "TextLetters", { Name = "Color each letter", Hidden = isSolid, Info = "Fits the colors to the text instead of the space it is in. Buttons get them too." })
 		end
 	end
 	addTo(shades, "AddDropdown", "RainbowColors", { Name = "Rainbow colors", Options = Shades.Rainbows, Info = "What every rainbow goes through. Overlays use it too." })
