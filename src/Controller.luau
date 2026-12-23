@@ -3,6 +3,7 @@
 local ContentProvider = game:GetService("ContentProvider")
 local CoreGui = game:GetService("CoreGui")
 local GuiService = game:GetService("GuiService")
+local TextService = game:GetService("TextService")
 local TweenService = game:GetService("TweenService")
 local UserInputService = game:GetService("UserInputService")
 
@@ -18,6 +19,7 @@ local Icons = require("./Icons")
 local Images = require("./Images")
 local Keys = require("./Keys")
 local Logs = require("./Logs")
+local LongText = require("./LongText")
 local Messages = require("./Messages")
 local Overlays = require("./Overlays")
 local Profiles = require("./Profiles")
@@ -783,6 +785,9 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		else
 			object[property] = value
 		end
+		if property == "TextColor3" then
+			object:SetAttribute(property, role) -- for a copy of the text that slides by
+		end
 	end
 
 	-- How see-through a card is, or a row on it
@@ -819,6 +824,17 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		end
 	end
 
+	local longText = LongText.New({
+		tween = tween,
+		skin = skin,
+		onHover = onHover,
+		outline = function()
+			return 1 - look.TextOutlineOpacity / 100
+		end,
+	})
+	longText.Watch(shell.Header:FindFirstChild("Title") :: TextLabel, shell.Header)
+	longText.Watch(shell.Status, shell.Header)
+
 	local function hoverRow(row: GuiObject)
 		onHover(row, function(hot)
 			if hot then
@@ -843,6 +859,9 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		object.Destroying:Connect(function()
 			table.remove(painters, table.find(painters, paint))
 		end)
+		if box:IsA("TextButton") and box.TextTruncate == Enum.TextTruncate.AtEnd then
+			longText.Watch(box, box)
+		end
 		onHover(object, function(value)
 			hot = value
 			paint()
@@ -1207,6 +1226,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 			if not pad.Active() then
 				arrange.Stop() -- the mouse or the keyboard took over
 			end
+			longText.Focus(pad.Focused())
 			drawHints()
 			paintFade()
 			for _, paint in padPainters do
@@ -1220,6 +1240,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 			sounds.Play("Hover")
 			shell.Ring.BackgroundColor3 = Color3.new(1, 1, 1)
 			put(shell.Ring, "BackgroundColor3", "Accent", Theme.Tween.Fade)
+			longText.Focus(pad.Focused())
 			drawHints()
 		end,
 	})
@@ -2609,6 +2630,9 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 						end
 					end
 				end
+				if ui.Label then
+					longText.Watch(ui.Label, ui.Row)
+				end
 				if ui.Slider and ui.Speaker then
 					addPreview(ui.Speaker, { ui.Button, ui.Slider.Bar.Hit }, function()
 						return choices[current].value
@@ -2997,6 +3021,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 					end
 				end)
 				hoverRow(ui.Heading)
+				longText.Watch(ui.Label, ui.Heading)
 				if o.Info then
 					tip(ui.Heading, o.Info)
 				end
@@ -3096,6 +3121,9 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 			built.Button.Text = if picture then "" elseif showName then (if icon then `{icon} {name}` else name) else letter
 			built.Button.TextSize = if showName then Theme.TextSize.Small else Theme.TextSize.Icon
 			built.Caption.Visible = picture ~= nil and showName
+			local textSize = Theme.TextSize.Small
+			local width = TextService:GetTextSize(name, textSize, built.Caption.Font, Vector2.new(1e4, 1e4)).X + 1
+			built.Caption.Size = UDim2.fromOffset(math.min(width, tabSize.X - size.NamedPicture - 2 * Theme.Space.Small), textSize + 2)
 			Icons.Show(built.Picture, picture, if showName then size.NamedPicture else size.TabPicture, "Muted")
 			Icons.Show(built.HeadPicture, picture, size.NamedPicture, "Muted")
 			skin(built.HeadPicture)
@@ -3114,6 +3142,8 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 			hot = value
 			paintTab()
 		end)
+		longText.Watch(built.Button, built.Button)
+		longText.Watch(built.Caption, built.Button)
 
 		local function select()
 			local other = currentTab ~= name or query ~= ""

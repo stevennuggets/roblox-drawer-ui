@@ -376,7 +376,7 @@ local Config = (function()
 local HttpService = game:GetService("HttpService")
 
 
-local Config = { Version = "1.47.0" }
+local Config = { Version = "1.48.0" }
 
 local function palette(hex: { [string]: string }): { [string]: Color3 }
 	local colors = {}
@@ -2162,6 +2162,8 @@ function Builder.Tab(name: string): Tab
 	}, { corner(), mark })
 	local picture, caption_ = Builder.Picture(), Builder.Word(name, "Muted")
 	caption_.Visible = false
+	caption_.AutomaticSize = Enum.AutomaticSize.None -- its size depends on that of the tab
+	caption_.TextTruncate = Enum.TextTruncate.AtEnd
 	frame({ Name = "Themed", Size = UDim2.fromScale(1, 1), ClipsDescendants = true, Parent = tabButton }, {
 		list(Space.Small, {
 			FillDirection = Enum.FillDirection.Horizontal,
@@ -2589,7 +2591,7 @@ local function speakerButton(size: number): TextButton
 end
 
 -- For a list of sounds. Slider: its row is the dropdown's
-type Dropdown = { Row: Frame, Button: TextButton, Menu: Frame, Slider: Slider?, Speaker: TextButton? }
+type Dropdown = { Row: Frame, Button: TextButton, Menu: Frame, Slider: Slider?, Speaker: TextButton?, Label: TextLabel? }
 
 function Builder.Dropdown(name: string, withSlider: boolean): Dropdown
 	local menu = frame({
@@ -2604,7 +2606,14 @@ function Builder.Dropdown(name: string, withSlider: boolean): Dropdown
 	end
 	local speaker, value, slider = speakerButton(Size.ValueBox.Y), valueBox(nil, Size.SideValue), bar()
 	slider.Hit.Size = UDim2.fromOffset(Size.SideSlider, Size.SliderHit)
-	local top = lineOf({ caption(name, Size.ValueBox.Y + Size.SideSlider + Size.SideValue + 3 * Space.Small), speaker, slider.Hit, value })
+	-- One line, or most names would take three
+	local text = label({
+		Name = "Label",
+		Size = UDim2.new(1, -(Size.ValueBox.Y + Size.SideSlider + Size.SideValue + 3 * Space.Small), 0, Size.ValueBox.Y),
+		TextTruncate = Enum.TextTruncate.AtEnd,
+		Text = name,
+	})
+	local top = lineOf({ text, speaker, slider.Hit, value })
 	local row = column(name, { top, current, menu })
 	return {
 		Row = row,
@@ -2612,6 +2621,7 @@ function Builder.Dropdown(name: string, withSlider: boolean): Dropdown
 		Menu = menu,
 		Slider = { Row = row, Value = value, Bar = slider, Presets = {} },
 		Speaker = speaker,
+		Label = text,
 	}
 end
 
@@ -2948,7 +2958,7 @@ function Builder.Button(name: string): Button
 		Visible = false,
 	}, { fill })
 	local action = button(
-		boxed({ Name = "Action", Font = Theme.FontBold, Text = name }),
+		boxed({ Name = "Action", Font = Theme.FontBold, TextTruncate = Enum.TextTruncate.AtEnd, Text = name }),
 		{ corner(), border(), padding(0, Space.Page), mark, spinner, track }
 	)
 	return { Row = column(name, { action }), Button = action, Mark = mark, Spinner = spinner, Spin = spin, Track = track, Fill = fill }
@@ -3638,6 +3648,175 @@ function Favorites.New(context: Context): Favorites
 end
 
 return Favorites
+end)()
+
+local LongText = (function()
+-- Text that is cut off: after resting on it for a second, it fades out and comes back sliding by, in full.
+local WAIT = 1 -- before it fades out, and at the end of the text
+local FADE = 0.3
+local SPEED = 40 -- pixels per second
+
+local LongText = {}
+
+type Context = {
+	tween: (instance: Instance, info: TweenInfo, goal: { [string]: any }) -> Tween,
+	skin: (root: Instance) -> (),
+	onHover: (object: GuiObject, paint: (hot: boolean) -> ()) -> (),
+	outline: () -> number, -- the transparency of a text's outline
+}
+type LongText = {
+	Watch: (text: TextLabel | TextButton, over: GuiObject) -> (), -- over: what the mouse or the gamepad has to be on
+	Focus: (object: GuiObject?) -> (), -- what a gamepad is on now
+}
+
+function LongText.New(context: Context): LongText
+	type Item = {
+		text: any,
+		over: GuiObject,
+		mouse: boolean,
+		pad: boolean,
+		plain: string?, -- what it says, while something is on it
+		thread: thread?,
+		sliding: Frame?,
+		changes: { RBXScriptConnection },
+	}
+	local items: { [Instance]: Item } = {}
+
+	local function plainOf(text: any): string
+		return if text.RichText then text.ContentText else text.Text -- each letter may have its own color
+	end
+	local function fade(text: any, to: number, seconds: number)
+		local info = TweenInfo.new(seconds, Enum.EasingStyle.Linear)
+		local outline, faded = text:FindFirstChild("TextOutline"), math.max(to, context.outline())
+		if seconds == 0 then -- the tween would only do it in the next frame. It still ends one that is going on.
+			text.TextTransparency = to
+			if outline then
+				outline.Transparency = faded
+			end
+		end
+		context.tween(text, info, { TextTransparency = to })
+		if outline then
+			context.tween(outline, info, { Transparency = faded })
+		end
+	end
+
+	-- The whole text on one line, in a frame that cuts off what is outside
+	local function copyOf(text: any): (Frame, TextLabel)
+		local frame, label = Instance.new("Frame"), Instance.new("TextLabel")
+		frame.Name = "Sliding"
+		frame.BackgroundTransparency = 1
+		frame.Size = UDim2.fromScale(1, 1)
+		frame.ClipsDescendants = true
+		label.Name = "Whole"
+		label.BackgroundTransparency = 1
+		label.Size = UDim2.fromScale(0, 1)
+		label.AutomaticSize = Enum.AutomaticSize.X
+		label.Font = text.Font
+		label.TextSize = text.TextSize
+		label.Text = plainOf(text)
+		label:SetAttribute("TextColor3", text:GetAttribute("TextColor3"))
+		label.Parent = frame
+		context.skin(frame)
+		fade(label, 1, 0)
+		frame.Parent = text
+		return frame, label
+	end
+
+	local function run(item: Item)
+		while true do
+			task.wait(WAIT)
+			local frame, label = copyOf(item.text)
+			item.sliding = frame
+			task.wait() -- until it has its size
+			local room = math.max(1, frame.AbsoluteSize.X)
+			local hidden = label.AbsoluteSize.X - room
+			if hidden <= 1 then
+				frame:Destroy()
+				item.sliding, item.thread = nil, nil
+				return
+			end
+			fade(item.text, 1, FADE)
+			task.wait(FADE)
+			fade(label, 0, FADE)
+			local time = math.max(1, hidden / SPEED)
+			-- in parts of the room, as pixels would depend on the panel's scale
+			context.tween(label, TweenInfo.new(time, Enum.EasingStyle.Linear), { Position = UDim2.fromScale(-hidden / room, 0) })
+			task.wait(time + WAIT)
+			fade(label, 1, FADE)
+			task.wait(FADE)
+			frame:Destroy()
+			item.sliding = nil
+			fade(item.text, 0, FADE)
+		end
+	end
+
+	local function stop(item: Item)
+		if item.thread then
+			task.cancel(item.thread)
+			item.thread = nil
+		end
+		if item.sliding then
+			item.sliding:Destroy()
+			item.sliding = nil
+			fade(item.text, 0, 0)
+		end
+		for _, change in item.changes do
+			change:Disconnect()
+		end
+		table.clear(item.changes)
+		item.plain = nil
+	end
+	local function start(item: Item)
+		local text = item.text
+		local function again()
+			stop(item)
+			start(item)
+		end
+		item.plain = plainOf(text)
+		item.changes = {
+			text:GetPropertyChangedSignal("Text"):Connect(function()
+				if plainOf(text) ~= item.plain then -- a rainbow writes it again and again
+					again()
+				end
+			end),
+			text:GetAttributeChangedSignal("TextColor3"):Connect(again),
+		}
+		item.thread = task.spawn(run, item)
+	end
+	local function update(item: Item)
+		local hot = item.mouse or item.pad
+		if hot and not item.plain then
+			start(item)
+		elseif not hot and item.plain then
+			stop(item)
+		end
+	end
+
+	return {
+		Watch = function(text, over)
+			local item: Item = { text = text, over = over, mouse = false, pad = false, changes = {} }
+			items[text] = item
+			context.onHover(over, function(hot)
+				if items[text] then
+					item.mouse = hot
+					update(item)
+				end
+			end)
+			text.Destroying:Connect(function()
+				items[text] = nil
+				stop(item)
+			end)
+		end,
+		Focus = function(object)
+			for _, item in items do
+				item.pad = object ~= nil and (object == item.over or object:IsDescendantOf(item.over))
+				update(item)
+			end
+		end,
+	}
+end
+
+return LongText
 end)()
 
 local Cursor = (function()
@@ -6974,6 +7153,7 @@ local Controller = (function()
 local ContentProvider = game:GetService("ContentProvider")
 local CoreGui = game:GetService("CoreGui")
 local GuiService = game:GetService("GuiService")
+local TextService = game:GetService("TextService")
 local TweenService = game:GetService("TweenService")
 local UserInputService = game:GetService("UserInputService")
 
@@ -7737,6 +7917,9 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		else
 			object[property] = value
 		end
+		if property == "TextColor3" then
+			object:SetAttribute(property, role) -- for a copy of the text that slides by
+		end
 	end
 
 	-- How see-through a card is, or a row on it
@@ -7773,6 +7956,17 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		end
 	end
 
+	local longText = LongText.New({
+		tween = tween,
+		skin = skin,
+		onHover = onHover,
+		outline = function()
+			return 1 - look.TextOutlineOpacity / 100
+		end,
+	})
+	longText.Watch(shell.Header:FindFirstChild("Title") :: TextLabel, shell.Header)
+	longText.Watch(shell.Status, shell.Header)
+
 	local function hoverRow(row: GuiObject)
 		onHover(row, function(hot)
 			if hot then
@@ -7797,6 +7991,9 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		object.Destroying:Connect(function()
 			table.remove(painters, table.find(painters, paint))
 		end)
+		if box:IsA("TextButton") and box.TextTruncate == Enum.TextTruncate.AtEnd then
+			longText.Watch(box, box)
+		end
 		onHover(object, function(value)
 			hot = value
 			paint()
@@ -8161,6 +8358,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 			if not pad.Active() then
 				arrange.Stop() -- the mouse or the keyboard took over
 			end
+			longText.Focus(pad.Focused())
 			drawHints()
 			paintFade()
 			for _, paint in padPainters do
@@ -8174,6 +8372,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 			sounds.Play("Hover")
 			shell.Ring.BackgroundColor3 = Color3.new(1, 1, 1)
 			put(shell.Ring, "BackgroundColor3", "Accent", Theme.Tween.Fade)
+			longText.Focus(pad.Focused())
 			drawHints()
 		end,
 	})
@@ -9563,6 +9762,9 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 						end
 					end
 				end
+				if ui.Label then
+					longText.Watch(ui.Label, ui.Row)
+				end
 				if ui.Slider and ui.Speaker then
 					addPreview(ui.Speaker, { ui.Button, ui.Slider.Bar.Hit }, function()
 						return choices[current].value
@@ -9951,6 +10153,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 					end
 				end)
 				hoverRow(ui.Heading)
+				longText.Watch(ui.Label, ui.Heading)
 				if o.Info then
 					tip(ui.Heading, o.Info)
 				end
@@ -10050,6 +10253,9 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 			built.Button.Text = if picture then "" elseif showName then (if icon then `{icon} {name}` else name) else letter
 			built.Button.TextSize = if showName then Theme.TextSize.Small else Theme.TextSize.Icon
 			built.Caption.Visible = picture ~= nil and showName
+			local textSize = Theme.TextSize.Small
+			local width = TextService:GetTextSize(name, textSize, built.Caption.Font, Vector2.new(1e4, 1e4)).X + 1
+			built.Caption.Size = UDim2.fromOffset(math.min(width, tabSize.X - size.NamedPicture - 2 * Theme.Space.Small), textSize + 2)
 			Icons.Show(built.Picture, picture, if showName then size.NamedPicture else size.TabPicture, "Muted")
 			Icons.Show(built.HeadPicture, picture, size.NamedPicture, "Muted")
 			skin(built.HeadPicture)
@@ -10068,6 +10274,8 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 			hot = value
 			paintTab()
 		end)
+		longText.Watch(built.Button, built.Button)
+		longText.Watch(built.Caption, built.Button)
 
 		local function select()
 			local other = currentTab ~= name or query ~= ""

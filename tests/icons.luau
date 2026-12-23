@@ -160,6 +160,12 @@ h.test(function()
 	is(`{tab("Main")} {tab("Favorites")} {tab("Settings")} {tab("PvP")} {tab("Own thing")} {tab("Zzz")}`, "[0 0] [48 0] [96 0] [336 48] [192 48] Z", "by name, or by the script's icon. Else it stays")
 	is(screen:find("Tabs"):find("Main"):find("Picture").ImageColor3 ~= roblox.Color3.new(1, 1, 1), true, "in the color of the text")
 	set("uiTabNames", true)
+	do
+		local tabs = screen:find("Tabs")
+		local short, long = tabs:find("Zzz"), tabs:find("Own thing")
+		is(short:find("Word").Size.X.Offset, 31, "a short name is as wide as its text")
+		is(long:find("Word").Size.X.Offset, 84, "a long one stops at the tab's edge")
+	end
 	is(`{tab("Main")} {tab("Zzz")}`, "[0 0]+ Zzz", "with its name, if names show")
 	set("uiTabNames", false)
 	start()

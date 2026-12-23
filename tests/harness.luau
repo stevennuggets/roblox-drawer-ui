@@ -57,7 +57,13 @@ end
 function methods.GetChildren(self) return table.clone(self.children) end
 function methods.CaptureFocus(self) self.fake.focused = true self.events.Focused:Fire() end
 function methods.ReleaseFocus(self) self.fake.focused = false self.events.FocusLost:Fire() end
-function methods.SetAttribute(self, name, value) self.attributes[name] = value end
+function methods.SetAttribute(self, name, value)
+	local before = self.attributes[name]
+	self.attributes[name] = value
+	local changed = self.changed[`attribute {name}`]
+	if changed and before ~= value then task.defer(changed.Fire, changed) end
+end
+function methods.GetAttributeChangedSignal(self, name) return methods.GetPropertyChangedSignal(self, `attribute {name}`) end
 function methods.GetAttribute(self, name) return self.attributes[name] end
 function methods.GetAttributes(self) return self.attributes end
 function methods.GetDescendants(self)
@@ -99,6 +105,7 @@ local function newInstance(class)
 			if key == "PlaybackLoudness" then return loudness[state.real.SoundId] * (if loudness.countsVolume then state.real.Volume else 1) end
 			if key == "AbsoluteCanvasSize" or key == "AbsoluteWindowSize" then return roblox.Vector2.new(200, 300) end
 			if key == "AbsolutePosition" then return roblox.Vector2.new(if class == "ScreenGui" then 0 else 100, 0) end
+			if key == "AbsoluteSize" and state.real.Name == "Whole" then return roblox.Vector2.new(#state.real.Text * 10, 20) end -- text on one line
 			if key == "AbsoluteSize" then return if class == "ScreenGui" then roblox.Vector2.new(1000, 700) else roblox.Vector2.new(200, 20) end
 			return state.events[key] or state.real[key]
 		end,
@@ -151,6 +158,7 @@ local services = {
 		done(image, if self.broken[image] then Enum.AssetFetchStatus.Failure else Enum.AssetFetchStatus.Success)
 	end },
 	RunService = run_,
+	TextService = { GetTextSize = function(_, text, size) return roblox.Vector2.new(#text * 10, size) end },
 	Stats = { GetTotalMemoryUsageMb = function() return 1234 end },
 	GuiService = gui,
 	TextChatService = { FindFirstChildOfClass = function(_, class) return if class == "ChatInputBarConfiguration" then chat else nil end },

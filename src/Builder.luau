@@ -567,6 +567,8 @@ function Builder.Tab(name: string): Tab
 	}, { corner(), mark })
 	local picture, caption_ = Builder.Picture(), Builder.Word(name, "Muted")
 	caption_.Visible = false
+	caption_.AutomaticSize = Enum.AutomaticSize.None -- its size depends on that of the tab
+	caption_.TextTruncate = Enum.TextTruncate.AtEnd
 	frame({ Name = "Themed", Size = UDim2.fromScale(1, 1), ClipsDescendants = true, Parent = tabButton }, {
 		list(Space.Small, {
 			FillDirection = Enum.FillDirection.Horizontal,
@@ -994,7 +996,7 @@ local function speakerButton(size: number): TextButton
 end
 
 -- For a list of sounds. Slider: its row is the dropdown's
-export type Dropdown = { Row: Frame, Button: TextButton, Menu: Frame, Slider: Slider?, Speaker: TextButton? }
+export type Dropdown = { Row: Frame, Button: TextButton, Menu: Frame, Slider: Slider?, Speaker: TextButton?, Label: TextLabel? }
 
 function Builder.Dropdown(name: string, withSlider: boolean): Dropdown
 	local menu = frame({
@@ -1009,7 +1011,14 @@ function Builder.Dropdown(name: string, withSlider: boolean): Dropdown
 	end
 	local speaker, value, slider = speakerButton(Size.ValueBox.Y), valueBox(nil, Size.SideValue), bar()
 	slider.Hit.Size = UDim2.fromOffset(Size.SideSlider, Size.SliderHit)
-	local top = lineOf({ caption(name, Size.ValueBox.Y + Size.SideSlider + Size.SideValue + 3 * Space.Small), speaker, slider.Hit, value })
+	-- One line, or most names would take three
+	local text = label({
+		Name = "Label",
+		Size = UDim2.new(1, -(Size.ValueBox.Y + Size.SideSlider + Size.SideValue + 3 * Space.Small), 0, Size.ValueBox.Y),
+		TextTruncate = Enum.TextTruncate.AtEnd,
+		Text = name,
+	})
+	local top = lineOf({ text, speaker, slider.Hit, value })
 	local row = column(name, { top, current, menu })
 	return {
 		Row = row,
@@ -1017,6 +1026,7 @@ function Builder.Dropdown(name: string, withSlider: boolean): Dropdown
 		Menu = menu,
 		Slider = { Row = row, Value = value, Bar = slider, Presets = {} },
 		Speaker = speaker,
+		Label = text,
 	}
 end
 
@@ -1353,7 +1363,7 @@ function Builder.Button(name: string): Button
 		Visible = false,
 	}, { fill })
 	local action = button(
-		boxed({ Name = "Action", Font = Theme.FontBold, Text = name }),
+		boxed({ Name = "Action", Font = Theme.FontBold, TextTruncate = Enum.TextTruncate.AtEnd, Text = name }),
 		{ corner(), border(), padding(0, Space.Page), mark, spinner, track }
 	)
 	return { Row = column(name, { action }), Button = action, Mark = mark, Spinner = spinner, Spin = spin, Track = track, Fill = fill }
