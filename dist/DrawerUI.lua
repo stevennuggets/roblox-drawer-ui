@@ -376,7 +376,7 @@ local Config = (function()
 local HttpService = game:GetService("HttpService")
 
 
-local Config = { Version = "1.36.2" }
+local Config = { Version = "1.36.3" }
 
 local function palette(hex: { [string]: string }): { [string]: Color3 }
 	local colors = {}
@@ -2806,7 +2806,8 @@ type Context = {
 	moved: () -> (), -- onto another control
 }
 type Gamepad = {
-	Add: (item: Item) -> (),
+	-- after: the control it comes after, for one that is made later than those below it. Else it is the last.
+	Add: (item: Item, after: GuiObject?) -> (),
 	Active: () -> boolean,
 	Start: () -> (),
 	Stop: () -> (),
@@ -2877,7 +2878,7 @@ function Gamepad.New(context: Context): Gamepad
 		if not focus or usable(focus) then
 			return focus
 		end
-		for index = math.min(focusAt, #items), 1, -1 do
+		for index = table.find(items, focus) or math.min(focusAt, #items), 1, -1 do
 			if usable(items[index]) then
 				setFocus(items[index])
 				return focus
@@ -2996,8 +2997,14 @@ function Gamepad.New(context: Context): Gamepad
 	end
 
 	return {
-		Add = function(item)
-			table.insert(items, item)
+		Add = function(item, after)
+			local place = #items + 1
+			for index, other in if after then items else {} do
+				if other.object == after then
+					place = index + 1
+				end
+			end
+			table.insert(items, place, item)
 			item.object.Destroying:Connect(function()
 				local index = table.find(items, item)
 				if index then
@@ -4409,7 +4416,7 @@ local Logs = {}
 type Context = {
 	about: string, -- the versions, copied with the log
 	pad: Gamepad.Gamepad,
-	onPress: (button: TextButton, run: () -> (), adjust: ((by: number) -> ())?) -> (),
+	onPress: (button: TextButton, run: () -> (), adjust: ((by: number) -> ())?, after: GuiObject?) -> (),
 	hoverBox: (box: TextButton | TextBox) -> (lit: boolean) -> (),
 	toast: (message: string, level: string?, seconds: number?) -> (),
 }
@@ -6451,15 +6458,15 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		end)
 	end
 
-	-- Pressed with the mouse, a finger or a gamepad.
-	local function onPress(button: TextButton, run: () -> (), adjust: ((by: number) -> ())?)
+	-- Pressed with the mouse, a finger or a gamepad. after: see Gamepad.Add
+	local function onPress(button: TextButton, run: () -> (), adjust: ((by: number) -> ())?, after: GuiObject?)
 		local function press()
 			sounds.Play("Click") -- run may play something else instead
 			run()
 		end
 		button.Activated:Connect(press)
 		if button:IsDescendantOf(drawer) then
-			pad.Add({ object = button, press = press, adjust = adjust })
+			pad.Add({ object = button, press = press, adjust = adjust }, after)
 		end
 	end
 
@@ -7874,7 +7881,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 							if o.Picked then
 								o.Picked()
 							end
-						end)
+						end, nil, buttons[index - 1] or ui.Button) -- so that a gamepad is back on the dropdown when they close
 					end
 					for index, button in buttons do
 						local choice = choices[index]

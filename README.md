@@ -3,7 +3,7 @@
 A slide-in settings drawer for Roblox scripts, ported from [userscript-drawer-ui](https://github.com/stevennuggets/userscript-drawer-ui). One file, loaded with `loadstring`.
 
 ```lua
-local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.36.2/dist/DrawerUI.lua"))()
+local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.36.3/dist/DrawerUI.lua"))()
 
 local Window = DrawerUI:CreateWindow({ Title = "My menu", Store = DrawerUI.FileStore("my-menu") })
 local Main = Window:AddTab({ Name = "Main", Icon = "🏠" })
@@ -355,7 +355,7 @@ My script:
 Every built-in tab, with one control as an example. Fill in the tabs in the middle.
 
 ```lua
-local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.36.2/dist/DrawerUI.lua"))()
+local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.36.3/dist/DrawerUI.lua"))()
 
 local Window = DrawerUI:CreateWindow({
 	Title = "My script", -- unique per script: running it again replaces the window with this title
@@ -490,6 +490,7 @@ Settings saved by the other library aren't read. The user sets them once more, o
 
 A script keeps the version in its loadstring line until you change that line. From 1.6 or older, that line has `main` in it and always loads the newest version: replace it with the template's. When you update, check these:
 
+- **1.36.3:** none. Fix: after picking from a dropdown, a gamepad stays on it.
 - **1.36.2:** none. Fixes: a click in one script's open panel no longer runs another script's left-click keybind, and names with `Info` stay readable with colored letters.
 - **1.36.1:** none. The middle that overlays snap to is that of the whole screen, with Roblox's top bar.
 - **1.36:** none. New: lines that show what a dragged overlay is lined up with.

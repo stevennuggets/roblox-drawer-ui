@@ -11,7 +11,7 @@ local Logs = {}
 export type Context = {
 	about: string, -- the versions, copied with the log
 	pad: Gamepad.Gamepad,
-	onPress: (button: TextButton, run: () -> (), adjust: ((by: number) -> ())?) -> (),
+	onPress: (button: TextButton, run: () -> (), adjust: ((by: number) -> ())?, after: GuiObject?) -> (),
 	hoverBox: (box: TextButton | TextBox) -> (lit: boolean) -> (),
 	toast: (message: string, level: string?, seconds: number?) -> (),
 }

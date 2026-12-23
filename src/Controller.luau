@@ -942,15 +942,15 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		end)
 	end
 
-	-- Pressed with the mouse, a finger or a gamepad.
-	local function onPress(button: TextButton, run: () -> (), adjust: ((by: number) -> ())?)
+	-- Pressed with the mouse, a finger or a gamepad. after: see Gamepad.Add
+	local function onPress(button: TextButton, run: () -> (), adjust: ((by: number) -> ())?, after: GuiObject?)
 		local function press()
 			sounds.Play("Click") -- run may play something else instead
 			run()
 		end
 		button.Activated:Connect(press)
 		if button:IsDescendantOf(drawer) then
-			pad.Add({ object = button, press = press, adjust = adjust })
+			pad.Add({ object = button, press = press, adjust = adjust }, after)
 		end
 	end
 
@@ -2365,7 +2365,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 							if o.Picked then
 								o.Picked()
 							end
-						end)
+						end, nil, buttons[index - 1] or ui.Button) -- so that a gamepad is back on the dropdown when they close
 					end
 					for index, button in buttons do
 						local choice = choices[index]

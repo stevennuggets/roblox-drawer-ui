@@ -298,4 +298,33 @@ h.test(function()
 	input.InputChanged:Fire(at("MouseMovement", 10))
 	is(genv.asked, 2, "for the changed sliders, and the new layout")
 	is(`{other:find("Drawer").Size.X.Offset} {other:find("Width"):find("Value").Text}`, "350 350px", "both follow")
+	-- picking from a dropdown with a gamepad. The options are made last, after the controls below them
+	env.loadstring([[local W = loadstring(game:HttpGet(""))():CreateWindow({ Title = "picks", Open = true })
+		local T = W:AddTab({ Name = "Main" })
+		T:AddToggle({ Name = "above" })
+		T:AddDropdown({ Name = "Style", Options = { "one", "two", "three" }, Slider = { Name = "loud", Min = 0, Max = 9 } })
+		T:AddToggle({ Name = "below" }) ]])()
+	local shell = root:find("DrawerUI_picks")
+	shell:find("Drawer").fake.AbsoluteSize = roblox.Vector2.new(340, 700) -- as wide as its Size, so not scaled
+	local style = shell:find("Style")
+	local function at(object, y) object.fake.AbsolutePosition = roblox.Vector2.new(100, y) end
+	at(shell:find("above"):find("above"), 0) at(style:find("Hit"), 40) at(style:find("Current"), 80) at(shell:find("below"):find("below"), 300)
+	local function tap(name)
+		for _, state in { "Begin", "End" } do
+			local code = Enum.KeyCode[name]
+			input.held = { [code] = state == "Begin" }
+			bound["DrawerUI/picks/Panel"].fn("", Enum.UserInputState[state], { KeyCode = code, Position = roblox.Vector3.zero, UserInputType = Enum.UserInputType.Gamepad1 })
+			h.frame:Fire()
+			task.wait(0.02)
+		end
+		return shell:find("Ring").Position.Y.Offset
+	end
+	tap("DPadDown")
+	for _ = 1, 4 do if tap("DPadDown") == 80 then break end end
+	is(tap("ButtonA"), 80, "on the dropdown, which opens")
+	for index, name in { "one", "two", "three" } do at(style:find("Menu"):find(name), 90 + index * 30) end
+	tap("DPadDown") tap("DPadDown")
+	is(tap("DPadDown"), 180, "the last option")
+	is(`{tap("ButtonA")} {string.find(style:find("Current").Text, "three") ~= nil}`, "80 true", "picked, and back on the dropdown")
+	genv.DrawerUIWindows.picks:Destroy()
 end)

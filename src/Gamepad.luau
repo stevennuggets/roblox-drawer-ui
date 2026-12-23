@@ -29,7 +29,8 @@ export type Context = {
 	moved: () -> (), -- onto another control
 }
 export type Gamepad = {
-	Add: (item: Item) -> (),
+	-- after: the control it comes after, for one that is made later than those below it. Else it is the last.
+	Add: (item: Item, after: GuiObject?) -> (),
 	Active: () -> boolean,
 	Start: () -> (),
 	Stop: () -> (),
@@ -100,7 +101,7 @@ function Gamepad.New(context: Context): Gamepad
 		if not focus or usable(focus) then
 			return focus
 		end
-		for index = math.min(focusAt, #items), 1, -1 do
+		for index = table.find(items, focus) or math.min(focusAt, #items), 1, -1 do
 			if usable(items[index]) then
 				setFocus(items[index])
 				return focus
@@ -219,8 +220,14 @@ function Gamepad.New(context: Context): Gamepad
 	end
 
 	return {
-		Add = function(item)
-			table.insert(items, item)
+		Add = function(item, after)
+			local place = #items + 1
+			for index, other in if after then items else {} do
+				if other.object == after then
+					place = index + 1
+				end
+			end
+			table.insert(items, place, item)
 			item.object.Destroying:Connect(function()
 				local index = table.find(items, item)
 				if index then
