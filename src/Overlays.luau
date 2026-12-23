@@ -6,6 +6,7 @@ local Stats = game:GetService("Stats")
 
 local Builder = require("./Builder")
 local Config = require("./Config")
+local Shades = require("./Shades")
 
 local Overlays = {}
 
@@ -15,12 +16,22 @@ export type First = {
 	Pinned: boolean?,
 	TextSize: number?, -- 8 to 40, default 13
 	Width: number?, -- pixels, 100 to 600, default 200
+	Height: number?, -- pixels, at least; default 0: as tall as its text
 	Opacity: number?, -- percent, of the background, default 90
 	TextColor: Color3?, -- this and Background: the theme's if left out
 	Background: Color3?,
 	Align: string?, -- "Left" (default) | "Center" | "Right"
 	Bold: boolean?,
 	Border: boolean?, -- default true
+	BorderOpacity: number?, -- percent, default 100
+	BorderColor: Color3?, -- the theme's if left out
+	-- "Solid" (default) | "Gradient" | "Rainbow". A gradient goes from the color to the one with a 2.
+	TextStyle: string?,
+	TextColor2: Color3?,
+	BackgroundStyle: string?,
+	Background2: Color3?,
+	BorderStyle: string?,
+	BorderColor2: Color3?,
 	Title: boolean?, -- its name also shows while the panel is closed
 	Lines: { string }?, -- for the performance overlay, see Config.OverlayLines
 }
@@ -34,10 +45,22 @@ export type Context = {
 	saved: { [string]: Config.OverlayState },
 	isOpen: () -> boolean,
 	place: (object: GuiObject, point: Config.Point) -> (),
-	draggable: (grip: GuiObject, object: GuiObject, canDrag: () -> boolean, keep: (point: Config.Point) -> ()) -> (),
+	draggable: (
+		grip: GuiObject,
+		object: GuiObject,
+		canDrag: (at: Vector3) -> boolean,
+		keep: (point: Config.Point) -> (),
+		adjust: (point: Config.Point) -> Config.Point
+	) -> (),
+	startDrag: (input: InputObject, move: (position: Vector3) -> (), finish: (() -> ())?) -> (),
+	isPress: (input: InputObject) -> boolean,
+	onHover: (object: GuiObject, paint: (hot: boolean) -> ()) -> (),
+	tip: (object: GuiObject, text: string, when: () -> boolean) -> (),
+	snaps: () -> boolean,
 	windowButton: (button: TextButton, isOn: () -> boolean, click: () -> ()) -> () -> (),
 	skin: (root: Instance) -> (),
 	color: (name: string) -> Color3, -- of the theme
+	shades: Shades.Shades,
 	save: () -> (),
 }
 export type Overlay = {
@@ -58,6 +81,28 @@ export type Overlays = {
 	Covers: (point: Vector3) -> boolean, -- whether one that shows is there
 	Destroy: () -> (),
 }
+
+-- Where one side of something should go, if at is close to an edge or the middle of the screen or of another one.
+-- others: { start, length }
+function Overlays.Snap(at: number, length: number, screen: number, others: { { number } }): number
+	local margin, gap = Config.Theme.Size.HandleMargin, Config.Theme.Space.Small
+	local places = { 0, margin, (screen - length) / 2, screen - length - margin, screen - length }
+	for _, other in others do
+		local from, to = other[1], other[1] + other[2]
+		for _, place in { from, to - length, (from + to - length) / 2, to + gap, from - gap - length } do
+			table.insert(places, place)
+		end
+	end
+	local best, distance = at, Config.Theme.Size.Snap + 1
+	for _, place in places do
+		if math.abs(place - at) < distance then
+			best, distance = place, math.abs(place - at)
+		end
+	end
+	return math.round(best)
+end
+
+local THEMES = { TextColor = "Text", Background = "Background", BorderColor = "Border" } -- colors that follow the theme
 
 function Overlays.New(context: Context): Overlays
 	type Entry = { overlay: Overlay, layout: () -> (), update: () -> (), reset: () -> (), visible: () -> boolean, frame: Frame }
@@ -135,11 +180,19 @@ function Overlays.New(context: Context): Overlays
 			pin = options.Pinned == true,
 			TextSize = Config.Theme.TextSize.Small,
 			Width = Config.Theme.Size.Overlay,
+			Height = 0,
 			Opacity = 90,
 			Align = "Left",
 			Bold = false,
 			Border = true,
+			BorderOpacity = 100,
 			Title = false,
+			TextStyle = "Solid",
+			TextColor2 = Color3.fromHex("#b44dff"),
+			BackgroundStyle = "Solid",
+			Background2 = Color3.fromHex("#1d0a2e"),
+			BorderStyle = "Solid",
+			BorderColor2 = Color3.fromHex("#b44dff"),
 		}
 		for _, key in Config.OverlayLook do
 			local value = (options :: any)[key]
@@ -150,7 +203,8 @@ function Overlays.New(context: Context): Overlays
 		end
 		local state: Config.OverlayState = context.saved[name] or {}
 		context.saved[name] = state
-		ui.Frame.LayoutOrder = #entries + 1
+		local place = #entries + 1
+		local hot = false -- the mouse is on it
 		ui.Frame.Parent = context.container
 
 		local overlay: Overlay
@@ -158,13 +212,18 @@ function Overlays.New(context: Context): Overlays
 			local value = state[key]
 			if value ~= nil then
 				return if key == "show" or key == "pin" then value else Config.CleanOverlay(key, value)
-			elseif defaults[key] == nil and (key == "TextColor" or key == "Background") then
-				return context.color(if key == "TextColor" then "Text" else key)
+			elseif defaults[key] == nil and THEMES[key] then
+				return context.color(THEMES[key])
 			end
 			return defaults[key]
 		end
 		local function visible(): boolean
 			return get("show") and (context.isOpen() or get("pin"))
+		end
+		local function paint(target: Instance, property: string, style: string, from: string)
+			local spec = context.shades.Spec(get(style), THEMES[from], get(from), get(`{from}2`))
+			context.shades.Set(target, spec, visible);
+			(target :: any)[property] = if spec then Color3.new(1, 1, 1) else get(from)
 		end
 		local paintPin: () -> ()
 		local function changed()
@@ -210,10 +269,63 @@ function Overlays.New(context: Context): Overlays
 		end, function()
 			set("show", false)
 		end)
-		context.draggable(ui.Frame, ui.Frame, context.isOpen, function(point)
+		context.draggable(ui.Frame, ui.Frame, function(at)
+			return context.isOpen() and not (ui.Resize.Visible and Builder.Covers(ui.Resize, at))
+		end, function(point)
 			state.x, state.y = point.x, point.y
+		end, function(point)
+			if not context.snaps() then
+				return point
+			end
+			local size, screen, origin = ui.Frame.AbsoluteSize, context.gui.AbsoluteSize, context.gui.AbsolutePosition
+			local across: { { number } }, down: { { number } } = {}, {}
+			for _, other in entries do
+				if other.frame ~= ui.Frame and other.visible() then
+					local at, otherSize = other.frame.AbsolutePosition - origin, other.frame.AbsoluteSize
+					table.insert(across, { at.X, otherSize.X })
+					table.insert(down, { at.Y, otherSize.Y })
+				end
+			end
+			return { x = Overlays.Snap(point.x, size.X, screen.X, across), y = Overlays.Snap(point.y, size.Y, screen.Y, down) }
 		end)
+		local pressedAt = -math.huge
+		ui.Resize.InputBegan:Connect(function(input)
+			if not context.isPress(input) then
+				return
+			elseif os.clock() - pressedAt < Config.Theme.DoubleClick then
+				state.Width, state.Height = nil, nil
+				changed()
+				return
+			end
+			pressedAt = os.clock()
+			local from, start, taller = input.Position, ui.Frame.AbsoluteSize, false
+			local corner = ui.Frame.AbsolutePosition - context.gui.AbsolutePosition
+			context.startDrag(input, function(position)
+				local by = position - from
+				local list = context.container:FindFirstChildOfClass("UIListLayout") :: UIListLayout
+				local grows = list.HorizontalAlignment == Enum.HorizontalAlignment.Left and list.VerticalAlignment == Enum.VerticalAlignment.Top
+				if not grows and not state.x and by.Magnitude >= Config.Theme.Size.DragStart then
+					-- Lined up from the right or the bottom, it would grow away from the mouse
+					state.x, state.y = corner.X, corner.Y
+				end
+				taller = taller or math.abs(by.Y) >= Config.Theme.Size.DragStart -- else its height goes on fitting the text
+				set("Width", Config.CleanOverlay("Width", start.X + by.X))
+				if taller then
+					set("Height", Config.CleanOverlay("Height", start.Y + by.Y))
+				end
+			end)
+		end)
+		local function paintControls()
+			local shows = hot and context.isOpen()
+			ui.Controls.Visible, ui.Resize.Visible = shows, shows
+		end
+		context.onHover(ui.Frame, function(value)
+			hot = value
+			paintControls()
+		end)
+		context.tip(ui.Frame, name, context.isOpen)
 		context.skin(ui.Frame)
+		paintPin()
 
 		local entry: Entry = {
 			overlay = overlay,
@@ -223,14 +335,21 @@ function Overlays.New(context: Context): Overlays
 				local open = context.isOpen()
 				ui.Frame.Visible = visible()
 				ui.Frame.Active = open
-				ui.Head.Visible = open or get("Title")
-				ui.Pin.Visible, ui.Close.Visible = open, open
+				paintControls()
+				-- The pinned ones stay when the panel closes, so they come first: the others going must not move them
+				local list = context.container:FindFirstChildOfClass("UIListLayout") :: UIListLayout
+				local first = get("pin") == (list.VerticalAlignment == Enum.VerticalAlignment.Top)
+				ui.Frame.LayoutOrder = if first then place else place + 1000
+				ui.Title.Visible = get("Title")
+				ui.Limit.MinSize = Vector2.new(0, math.max(Config.Theme.Size.CloseButton, get("Height")))
 				ui.Frame.Size = UDim2.fromOffset(get("Width"), 0)
 				ui.Frame.BackgroundTransparency = 1 - get("Opacity") / 100
-				ui.Frame.BackgroundColor3 = get("Background")
+				paint(ui.Frame, "BackgroundColor3", "BackgroundStyle", "Background")
 				ui.Stroke.Enabled = get("Border")
+				ui.Stroke.Transparency = 1 - get("BorderOpacity") / 100
+				paint(ui.Stroke, "Color", "BorderStyle", "BorderColor")
 				ui.Text.TextSize = get("TextSize")
-				ui.Text.TextColor3 = get("TextColor")
+				paint(ui.Text, "TextColor3", "TextStyle", "TextColor")
 				ui.Text.Font = if get("Bold") then Config.Theme.FontBold else Config.Theme.Font
 				ui.Text.TextXAlignment = (Enum.TextXAlignment :: any)[get("Align")]
 				if state.x and state.y then

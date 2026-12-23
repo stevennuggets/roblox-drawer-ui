@@ -6,6 +6,7 @@ local AutoLoad = require("./AutoLoad")
 local Config = require("./Config")
 local Overlays = require("./Overlays")
 local Profiles = require("./Profiles")
+local Shades = require("./Shades")
 local Sounds = require("./Sounds")
 
 local BuiltinTabs = {}
@@ -37,6 +38,25 @@ export type Look = {
 	PadFocus: string, -- "Fill" | "Outline"
 	PadTabs: boolean,
 	RunAgain: boolean, -- after a teleport, see AutoLoad
+	-- Each style is one of Shades.Styles. From and To are the ends of a gradient; the accent's starts at Accent.
+	AccentStyle: string,
+	AccentTo: Color3,
+	TextStyle: string,
+	TextFrom: Color3,
+	TextTo: Color3,
+	OutlineStyle: string,
+	OutlineFrom: Color3,
+	OutlineTo: Color3,
+	OutlineOpacity: number, -- percent
+	BackgroundStyle: string,
+	BackgroundFrom: Color3,
+	BackgroundTo: Color3,
+	CardStyle: string,
+	CardFrom: Color3,
+	CardTo: Color3,
+	GradientAngle: number, -- degrees
+	RainbowSpeed: number, -- percent
+	SnapOverlays: boolean,
 }
 export type Actions = {
 	Apply: () -> (),
@@ -213,6 +233,15 @@ function BuiltinTabs.Profiles(tab: any, profiles: Profiles.Profiles, toast: (mes
 	tab:AddLabel("Changes are saved to the current profile as you make them. The panel's own theme, size, sounds and layout are the same in every profile.")
 end
 
+-- What is above the overlays in their tab
+function BuiltinTabs.Overlays(tab: any, look: Look, defaults: Look)
+	tab:AddLabel("Small windows over the game. While this panel is open, drag them to move them, and put the mouse on one for its buttons and the corner that resizes it. Pinned ones stay when the panel closes, and clicks go through them. Open an overlay's \"look\" to change its text, colors and size.")
+	tab:AddToggle(field(look, defaults, "SnapOverlays", function() end, { -- read while one is dragged
+		Name = "Snap into place",
+		Info = "An overlay you drag jumps to the edges and the middle of the screen, and lines up with the other overlays",
+	}))
+end
+
 -- The controls of one overlay. all: every overlay of the script, also ones that are added later.
 function BuiltinTabs.Overlay(tab: any, overlay: Overlays.Overlay, all: { Overlays.Overlay })
 	local shown: { [string]: any } = {}
@@ -231,10 +260,33 @@ function BuiltinTabs.Overlay(tab: any, overlay: Overlays.Overlay, all: { Overlay
 	add(row, "AddToggle", "pin", { Name = "Pinned", Disabled = isHidden })
 
 	local group = tab:AddGroup({ Name = `{overlay.name}: look`, Disabled = isHidden })
-	local function slider(key: string, name: string, suffix: string)
+	local function slider(where: any, key: string, name: string, suffix: string)
 		local options: any = table.clone(Config.OverlayNumbers[key])
 		options.Name, options.Suffix = name, suffix
-		add(group, "AddSlider", key, options)
+		if key == "Height" then
+			options.Info = "At least this tall"
+			options.Format = function(value: number): string
+				return if value == 0 then "Fits" else `{value}px`
+			end
+		end
+		add(where, "AddSlider", key, options)
+	end
+	-- key: of the first color
+	local function colors(where: any, name: string, style: string, key: string)
+		add(where, "AddDropdown", style, { Name = `{name} style`, Options = Shades.Styles })
+		add(where, "AddColorPicker", key, {
+			Name = `{name} color`,
+			Disabled = function()
+				return overlay.get(style) == "Rainbow"
+			end,
+		})
+		add(where, "AddColorPicker", `{key}2`, {
+			Name = `{name} color 2`,
+			Info = "The other end of the gradient. Its direction is in Settings, under Gradients and rainbow.",
+			Disabled = function()
+				return overlay.get(style) ~= "Gradient"
+			end,
+		})
 	end
 	if overlay.get("Lines") then
 		add(group, "AddMultiDropdown", "Lines", {
@@ -242,16 +294,21 @@ function BuiltinTabs.Overlay(tab: any, overlay: Overlays.Overlay, all: { Overlay
 			Options = { "FPS", { "Frame", "Frame time" }, { "Slowest", "Slowest frame" }, "Memory", "Ping" },
 		})
 	end
-	slider("TextSize", "Text size", "px")
-	slider("Width", "Width", "px")
-	slider("Opacity", "Background opacity", "%")
-	add(group, "AddColorPicker", "TextColor", { Name = "Text color" })
-	add(group, "AddColorPicker", "Background", { Name = "Background color" })
+	slider(group, "TextSize", "Text size", "px")
+	slider(group, "Width", "Width", "px")
+	slider(group, "Height", "Height", "px")
 	add(group, "AddDropdown", "Align", { Name = "Text alignment", Options = Config.OverlayAligns })
 	local switches = group:AddRow()
 	add(switches, "AddToggle", "Bold", { Name = "Bold" })
-	add(switches, "AddToggle", "Border", { Name = "Border" })
 	add(switches, "AddToggle", "Title", { Name = "Always show its name" })
+	colors(group:AddGroup({ Name = "Text colors" }), "Text", "TextStyle", "TextColor")
+	local background = group:AddGroup({ Name = "Background" })
+	slider(background, "Opacity", "Background opacity", "%")
+	colors(background, "Background", "BackgroundStyle", "Background")
+	local outline = group:AddGroup({ Name = "Outline" })
+	add(outline, "AddToggle", "Border", { Name = "Show the outline" })
+	slider(outline, "BorderOpacity", "Outline opacity", "%")
+	colors(outline, "Outline", "BorderStyle", "BorderColor")
 	local buttons = group:AddRow()
 	buttons:AddButton({
 		Name = "Use this look for all",
@@ -489,11 +546,42 @@ function BuiltinTabs.Settings(
 	sounds: Sounds.Settings,
 	defaultSounds: Sounds.Settings
 )
+	local function addTo(where: any, method: string, key: string, options: { [string]: any })
+		where[method](where, field(look, defaults, key, actions.Apply, options))
+	end
 	local function add(method: string, key: string, options: { [string]: any })
-		tab[method](tab, field(look, defaults, key, actions.Apply, options))
+		addTo(tab, method, key, options)
 	end
 	add("AddDropdown", "Theme", { Name = "Theme", Options = { "Dark", "Light", { "Midnight", "Midnight (OLED)" } } })
 	add("AddColorPicker", "Accent", { Name = "Accent color" })
+	local shades = tab:AddGroup({ Name = "Gradients and rainbow", Info = "Solid is the normal look" })
+	for _, part in {
+		{ "Accent", "Accent" },
+		{ "Text", "Text" },
+		{ "Outline", "Outlines" },
+		{ "Background", "Background" },
+		{ "Card", "Cards" },
+	} do
+		local key, name = part[1], part[2]
+		local group = shades:AddGroup({ Name = name })
+		local function isSolid(): boolean
+			return (look :: any)[`{key}Style`] ~= "Gradient"
+		end
+		addTo(group, "AddDropdown", `{key}Style`, { Name = `{name}: style`, Options = Shades.Styles })
+		if key ~= "Accent" then
+			addTo(group, "AddColorPicker", `{key}From`, { Name = `{name}: first color`, Disabled = isSolid })
+		end
+		addTo(group, "AddColorPicker", `{key}To`, {
+			Name = `{name}: second color`,
+			Info = if key == "Accent" then "The gradient starts at the accent color above" else nil,
+			Disabled = isSolid,
+		})
+		if key == "Outline" then
+			addTo(group, "AddSlider", "OutlineOpacity", { Name = "Outlines: opacity", Min = 0, Max = 100, Increment = 5, Suffix = "%" })
+		end
+	end
+	addTo(shades, "AddSlider", "GradientAngle", { Name = "Direction", Min = 0, Max = 360, Increment = 15, Suffix = "°", Presets = { 0, 45, 90 }, Info = "0 is left to right, 90 is top to bottom. Overlays use it too." })
+	addTo(shades, "AddSlider", "RainbowSpeed", { Name = "Rainbow speed", Min = 10, Max = 300, Increment = 10, Suffix = "%", Info = "It stands still with Reduce motion on. Overlays use it too." })
 	add("AddSlider", "Scale", { Name = "Size", Min = 50, Max = 200, Increment = 5, Suffix = "%", Live = false, Presets = { 100, 125, 150 }, Info = "Makes the whole panel bigger or smaller, like a display scaling setting" })
 	add("AddSlider", "Radius", { Name = "Corner radius", Min = 0, Max = 12, Suffix = "px", Presets = { 0, 2, 6 }, Info = "0 is square; the window, cards and controls round together" })
 	add("AddToggle", "ReduceMotion", { Name = "Reduce motion", Info = "Turns off every animation in the panel. Always so when your system asks for reduced motion." })

@@ -175,6 +175,30 @@ local function windowButton(name: string, icon: string): TextButton
 	}, { corner() })
 end
 
+-- A triangle in the bottom right corner, to resize something: the gradient hides the half above the diagonal
+local function cornerGrip(name: string): TextButton
+	return button({
+		Name = name,
+		AnchorPoint = Vector2.new(1, 1),
+		Position = UDim2.fromScale(1, 1),
+		Size = UDim2.fromOffset(Size.Corner, Size.Corner),
+		BackgroundTransparency = 0,
+		BackgroundColor3 = "Muted",
+		Selectable = false,
+		ZIndex = 5,
+	}, {
+		build(Instance.new("UIGradient"), {
+			Rotation = 45,
+			Transparency = NumberSequence.new({
+				NumberSequenceKeypoint.new(0, 1),
+				NumberSequenceKeypoint.new(0.5, 1),
+				NumberSequenceKeypoint.new(0.501, 0),
+				NumberSequenceKeypoint.new(1, 0),
+			}),
+		}),
+	})
+end
+
 -- Sizes and positions that depend on the layout (which edge, where the tabs go) are the controller's: see applyLayout
 function Builder.Shell(title: string, showHints: boolean, showSearch: boolean): Shell
 	local dim = button({
@@ -302,29 +326,9 @@ function Builder.Shell(title: string, showHints: boolean, showSearch: boolean): 
 	}, { tabs, divider, pages })
 
 	-- What resizes it: a drawer's inner edge, a floating window's bottom right corner.
-	-- The corner is a triangle: the gradient hides the half above the diagonal.
 	local gripLine = frame({ Name = "Line", BackgroundColor3 = "Accent" })
 	local grip = button({ Name = "Grip", Selectable = false, ZIndex = 5 }, { gripLine })
-	local resizeCorner = button({
-		Name = "Corner",
-		AnchorPoint = Vector2.new(1, 1),
-		Position = UDim2.fromScale(1, 1),
-		Size = UDim2.fromOffset(Size.Corner, Size.Corner),
-		BackgroundTransparency = 0,
-		BackgroundColor3 = "Muted",
-		Selectable = false,
-		ZIndex = 5,
-	}, {
-		build(Instance.new("UIGradient"), {
-			Rotation = 45,
-			Transparency = NumberSequence.new({
-				NumberSequenceKeypoint.new(0, 1),
-				NumberSequenceKeypoint.new(0.5, 1),
-				NumberSequenceKeypoint.new(0.501, 0),
-				NumberSequenceKeypoint.new(1, 0),
-			}),
-		}),
-	})
+	local resizeCorner = cornerGrip("Corner")
 
 	-- Lies over the control a gamepad is on
 	local ringStroke = border()
@@ -474,6 +478,7 @@ function Builder.Tab(name: string, icon: string?): Tab
 	local mark = frame({ Name = "Mark", BackgroundColor3 = "Accent" })
 	local tabButton = button({
 		Name = name,
+		Text = name,
 		BackgroundTransparency = 0,
 		BackgroundColor3 = "Background",
 		TextColor3 = "Muted",
@@ -736,29 +741,34 @@ function Builder.Range(name: string): Range
 	return { Row = column(name, { top, slider.Hit }), Bar = slider, Values = { from, to }, Thumbs = { slider.Thumb, high } }
 end
 
-local function colorPicker(): (Frame, { Bar })
+local function colorPicker(): Frame
+	return frame({
+		Name = "Picker",
+		Size = UDim2.fromScale(1, 0),
+		AutomaticSize = Enum.AutomaticSize.Y,
+		Visible = false,
+	}, { list(Space.Tiny) })
+end
+
+-- The bars of a picker: hue, saturation and brightness
+function Builder.PickerBars(picker: Frame): { Bar }
 	local bars: { Bar } = {}
-	local children: { Instance } = { list(Space.Tiny) }
-	for _, part in { "Hue", "Saturation", "Brightness" } do
-		local slider = bar()
-		slider.Hit.Name = part
-		table.insert(bars, slider)
-		table.insert(children, label({
+	for index, part in { "Hue", "Saturation", "Brightness" } do
+		local text = label({
 			Name = "Part",
 			Size = UDim2.new(1, 0, 0, Theme.TextSize.Small),
 			TextSize = Theme.TextSize.Small,
 			TextColor3 = "Muted",
 			Text = part,
-		}))
-		table.insert(children, slider.Hit)
+			LayoutOrder = index * 2,
+		})
+		local slider = bar()
+		slider.Hit.Name = part
+		slider.Hit.LayoutOrder = index * 2 + 1
+		text.Parent, slider.Hit.Parent = picker, picker
+		table.insert(bars, slider)
 	end
-	local picker = frame({
-		Name = "Picker",
-		Size = UDim2.fromScale(1, 0),
-		AutomaticSize = Enum.AutomaticSize.Y,
-		Visible = false,
-	}, children)
-	return picker, bars
+	return bars
 end
 
 local function swatchButton(): TextButton
@@ -769,14 +779,14 @@ local function swatchButton(): TextButton
 	}, { corner(), border() })
 end
 
-export type Color = { Row: Frame, Value: TextBox, Swatch: TextButton, Picker: Frame, Bars: { Bar } }
+export type Color = { Row: Frame, Value: TextBox, Swatch: TextButton, Picker: Frame }
 
 function Builder.Color(name: string): Color
 	local value = valueBox()
 	local swatch = swatchButton()
-	local picker, bars = colorPicker()
+	local picker = colorPicker()
 	local top = lineOf({ caption(name, Size.ValueBox.X + Size.CloseButton + Space.Small * 2), value, swatch })
-	return { Row = column(name, { top, picker }), Value = value, Swatch = swatch, Picker = picker, Bars = bars }
+	return { Row = column(name, { top, picker }), Value = value, Swatch = swatch, Picker = picker }
 end
 
 -- Click a swatch and its color opens below, with Remove; + adds one
@@ -785,7 +795,6 @@ export type Palette = {
 	Swatches: Frame,
 	Add: TextButton,
 	Picker: Frame,
-	Bars: { Bar },
 	Value: TextBox,
 	Remove: TextButton,
 }
@@ -821,7 +830,7 @@ function Builder.Palette(name: string): Palette
 		AutomaticSize = Enum.AutomaticSize.Y,
 	}, { list(Space.Tiny, { FillDirection = Enum.FillDirection.Horizontal, Wraps = true }) })
 	add.Parent = swatches
-	local picker, bars = colorPicker()
+	local picker = colorPicker()
 	local value, remove = valueBox(), optionButton("Remove")
 	remove.Size = UDim2.fromOffset(Size.ValueBox.X, Size.ValueBox.Y)
 	local edit = lineOf({ value, remove })
@@ -831,7 +840,6 @@ function Builder.Palette(name: string): Palette
 		Swatches = swatches,
 		Add = add,
 		Picker = picker,
-		Bars = bars,
 		Value = value,
 		Remove = remove,
 	}
@@ -995,21 +1003,37 @@ function Builder.Toast(message: string, level: Color3): Toast
 	return { Button = toast, Bar = bar }
 end
 
-export type Overlay = { Frame: Frame, Stroke: UIStroke, Head: Frame, Pin: TextButton, Close: TextButton, Text: TextLabel }
+export type Overlay = {
+	Frame: Frame,
+	Stroke: UIStroke,
+	Limit: UISizeConstraint,
+	Title: TextLabel,
+	Text: TextLabel,
+	Controls: Frame, -- lie over the text, so that showing them moves nothing
+	Pin: TextButton,
+	Close: TextButton,
+	Resize: TextButton,
+}
 
 function Builder.Overlay(name: string): Overlay
 	local pin, close = windowButton("Pin", "📌"), windowButton("Hide", "×")
-	local head = lineOf({
-		label({
-			Name = "Title",
-			Size = UDim2.new(1, -(Size.CloseButton + Space.Small) * 2, 0, Size.CloseButton),
-			Font = Theme.FontBold,
-			TextSize = Theme.TextSize.Small,
-			TextTruncate = Enum.TextTruncate.AtEnd,
-			Text = name,
-		}),
-		pin,
-		close,
+	local controls = frame({
+		Name = "Controls",
+		AnchorPoint = Vector2.new(1, 0),
+		Position = UDim2.fromScale(1, 0),
+		Size = UDim2.fromOffset(Size.CloseButton * 2, Size.CloseButton),
+		Visible = false,
+		ZIndex = 2,
+	}, { list(0, { FillDirection = Enum.FillDirection.Horizontal }), pin, close })
+	local resize = cornerGrip("Resize")
+	resize.Visible = false
+	local title = label({
+		Name = "Title",
+		Size = UDim2.new(1, 0, 0, Theme.TextSize.Small + Space.Tiny),
+		Font = Theme.FontBold,
+		TextSize = Theme.TextSize.Small,
+		TextTruncate = Enum.TextTruncate.AtEnd,
+		Text = name,
 	})
 	local text = label({
 		Name = "Text",
@@ -1019,14 +1043,36 @@ function Builder.Overlay(name: string): Overlay
 		TextWrapped = true,
 	})
 	local stroke = border()
+	local limit = Instance.new("UISizeConstraint")
 	local overlay = frame({
 		Name = name,
 		Size = UDim2.fromOffset(Size.Overlay, 0),
 		AutomaticSize = Enum.AutomaticSize.Y,
 		BackgroundColor3 = "Background",
 		ZIndex = 2,
-	}, { corner(), stroke, padding(Space.Small, Space.Page), list(Space.Tiny), head, text })
-	return { Frame = overlay, Stroke = stroke, Head = head, Pin = pin, Close = close, Text = text }
+	}, {
+		corner(),
+		stroke,
+		limit,
+		frame({
+			Name = "Body",
+			Size = UDim2.fromScale(1, 0),
+			AutomaticSize = Enum.AutomaticSize.Y,
+		}, { padding(Space.Small, Space.Page), list(Space.Tiny), title, text }),
+		controls,
+		resize,
+	})
+	return {
+		Frame = overlay,
+		Stroke = stroke,
+		Limit = limit,
+		Title = title,
+		Text = text,
+		Controls = controls,
+		Pin = pin,
+		Close = close,
+		Resize = resize,
+	}
 end
 
 -- A question over the whole screen

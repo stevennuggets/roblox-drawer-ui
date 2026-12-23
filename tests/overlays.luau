@@ -13,7 +13,7 @@ local make = [[local DrawerUI = loadstring(game:HttpGet(""))()
 	W:AddOverlaysTab()
 	W:AddOverlay({ Name = "B", Text = "b", Pinned = true, TextSize = 20, TextColor = Color3.fromHex("#ff0000"), Width = 300, Opacity = 0, Align = "Right", Bold = true, Border = false, Title = true })
 	W:AddPerformanceOverlay({ Width = 150 })
-	W:AddSettingsTab() return W]]
+	W:AddSettingsTab() W:AddLayoutTab() return W]]
 
 h.test(function()
 	local W, screen, tab
@@ -58,7 +58,7 @@ h.test(function()
 	type_("A", "Text color", "#00ff00")
 	type_("A", "Background color", "#0000ff")
 	click(control("A", "Text alignment"):find("Center"))
-	for _, name in { "Bold", "Border" } do click(control("A", name):find(name)) end
+	for _, name in { "Bold", "Show the outline" } do click(control("A", name):find(name)) end
 	is(look("A"), "30 400 50 #00ff00 #0000ff Center true false", "all of it, at once")
 	is(string.sub(look("B"), 1, 10), "20 300 0 #", "only this one")
 
@@ -66,9 +66,18 @@ h.test(function()
 	local a, b = window("A"), window("B")
 	click(a:find("Pin"))
 	W:Close()
-	is(`{a.Visible} {a:find("Top").Visible} {b:find("Top").Visible} {b:find("Pin").Visible} {b:find("Hide").Visible}`, "true false true false false", "a name can stay, without the buttons")
+	local function parts(object) return `{object.Visible} {object:find("Title").Visible} {object:find("Controls").Visible} {object:find("Resize").Visible}` end
+	a.MouseEnter:Fire()
+	is(`{parts(a)}, {parts(b)}`, "true false false false, true true false false", "a name can stay, and the mouse brings no buttons")
 	W:Open()
-	is(a:find("Top").Visible and a:find("Pin").Visible, true, "back with the panel")
+	is(`{parts(a)}, {parts(b)}`, "true false true true, true true false false", "it does with the panel, and nothing else changes")
+	a.MouseLeave:Fire()
+	is(parts(a), "true false false false", "until it leaves")
+	is(a:find("Controls").Parent == a and a:find("Text").Parent ~= a, true, "the buttons aren't in the list that places the text")
+	is(a.LayoutOrder < window("Performance").LayoutOrder and b.LayoutOrder < window("Performance").LayoutOrder, true, "pinned ones first, so the others don't move them by going")
+	W:Set("uiEdge", "Top")
+	is(a.LayoutOrder > window("Performance").LayoutOrder, true, "or last, where they line up from the bottom")
+	W:Set("uiEdge", "Right")
 
 	-- a wider one is kept on the screen
 	a.fake.AbsolutePosition = roblox.Vector2.new(0, 0)
@@ -78,6 +87,67 @@ h.test(function()
 	is(a.Position.X.Offset, 600, "dragged to the edge")
 	type_("A", "Width", "500")
 	is(a.Position.X.Offset, 500, "it moves in as it gets wider")
+
+	-- snapping. The others are at 100, 0 and 200 by 20 in the harness, the screen is 1000 by 700
+	local function drag(x, y)
+		a.fake.AbsolutePosition = roblox.Vector2.new(0, 0)
+		a.InputBegan:Fire({ UserInputType = Enum.UserInputType.MouseButton1, Position = roblox.Vector3.new(0, 0, 0) })
+		h.input.InputChanged:Fire({ UserInputType = Enum.UserInputType.MouseMovement, Position = roblox.Vector3.new(x, y, 0) })
+		h.input.InputEnded:Fire({ UserInputType = Enum.UserInputType.MouseButton1 })
+		return `{a.Position.X.Offset} {a.Position.Y.Offset}`
+	end
+	a.fake.AbsoluteSize = roblox.Vector2.new(300, 50)
+	type_("A", "Width", "300")
+	is(drag(695, 645), "700 650", "the corner of the screen")
+	is(drag(685, 636), "688 638", "or a bit away from it")
+	is(drag(356, 329), "350 325", "the middle")
+	is(drag(305, 31), "308 28", "beside another one")
+	is(drag(96, 200), "100 200", "in line with it")
+	is(drag(500, 200), "500 200", "nothing near")
+	a.fake.AbsoluteSize = roblox.Vector2.new(300, 28)
+	is(drag(695, 670), "700 672", "a small one gets to the bottom edge too")
+	a.fake.AbsoluteSize = roblox.Vector2.new(300, 50)
+	W:Set("uiSnapOverlays", false)
+	is(drag(695, 645), "695 645", "turned off")
+	W:Set("uiSnapOverlays", true)
+
+	-- resizing
+	local grip = a:find("Resize")
+	local function resize(x, y)
+		task.wait(0.4) -- not a double click
+		grip.InputBegan:Fire({ UserInputType = Enum.UserInputType.MouseButton1, Position = roblox.Vector3.new(0, 0, 0) })
+		h.input.InputChanged:Fire({ UserInputType = Enum.UserInputType.MouseMovement, Position = roblox.Vector3.new(x, y, 0) })
+		h.input.InputEnded:Fire({ UserInputType = Enum.UserInputType.MouseButton1 })
+		return `{a.Size.X.Offset} {a:find("UISizeConstraint").MinSize.Y}`
+	end
+	is(resize(52, 3), "350 28", "wider, and its height still fits the text")
+	is(control("A", "Width"):find("Value").Text, "350px", "the slider follows")
+	is(resize(52, 100), "350 150", "and taller")
+	is(resize(-900, -900), "100 28", "not too small")
+	grip.InputBegan:Fire({ UserInputType = Enum.UserInputType.MouseButton1, Position = roblox.Vector3.new(0, 0, 0) })
+	is(`{a.Size.X.Offset} {a:find("UISizeConstraint").MinSize.Y}`, "200 28", "a double click: its own size")
+	grip.fake.AbsolutePosition, grip.fake.AbsoluteSize = roblox.Vector2.new(-5, -5), roblox.Vector2.new(10, 10) -- under the mouse
+	a.MouseEnter:Fire()
+	was = `{a.Position.X.Offset} {a.Position.Y.Offset}`
+	is(drag(300, 300), was, "pressing the corner doesn't move it too")
+	a.MouseLeave:Fire()
+	is(drag(400, 200), "400 200", "without the corner it does")
+
+	-- lined up from the right, it would grow away from the mouse
+	local other = window("Performance")
+	W:Set("uiEdge", "Left")
+	other.fake.AbsolutePosition, other.fake.AbsoluteSize = roblox.Vector2.new(700, 40), roblox.Vector2.new(200, 60)
+	other:find("Resize").InputBegan:Fire({ UserInputType = Enum.UserInputType.MouseButton1, Position = roblox.Vector3.new(0, 0, 0) })
+	h.input.InputChanged:Fire({ UserInputType = Enum.UserInputType.MouseMovement, Position = roblox.Vector3.new(50, 0, 0) })
+	h.input.InputEnded:Fire({ UserInputType = Enum.UserInputType.MouseButton1 })
+	is(`{other.Position.X.Offset} {other.Position.Y.Offset} {other.Size.X.Offset}`, "700 40 250", "so it stays where it is")
+	W:Set("uiEdge", "Right")
+	other.fake.AbsolutePosition, other.fake.AbsoluteSize = nil, nil
+	click(control("Performance", "Reset its position"):find("Action"))
+	click(control("Performance", "Reset its look"):find("Action"))
+	a.fake.AbsoluteSize = nil
+	drag(600, 100)
+	type_("A", "Width", "500")
 
 	-- another theme
 	local picker = control("Performance", "Text color"):find("Value")

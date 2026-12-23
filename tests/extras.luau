@@ -76,7 +76,9 @@ h.test(function()
 
 	-- overlays
 	local mine, fps = screen:find("My overlay"), screen:find("Performance")
-	is(mine.Visible and mine:find("Top").Visible, true, "shows with the panel, with its buttons")
+	is(mine.Visible and not mine:find("Controls").Visible, true, "shows with the panel, without its buttons")
+	mine.MouseEnter:Fire()
+	is(mine:find("Controls").Visible, true, "until the mouse is on it")
 	is(mine:find("Text").Text, "Hello from my script\nCounted to 0", "overlay text")
 	pages:find("Overlay demo"):find("Box").Text = "New"
 	task.wait(0.05)
@@ -89,7 +91,7 @@ h.test(function()
 	is(pinSwitch:find("Knob").Position.X.Offset > 10, true, "the switch in the Overlays tab follows")
 	click(screen:find("Close"))
 	is(mine.Visible, true, "pinned: stays when the panel closes")
-	is(mine:find("Top").Visible or mine.Active, false, "without buttons, and clicks go through")
+	is(mine:find("Controls").Visible or mine.Active, false, "without buttons, and clicks go through")
 	is(fps.Visible, false, "unpinned: goes")
 	is(h.frame.Count(), 1, "nothing measured while hidden")
 	click(screen:find("Handle"))
@@ -102,7 +104,7 @@ h.test(function()
 	mine.InputBegan:Fire({ UserInputType = Enum.UserInputType.MouseButton1, Position = roblox.Vector3.new(20, 20, 0) })
 	input.InputChanged:Fire({ UserInputType = Enum.UserInputType.MouseMovement, Position = roblox.Vector3.new(320, 220, 0) })
 	input.InputEnded:Fire({ UserInputType = Enum.UserInputType.MouseButton1 })
-	is(mine.Position, roblox.UDim2.fromOffset(312, 212), "dragged")
+	is(mine.Position, roblox.UDim2.fromOffset(308, 212), "dragged, and snapped to the side of the other one")
 	screen:find("Dim").Activated:Fire({ Position = roblox.Vector3.new(900, 600, 0) })
 	is(drawer.Visible, true, "letting go of a dragged overlay doesn't close the panel")
 	task.wait(0.3) -- a click right after a drag is ignored
@@ -142,7 +144,7 @@ h.test(function()
 	is(#swatches(), 3, "palette restored")
 	local restored
 	for _, child in screen.children do if child.Name == "My overlay" then restored = child end end
-	is(restored.Position, roblox.UDim2.fromOffset(312, 212), "overlay position restored")
+	is(restored.Position, roblox.UDim2.fromOffset(308, 212), "overlay position restored")
 	is(screen:find("Performance").Visible, false, "hidden overlay stays hidden")
 
 	-- gamepad. The stand-in has no layout, so give the controls places: one row each.

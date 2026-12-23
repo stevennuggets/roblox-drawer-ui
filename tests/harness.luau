@@ -181,7 +181,7 @@ env = {
 	workspace = { CurrentCamera = { FieldOfView = 70 } },
 	loadstring = function(source) return luau.load(source, { environment = env }) end,
 	Instance = { new = newInstance },
-	Enum = Enum, UDim = roblox.UDim, UDim2 = roblox.UDim2, Vector2 = roblox.Vector2, Vector3 = roblox.Vector3, Color3 = roblox.Color3, NumberRange = roblox.NumberRange, NumberSequence = roblox.NumberSequence, NumberSequenceKeypoint = roblox.NumberSequenceKeypoint,
+	Enum = Enum, UDim = roblox.UDim, UDim2 = roblox.UDim2, Vector2 = roblox.Vector2, Vector3 = roblox.Vector3, Color3 = roblox.Color3, ColorSequence = roblox.ColorSequence, ColorSequenceKeypoint = roblox.ColorSequenceKeypoint, NumberRange = roblox.NumberRange, NumberSequence = roblox.NumberSequence, NumberSequenceKeypoint = roblox.NumberSequenceKeypoint,
 	typeof = roblox.typeof or typeof,
 	-- Lune has no TweenInfo
 	TweenInfo = { new = function(...) return { ... } end },

@@ -3,7 +3,7 @@ local Config = (function()
 -- Theme tokens, saved-state types and value checks. Nothing in here touches the UI.
 local HttpService = game:GetService("HttpService")
 
-local Config = { Version = "1.30.0" }
+local Config = { Version = "1.31.0" }
 
 local function palette(hex: { [string]: string }): { [string]: Color3 }
 	local colors = {}
@@ -86,6 +86,7 @@ Config.Theme = {
 		Handle = 32,
 		HandleMargin = 12,
 		FloatTop = 56, -- where a floating window first appears
+		Snap = 8, -- an overlay jumps to an edge from this close
 		DragStart = 5, -- a press that moves less than this is a click
 	},
 	Space = { Tiny = 4, Small = 8, Page = 10, Row = 14 },
@@ -424,11 +425,19 @@ function Config.CleanColor(value: any): Color3?
 end
 
 -- What can be changed about an overlay's look. Lines: only of the performance overlay.
-Config.OverlayLook = { "TextSize", "Width", "Opacity", "TextColor", "Background", "Align", "Bold", "Border", "Title", "Lines" }
+-- A style is one of Shades.Styles; the color with a 2 is the other end of a gradient.
+Config.OverlayLook = {
+	"TextSize", "Width", "Height", "Align", "Bold", "Title", "Lines",
+	"TextStyle", "TextColor", "TextColor2",
+	"Opacity", "BackgroundStyle", "Background", "Background2",
+	"Border", "BorderOpacity", "BorderStyle", "BorderColor", "BorderColor2",
+}
 Config.OverlayNumbers = {
 	TextSize = { Min = 8, Max = 40, Increment = 1 },
-	Width = { Min = 100, Max = 600, Increment = 10 },
+	Width = { Min = 100, Max = 600, Increment = 5 },
+	Height = { Min = 0, Max = 600, Increment = 5 }, -- at least: it always fits its text
 	Opacity = { Min = 0, Max = 100, Increment = 5 },
+	BorderOpacity = { Min = 0, Max = 100, Increment = 5 },
 } :: { [string]: { Min: number, Max: number, Increment: number } }
 Config.OverlayAligns = { "Left", "Center", "Right" }
 Config.OverlayLines = { "FPS", "Frame", "Slowest", "Memory", "Ping" }
@@ -436,8 +445,10 @@ function Config.CleanOverlay(key: string, value: any): any
 	local number = Config.OverlayNumbers[key]
 	if number then
 		return Config.CleanNumber(value, number.Min, number.Max, number.Increment)
-	elseif key == "TextColor" or key == "Background" then
+	elseif string.find(key, "Color") or string.find(key, "^Background2?$") then
 		return Config.CleanColor(value)
+	elseif string.find(key, "Style$") then
+		return if table.find({ "Solid", "Gradient", "Rainbow" }, value) then value else nil
 	elseif key == "Align" then
 		return if table.find(Config.OverlayAligns, value) then value else nil
 	elseif key == "Lines" then
@@ -1299,6 +1310,30 @@ local function windowButton(name: string, icon: string): TextButton
 	}, { corner() })
 end
 
+-- A triangle in the bottom right corner, to resize something: the gradient hides the half above the diagonal
+local function cornerGrip(name: string): TextButton
+	return button({
+		Name = name,
+		AnchorPoint = Vector2.new(1, 1),
+		Position = UDim2.fromScale(1, 1),
+		Size = UDim2.fromOffset(Size.Corner, Size.Corner),
+		BackgroundTransparency = 0,
+		BackgroundColor3 = "Muted",
+		Selectable = false,
+		ZIndex = 5,
+	}, {
+		build(Instance.new("UIGradient"), {
+			Rotation = 45,
+			Transparency = NumberSequence.new({
+				NumberSequenceKeypoint.new(0, 1),
+				NumberSequenceKeypoint.new(0.5, 1),
+				NumberSequenceKeypoint.new(0.501, 0),
+				NumberSequenceKeypoint.new(1, 0),
+			}),
+		}),
+	})
+end
+
 -- Sizes and positions that depend on the layout (which edge, where the tabs go) are the controller's: see applyLayout
 function Builder.Shell(title: string, showHints: boolean, showSearch: boolean): Shell
 	local dim = button({
@@ -1426,29 +1461,9 @@ function Builder.Shell(title: string, showHints: boolean, showSearch: boolean): 
 	}, { tabs, divider, pages })
 
 	-- What resizes it: a drawer's inner edge, a floating window's bottom right corner.
-	-- The corner is a triangle: the gradient hides the half above the diagonal.
 	local gripLine = frame({ Name = "Line", BackgroundColor3 = "Accent" })
 	local grip = button({ Name = "Grip", Selectable = false, ZIndex = 5 }, { gripLine })
-	local resizeCorner = button({
-		Name = "Corner",
-		AnchorPoint = Vector2.new(1, 1),
-		Position = UDim2.fromScale(1, 1),
-		Size = UDim2.fromOffset(Size.Corner, Size.Corner),
-		BackgroundTransparency = 0,
-		BackgroundColor3 = "Muted",
-		Selectable = false,
-		ZIndex = 5,
-	}, {
-		build(Instance.new("UIGradient"), {
-			Rotation = 45,
-			Transparency = NumberSequence.new({
-				NumberSequenceKeypoint.new(0, 1),
-				NumberSequenceKeypoint.new(0.5, 1),
-				NumberSequenceKeypoint.new(0.501, 0),
-				NumberSequenceKeypoint.new(1, 0),
-			}),
-		}),
-	})
+	local resizeCorner = cornerGrip("Corner")
 
 	-- Lies over the control a gamepad is on
 	local ringStroke = border()
@@ -1598,6 +1613,7 @@ function Builder.Tab(name: string, icon: string?): Tab
 	local mark = frame({ Name = "Mark", BackgroundColor3 = "Accent" })
 	local tabButton = button({
 		Name = name,
+		Text = name,
 		BackgroundTransparency = 0,
 		BackgroundColor3 = "Background",
 		TextColor3 = "Muted",
@@ -1860,29 +1876,34 @@ function Builder.Range(name: string): Range
 	return { Row = column(name, { top, slider.Hit }), Bar = slider, Values = { from, to }, Thumbs = { slider.Thumb, high } }
 end
 
-local function colorPicker(): (Frame, { Bar })
+local function colorPicker(): Frame
+	return frame({
+		Name = "Picker",
+		Size = UDim2.fromScale(1, 0),
+		AutomaticSize = Enum.AutomaticSize.Y,
+		Visible = false,
+	}, { list(Space.Tiny) })
+end
+
+-- The bars of a picker: hue, saturation and brightness
+function Builder.PickerBars(picker: Frame): { Bar }
 	local bars: { Bar } = {}
-	local children: { Instance } = { list(Space.Tiny) }
-	for _, part in { "Hue", "Saturation", "Brightness" } do
-		local slider = bar()
-		slider.Hit.Name = part
-		table.insert(bars, slider)
-		table.insert(children, label({
+	for index, part in { "Hue", "Saturation", "Brightness" } do
+		local text = label({
 			Name = "Part",
 			Size = UDim2.new(1, 0, 0, Theme.TextSize.Small),
 			TextSize = Theme.TextSize.Small,
 			TextColor3 = "Muted",
 			Text = part,
-		}))
-		table.insert(children, slider.Hit)
+			LayoutOrder = index * 2,
+		})
+		local slider = bar()
+		slider.Hit.Name = part
+		slider.Hit.LayoutOrder = index * 2 + 1
+		text.Parent, slider.Hit.Parent = picker, picker
+		table.insert(bars, slider)
 	end
-	local picker = frame({
-		Name = "Picker",
-		Size = UDim2.fromScale(1, 0),
-		AutomaticSize = Enum.AutomaticSize.Y,
-		Visible = false,
-	}, children)
-	return picker, bars
+	return bars
 end
 
 local function swatchButton(): TextButton
@@ -1893,14 +1914,14 @@ local function swatchButton(): TextButton
 	}, { corner(), border() })
 end
 
-type Color = { Row: Frame, Value: TextBox, Swatch: TextButton, Picker: Frame, Bars: { Bar } }
+type Color = { Row: Frame, Value: TextBox, Swatch: TextButton, Picker: Frame }
 
 function Builder.Color(name: string): Color
 	local value = valueBox()
 	local swatch = swatchButton()
-	local picker, bars = colorPicker()
+	local picker = colorPicker()
 	local top = lineOf({ caption(name, Size.ValueBox.X + Size.CloseButton + Space.Small * 2), value, swatch })
-	return { Row = column(name, { top, picker }), Value = value, Swatch = swatch, Picker = picker, Bars = bars }
+	return { Row = column(name, { top, picker }), Value = value, Swatch = swatch, Picker = picker }
 end
 
 -- Click a swatch and its color opens below, with Remove; + adds one
@@ -1909,7 +1930,6 @@ type Palette = {
 	Swatches: Frame,
 	Add: TextButton,
 	Picker: Frame,
-	Bars: { Bar },
 	Value: TextBox,
 	Remove: TextButton,
 }
@@ -1945,7 +1965,7 @@ function Builder.Palette(name: string): Palette
 		AutomaticSize = Enum.AutomaticSize.Y,
 	}, { list(Space.Tiny, { FillDirection = Enum.FillDirection.Horizontal, Wraps = true }) })
 	add.Parent = swatches
-	local picker, bars = colorPicker()
+	local picker = colorPicker()
 	local value, remove = valueBox(), optionButton("Remove")
 	remove.Size = UDim2.fromOffset(Size.ValueBox.X, Size.ValueBox.Y)
 	local edit = lineOf({ value, remove })
@@ -1955,7 +1975,6 @@ function Builder.Palette(name: string): Palette
 		Swatches = swatches,
 		Add = add,
 		Picker = picker,
-		Bars = bars,
 		Value = value,
 		Remove = remove,
 	}
@@ -2119,21 +2138,37 @@ function Builder.Toast(message: string, level: Color3): Toast
 	return { Button = toast, Bar = bar }
 end
 
-type Overlay = { Frame: Frame, Stroke: UIStroke, Head: Frame, Pin: TextButton, Close: TextButton, Text: TextLabel }
+type Overlay = {
+	Frame: Frame,
+	Stroke: UIStroke,
+	Limit: UISizeConstraint,
+	Title: TextLabel,
+	Text: TextLabel,
+	Controls: Frame, -- lie over the text, so that showing them moves nothing
+	Pin: TextButton,
+	Close: TextButton,
+	Resize: TextButton,
+}
 
 function Builder.Overlay(name: string): Overlay
 	local pin, close = windowButton("Pin", "📌"), windowButton("Hide", "×")
-	local head = lineOf({
-		label({
-			Name = "Title",
-			Size = UDim2.new(1, -(Size.CloseButton + Space.Small) * 2, 0, Size.CloseButton),
-			Font = Theme.FontBold,
-			TextSize = Theme.TextSize.Small,
-			TextTruncate = Enum.TextTruncate.AtEnd,
-			Text = name,
-		}),
-		pin,
-		close,
+	local controls = frame({
+		Name = "Controls",
+		AnchorPoint = Vector2.new(1, 0),
+		Position = UDim2.fromScale(1, 0),
+		Size = UDim2.fromOffset(Size.CloseButton * 2, Size.CloseButton),
+		Visible = false,
+		ZIndex = 2,
+	}, { list(0, { FillDirection = Enum.FillDirection.Horizontal }), pin, close })
+	local resize = cornerGrip("Resize")
+	resize.Visible = false
+	local title = label({
+		Name = "Title",
+		Size = UDim2.new(1, 0, 0, Theme.TextSize.Small + Space.Tiny),
+		Font = Theme.FontBold,
+		TextSize = Theme.TextSize.Small,
+		TextTruncate = Enum.TextTruncate.AtEnd,
+		Text = name,
 	})
 	local text = label({
 		Name = "Text",
@@ -2143,14 +2178,36 @@ function Builder.Overlay(name: string): Overlay
 		TextWrapped = true,
 	})
 	local stroke = border()
+	local limit = Instance.new("UISizeConstraint")
 	local overlay = frame({
 		Name = name,
 		Size = UDim2.fromOffset(Size.Overlay, 0),
 		AutomaticSize = Enum.AutomaticSize.Y,
 		BackgroundColor3 = "Background",
 		ZIndex = 2,
-	}, { corner(), stroke, padding(Space.Small, Space.Page), list(Space.Tiny), head, text })
-	return { Frame = overlay, Stroke = stroke, Head = head, Pin = pin, Close = close, Text = text }
+	}, {
+		corner(),
+		stroke,
+		limit,
+		frame({
+			Name = "Body",
+			Size = UDim2.fromScale(1, 0),
+			AutomaticSize = Enum.AutomaticSize.Y,
+		}, { padding(Space.Small, Space.Page), list(Space.Tiny), title, text }),
+		controls,
+		resize,
+	})
+	return {
+		Frame = overlay,
+		Stroke = stroke,
+		Limit = limit,
+		Title = title,
+		Text = text,
+		Controls = controls,
+		Pin = pin,
+		Close = close,
+		Resize = resize,
+	}
 end
 
 -- A question over the whole screen
@@ -3233,6 +3290,159 @@ end
 return Keys
 end)()
 
+local Shades = (function()
+-- Gradients and the moving rainbow, for anything that has a color.
+-- A UIGradient multiplies the color of what it is on, so that has to be white while it has one.
+local RunService = game:GetService("RunService")
+
+local Shades = {}
+
+Shades.Styles = { "Solid", "Gradient", "Rainbow" }
+
+type Spec = { role: string, color: ColorSequence? } -- color: nil for the rainbow
+type Context = {
+	light: () -> boolean, -- the theme
+	still: () -> boolean, -- the user asked for no motion
+	angle: () -> number,
+	speed: () -> number, -- percent
+	shown: () -> boolean, -- the panel
+}
+type Shades = {
+	-- nil for "Solid". role: "Accent" | "Text" | "Border" | "Background" | "Card", for how bright a rainbow is
+	Spec: (style: string, role: string, from: Color3, to: Color3) -> Spec?,
+	-- Gives it a gradient, or takes it away. Returns whether it had one. shown: whether it can be seen, else the panel's
+	Set: (target: Instance, spec: Spec?, shown: (() -> boolean)?) -> boolean,
+	-- For what can't have a gradient: the property goes through the colors. nil: not any more
+	Follow: (target: Instance, property: string, on: boolean) -> (),
+	Destroy: () -> (),
+}
+
+local STEP = 1 / 30 -- seconds between two changes
+local TURN = 5 -- seconds for all colors at normal speed
+
+function Shades.New(context: Context): Shades
+	type Entry = { gradient: UIGradient, spec: Spec, shown: () -> boolean }
+	local entries: { [Instance]: Entry } = {}
+	local following: { [Instance]: string } = {}
+	local known: { [Instance]: boolean } = {} -- to forget each when it is destroyed
+	local frames: RBXScriptConnection? = nil
+	local steppedAt = 0
+
+	local function hueNow(): number
+		return if context.still() then 0 else os.clock() * context.speed() / 100 / TURN % 1
+	end
+	-- Text has to stay readable on the background, and on a rainbow one
+	local function toneOf(role: string): (number, number)
+		local light = context.light()
+		if role == "Background" or role == "Card" then
+			return if light then 0.2 else 0.7, if light then 1 else 0.25
+		elseif role == "Text" then
+			return if light then 1 else 0.55, if light then 0.6 else 1
+		end
+		return 0.8, 0.9
+	end
+	local function rainbow(role: string, hue: number): ColorSequence
+		local saturation, value = toneOf(role)
+		local points: { ColorSequenceKeypoint } = {}
+		for index = 0, 6 do
+			table.insert(points, ColorSequenceKeypoint.new(index / 6, Color3.fromHSV((hue + index / 6) % 1, saturation, value)))
+		end
+		return ColorSequence.new(points)
+	end
+	local function followed(hue: number): Color3
+		return Color3.fromHSV(hue, 0.8, 0.75) -- dark enough for white text
+	end
+
+	local function step()
+		if os.clock() - steppedAt < STEP then
+			return
+		end
+		steppedAt = os.clock()
+		local any = next(following) ~= nil
+		local hue, still = hueNow(), context.still()
+		local colors: { [string]: ColorSequence } = {}
+		for _, entry in entries do
+			local role = entry.spec.role
+			if not entry.spec.color then
+				any = true
+				if not still and entry.shown() then
+					colors[role] = colors[role] or rainbow(role, hue)
+					entry.gradient.Color = colors[role]
+				end
+			end
+		end
+		if not still and context.shown() then
+			for target, property in following do
+				(target :: any)[property] = followed(hue)
+			end
+		end
+		if not any and frames then
+			frames:Disconnect()
+			frames = nil
+		end
+	end
+	local function run()
+		frames = frames or RunService.RenderStepped:Connect(step)
+	end
+	local function remember(target: Instance)
+		if not known[target] then
+			known[target] = true
+			target.Destroying:Connect(function()
+				known[target], entries[target], following[target] = nil, nil, nil
+			end)
+		end
+	end
+
+	return {
+		Spec = function(style, role, from, to)
+			if style == "Gradient" then
+				return { role = role, color = ColorSequence.new(from, to) }
+			end
+			return if style == "Rainbow" then { role = role } else nil
+		end,
+		Set = function(target, spec, shown)
+			local entry = entries[target]
+			if not spec then
+				if entry then
+					entry.gradient:Destroy()
+					entries[target] = nil
+				end
+				return entry ~= nil
+			end
+			local gradient = if entry then entry.gradient else Instance.new("UIGradient")
+			gradient.Name = "Shade"
+			gradient.Color = spec.color or rainbow(spec.role, hueNow())
+			gradient.Rotation = context.angle()
+			gradient.Parent = target
+			entries[target] = { gradient = gradient, spec = spec, shown = shown or context.shown }
+			remember(target)
+			if not spec.color then
+				run()
+			end
+			return entry ~= nil
+		end,
+		Follow = function(target, property, on)
+			if on then
+				following[target] = property;
+				(target :: any)[property] = followed(hueNow())
+				remember(target)
+				run()
+			elseif following[target] == property then
+				following[target] = nil
+			end
+		end,
+		Destroy = function()
+			if frames then
+				frames:Disconnect()
+				frames = nil
+			end
+		end,
+	}
+end
+
+return Shades
+end)()
+
 local Overlays = (function()
 -- Small windows over the game. Unpinned ones show only while the panel is open; clicks go through pinned ones when it is closed.
 local Players = game:GetService("Players")
@@ -3248,12 +3458,22 @@ type First = {
 	Pinned: boolean?,
 	TextSize: number?, -- 8 to 40, default 13
 	Width: number?, -- pixels, 100 to 600, default 200
+	Height: number?, -- pixels, at least; default 0: as tall as its text
 	Opacity: number?, -- percent, of the background, default 90
 	TextColor: Color3?, -- this and Background: the theme's if left out
 	Background: Color3?,
 	Align: string?, -- "Left" (default) | "Center" | "Right"
 	Bold: boolean?,
 	Border: boolean?, -- default true
+	BorderOpacity: number?, -- percent, default 100
+	BorderColor: Color3?, -- the theme's if left out
+	-- "Solid" (default) | "Gradient" | "Rainbow". A gradient goes from the color to the one with a 2.
+	TextStyle: string?,
+	TextColor2: Color3?,
+	BackgroundStyle: string?,
+	Background2: Color3?,
+	BorderStyle: string?,
+	BorderColor2: Color3?,
 	Title: boolean?, -- its name also shows while the panel is closed
 	Lines: { string }?, -- for the performance overlay, see Config.OverlayLines
 }
@@ -3267,10 +3487,22 @@ type Context = {
 	saved: { [string]: Config.OverlayState },
 	isOpen: () -> boolean,
 	place: (object: GuiObject, point: Config.Point) -> (),
-	draggable: (grip: GuiObject, object: GuiObject, canDrag: () -> boolean, keep: (point: Config.Point) -> ()) -> (),
+	draggable: (
+		grip: GuiObject,
+		object: GuiObject,
+		canDrag: (at: Vector3) -> boolean,
+		keep: (point: Config.Point) -> (),
+		adjust: (point: Config.Point) -> Config.Point
+	) -> (),
+	startDrag: (input: InputObject, move: (position: Vector3) -> (), finish: (() -> ())?) -> (),
+	isPress: (input: InputObject) -> boolean,
+	onHover: (object: GuiObject, paint: (hot: boolean) -> ()) -> (),
+	tip: (object: GuiObject, text: string, when: () -> boolean) -> (),
+	snaps: () -> boolean,
 	windowButton: (button: TextButton, isOn: () -> boolean, click: () -> ()) -> () -> (),
 	skin: (root: Instance) -> (),
 	color: (name: string) -> Color3, -- of the theme
+	shades: Shades.Shades,
 	save: () -> (),
 }
 type Overlay = {
@@ -3291,6 +3523,28 @@ type Overlays = {
 	Covers: (point: Vector3) -> boolean, -- whether one that shows is there
 	Destroy: () -> (),
 }
+
+-- Where one side of something should go, if at is close to an edge or the middle of the screen or of another one.
+-- others: { start, length }
+function Overlays.Snap(at: number, length: number, screen: number, others: { { number } }): number
+	local margin, gap = Config.Theme.Size.HandleMargin, Config.Theme.Space.Small
+	local places = { 0, margin, (screen - length) / 2, screen - length - margin, screen - length }
+	for _, other in others do
+		local from, to = other[1], other[1] + other[2]
+		for _, place in { from, to - length, (from + to - length) / 2, to + gap, from - gap - length } do
+			table.insert(places, place)
+		end
+	end
+	local best, distance = at, Config.Theme.Size.Snap + 1
+	for _, place in places do
+		if math.abs(place - at) < distance then
+			best, distance = place, math.abs(place - at)
+		end
+	end
+	return math.round(best)
+end
+
+local THEMES = { TextColor = "Text", Background = "Background", BorderColor = "Border" } -- colors that follow the theme
 
 function Overlays.New(context: Context): Overlays
 	type Entry = { overlay: Overlay, layout: () -> (), update: () -> (), reset: () -> (), visible: () -> boolean, frame: Frame }
@@ -3368,11 +3622,19 @@ function Overlays.New(context: Context): Overlays
 			pin = options.Pinned == true,
 			TextSize = Config.Theme.TextSize.Small,
 			Width = Config.Theme.Size.Overlay,
+			Height = 0,
 			Opacity = 90,
 			Align = "Left",
 			Bold = false,
 			Border = true,
+			BorderOpacity = 100,
 			Title = false,
+			TextStyle = "Solid",
+			TextColor2 = Color3.fromHex("#b44dff"),
+			BackgroundStyle = "Solid",
+			Background2 = Color3.fromHex("#1d0a2e"),
+			BorderStyle = "Solid",
+			BorderColor2 = Color3.fromHex("#b44dff"),
 		}
 		for _, key in Config.OverlayLook do
 			local value = (options :: any)[key]
@@ -3383,7 +3645,8 @@ function Overlays.New(context: Context): Overlays
 		end
 		local state: Config.OverlayState = context.saved[name] or {}
 		context.saved[name] = state
-		ui.Frame.LayoutOrder = #entries + 1
+		local place = #entries + 1
+		local hot = false -- the mouse is on it
 		ui.Frame.Parent = context.container
 
 		local overlay: Overlay
@@ -3391,13 +3654,18 @@ function Overlays.New(context: Context): Overlays
 			local value = state[key]
 			if value ~= nil then
 				return if key == "show" or key == "pin" then value else Config.CleanOverlay(key, value)
-			elseif defaults[key] == nil and (key == "TextColor" or key == "Background") then
-				return context.color(if key == "TextColor" then "Text" else key)
+			elseif defaults[key] == nil and THEMES[key] then
+				return context.color(THEMES[key])
 			end
 			return defaults[key]
 		end
 		local function visible(): boolean
 			return get("show") and (context.isOpen() or get("pin"))
+		end
+		local function paint(target: Instance, property: string, style: string, from: string)
+			local spec = context.shades.Spec(get(style), THEMES[from], get(from), get(`{from}2`))
+			context.shades.Set(target, spec, visible);
+			(target :: any)[property] = if spec then Color3.new(1, 1, 1) else get(from)
 		end
 		local paintPin: () -> ()
 		local function changed()
@@ -3443,10 +3711,63 @@ function Overlays.New(context: Context): Overlays
 		end, function()
 			set("show", false)
 		end)
-		context.draggable(ui.Frame, ui.Frame, context.isOpen, function(point)
+		context.draggable(ui.Frame, ui.Frame, function(at)
+			return context.isOpen() and not (ui.Resize.Visible and Builder.Covers(ui.Resize, at))
+		end, function(point)
 			state.x, state.y = point.x, point.y
+		end, function(point)
+			if not context.snaps() then
+				return point
+			end
+			local size, screen, origin = ui.Frame.AbsoluteSize, context.gui.AbsoluteSize, context.gui.AbsolutePosition
+			local across: { { number } }, down: { { number } } = {}, {}
+			for _, other in entries do
+				if other.frame ~= ui.Frame and other.visible() then
+					local at, otherSize = other.frame.AbsolutePosition - origin, other.frame.AbsoluteSize
+					table.insert(across, { at.X, otherSize.X })
+					table.insert(down, { at.Y, otherSize.Y })
+				end
+			end
+			return { x = Overlays.Snap(point.x, size.X, screen.X, across), y = Overlays.Snap(point.y, size.Y, screen.Y, down) }
 		end)
+		local pressedAt = -math.huge
+		ui.Resize.InputBegan:Connect(function(input)
+			if not context.isPress(input) then
+				return
+			elseif os.clock() - pressedAt < Config.Theme.DoubleClick then
+				state.Width, state.Height = nil, nil
+				changed()
+				return
+			end
+			pressedAt = os.clock()
+			local from, start, taller = input.Position, ui.Frame.AbsoluteSize, false
+			local corner = ui.Frame.AbsolutePosition - context.gui.AbsolutePosition
+			context.startDrag(input, function(position)
+				local by = position - from
+				local list = context.container:FindFirstChildOfClass("UIListLayout") :: UIListLayout
+				local grows = list.HorizontalAlignment == Enum.HorizontalAlignment.Left and list.VerticalAlignment == Enum.VerticalAlignment.Top
+				if not grows and not state.x and by.Magnitude >= Config.Theme.Size.DragStart then
+					-- Lined up from the right or the bottom, it would grow away from the mouse
+					state.x, state.y = corner.X, corner.Y
+				end
+				taller = taller or math.abs(by.Y) >= Config.Theme.Size.DragStart -- else its height goes on fitting the text
+				set("Width", Config.CleanOverlay("Width", start.X + by.X))
+				if taller then
+					set("Height", Config.CleanOverlay("Height", start.Y + by.Y))
+				end
+			end)
+		end)
+		local function paintControls()
+			local shows = hot and context.isOpen()
+			ui.Controls.Visible, ui.Resize.Visible = shows, shows
+		end
+		context.onHover(ui.Frame, function(value)
+			hot = value
+			paintControls()
+		end)
+		context.tip(ui.Frame, name, context.isOpen)
 		context.skin(ui.Frame)
+		paintPin()
 
 		local entry: Entry = {
 			overlay = overlay,
@@ -3456,14 +3777,21 @@ function Overlays.New(context: Context): Overlays
 				local open = context.isOpen()
 				ui.Frame.Visible = visible()
 				ui.Frame.Active = open
-				ui.Head.Visible = open or get("Title")
-				ui.Pin.Visible, ui.Close.Visible = open, open
+				paintControls()
+				-- The pinned ones stay when the panel closes, so they come first: the others going must not move them
+				local list = context.container:FindFirstChildOfClass("UIListLayout") :: UIListLayout
+				local first = get("pin") == (list.VerticalAlignment == Enum.VerticalAlignment.Top)
+				ui.Frame.LayoutOrder = if first then place else place + 1000
+				ui.Title.Visible = get("Title")
+				ui.Limit.MinSize = Vector2.new(0, math.max(Config.Theme.Size.CloseButton, get("Height")))
 				ui.Frame.Size = UDim2.fromOffset(get("Width"), 0)
 				ui.Frame.BackgroundTransparency = 1 - get("Opacity") / 100
-				ui.Frame.BackgroundColor3 = get("Background")
+				paint(ui.Frame, "BackgroundColor3", "BackgroundStyle", "Background")
 				ui.Stroke.Enabled = get("Border")
+				ui.Stroke.Transparency = 1 - get("BorderOpacity") / 100
+				paint(ui.Stroke, "Color", "BorderStyle", "BorderColor")
 				ui.Text.TextSize = get("TextSize")
-				ui.Text.TextColor3 = get("TextColor")
+				paint(ui.Text, "TextColor3", "TextStyle", "TextColor")
 				ui.Text.Font = if get("Bold") then Config.Theme.FontBold else Config.Theme.Font
 				ui.Text.TextXAlignment = (Enum.TextXAlignment :: any)[get("Align")]
 				if state.x and state.y then
@@ -4039,6 +4367,25 @@ type Look = {
 	PadFocus: string, -- "Fill" | "Outline"
 	PadTabs: boolean,
 	RunAgain: boolean, -- after a teleport, see AutoLoad
+	-- Each style is one of Shades.Styles. From and To are the ends of a gradient; the accent's starts at Accent.
+	AccentStyle: string,
+	AccentTo: Color3,
+	TextStyle: string,
+	TextFrom: Color3,
+	TextTo: Color3,
+	OutlineStyle: string,
+	OutlineFrom: Color3,
+	OutlineTo: Color3,
+	OutlineOpacity: number, -- percent
+	BackgroundStyle: string,
+	BackgroundFrom: Color3,
+	BackgroundTo: Color3,
+	CardStyle: string,
+	CardFrom: Color3,
+	CardTo: Color3,
+	GradientAngle: number, -- degrees
+	RainbowSpeed: number, -- percent
+	SnapOverlays: boolean,
 }
 type Actions = {
 	Apply: () -> (),
@@ -4215,6 +4562,15 @@ function BuiltinTabs.Profiles(tab: any, profiles: Profiles.Profiles, toast: (mes
 	tab:AddLabel("Changes are saved to the current profile as you make them. The panel's own theme, size, sounds and layout are the same in every profile.")
 end
 
+-- What is above the overlays in their tab
+function BuiltinTabs.Overlays(tab: any, look: Look, defaults: Look)
+	tab:AddLabel("Small windows over the game. While this panel is open, drag them to move them, and put the mouse on one for its buttons and the corner that resizes it. Pinned ones stay when the panel closes, and clicks go through them. Open an overlay's \"look\" to change its text, colors and size.")
+	tab:AddToggle(field(look, defaults, "SnapOverlays", function() end, { -- read while one is dragged
+		Name = "Snap into place",
+		Info = "An overlay you drag jumps to the edges and the middle of the screen, and lines up with the other overlays",
+	}))
+end
+
 -- The controls of one overlay. all: every overlay of the script, also ones that are added later.
 function BuiltinTabs.Overlay(tab: any, overlay: Overlays.Overlay, all: { Overlays.Overlay })
 	local shown: { [string]: any } = {}
@@ -4233,10 +4589,33 @@ function BuiltinTabs.Overlay(tab: any, overlay: Overlays.Overlay, all: { Overlay
 	add(row, "AddToggle", "pin", { Name = "Pinned", Disabled = isHidden })
 
 	local group = tab:AddGroup({ Name = `{overlay.name}: look`, Disabled = isHidden })
-	local function slider(key: string, name: string, suffix: string)
+	local function slider(where: any, key: string, name: string, suffix: string)
 		local options: any = table.clone(Config.OverlayNumbers[key])
 		options.Name, options.Suffix = name, suffix
-		add(group, "AddSlider", key, options)
+		if key == "Height" then
+			options.Info = "At least this tall"
+			options.Format = function(value: number): string
+				return if value == 0 then "Fits" else `{value}px`
+			end
+		end
+		add(where, "AddSlider", key, options)
+	end
+	-- key: of the first color
+	local function colors(where: any, name: string, style: string, key: string)
+		add(where, "AddDropdown", style, { Name = `{name} style`, Options = Shades.Styles })
+		add(where, "AddColorPicker", key, {
+			Name = `{name} color`,
+			Disabled = function()
+				return overlay.get(style) == "Rainbow"
+			end,
+		})
+		add(where, "AddColorPicker", `{key}2`, {
+			Name = `{name} color 2`,
+			Info = "The other end of the gradient. Its direction is in Settings, under Gradients and rainbow.",
+			Disabled = function()
+				return overlay.get(style) ~= "Gradient"
+			end,
+		})
 	end
 	if overlay.get("Lines") then
 		add(group, "AddMultiDropdown", "Lines", {
@@ -4244,16 +4623,21 @@ function BuiltinTabs.Overlay(tab: any, overlay: Overlays.Overlay, all: { Overlay
 			Options = { "FPS", { "Frame", "Frame time" }, { "Slowest", "Slowest frame" }, "Memory", "Ping" },
 		})
 	end
-	slider("TextSize", "Text size", "px")
-	slider("Width", "Width", "px")
-	slider("Opacity", "Background opacity", "%")
-	add(group, "AddColorPicker", "TextColor", { Name = "Text color" })
-	add(group, "AddColorPicker", "Background", { Name = "Background color" })
+	slider(group, "TextSize", "Text size", "px")
+	slider(group, "Width", "Width", "px")
+	slider(group, "Height", "Height", "px")
 	add(group, "AddDropdown", "Align", { Name = "Text alignment", Options = Config.OverlayAligns })
 	local switches = group:AddRow()
 	add(switches, "AddToggle", "Bold", { Name = "Bold" })
-	add(switches, "AddToggle", "Border", { Name = "Border" })
 	add(switches, "AddToggle", "Title", { Name = "Always show its name" })
+	colors(group:AddGroup({ Name = "Text colors" }), "Text", "TextStyle", "TextColor")
+	local background = group:AddGroup({ Name = "Background" })
+	slider(background, "Opacity", "Background opacity", "%")
+	colors(background, "Background", "BackgroundStyle", "Background")
+	local outline = group:AddGroup({ Name = "Outline" })
+	add(outline, "AddToggle", "Border", { Name = "Show the outline" })
+	slider(outline, "BorderOpacity", "Outline opacity", "%")
+	colors(outline, "Outline", "BorderStyle", "BorderColor")
 	local buttons = group:AddRow()
 	buttons:AddButton({
 		Name = "Use this look for all",
@@ -4491,11 +4875,42 @@ function BuiltinTabs.Settings(
 	sounds: Sounds.Settings,
 	defaultSounds: Sounds.Settings
 )
+	local function addTo(where: any, method: string, key: string, options: { [string]: any })
+		where[method](where, field(look, defaults, key, actions.Apply, options))
+	end
 	local function add(method: string, key: string, options: { [string]: any })
-		tab[method](tab, field(look, defaults, key, actions.Apply, options))
+		addTo(tab, method, key, options)
 	end
 	add("AddDropdown", "Theme", { Name = "Theme", Options = { "Dark", "Light", { "Midnight", "Midnight (OLED)" } } })
 	add("AddColorPicker", "Accent", { Name = "Accent color" })
+	local shades = tab:AddGroup({ Name = "Gradients and rainbow", Info = "Solid is the normal look" })
+	for _, part in {
+		{ "Accent", "Accent" },
+		{ "Text", "Text" },
+		{ "Outline", "Outlines" },
+		{ "Background", "Background" },
+		{ "Card", "Cards" },
+	} do
+		local key, name = part[1], part[2]
+		local group = shades:AddGroup({ Name = name })
+		local function isSolid(): boolean
+			return (look :: any)[`{key}Style`] ~= "Gradient"
+		end
+		addTo(group, "AddDropdown", `{key}Style`, { Name = `{name}: style`, Options = Shades.Styles })
+		if key ~= "Accent" then
+			addTo(group, "AddColorPicker", `{key}From`, { Name = `{name}: first color`, Disabled = isSolid })
+		end
+		addTo(group, "AddColorPicker", `{key}To`, {
+			Name = `{name}: second color`,
+			Info = if key == "Accent" then "The gradient starts at the accent color above" else nil,
+			Disabled = isSolid,
+		})
+		if key == "Outline" then
+			addTo(group, "AddSlider", "OutlineOpacity", { Name = "Outlines: opacity", Min = 0, Max = 100, Increment = 5, Suffix = "%" })
+		end
+	end
+	addTo(shades, "AddSlider", "GradientAngle", { Name = "Direction", Min = 0, Max = 360, Increment = 15, Suffix = "°", Presets = { 0, 45, 90 }, Info = "0 is left to right, 90 is top to bottom. Overlays use it too." })
+	addTo(shades, "AddSlider", "RainbowSpeed", { Name = "Rainbow speed", Min = 10, Max = 300, Increment = 10, Suffix = "%", Info = "It stands still with Reduce motion on. Overlays use it too." })
 	add("AddSlider", "Scale", { Name = "Size", Min = 50, Max = 200, Increment = 5, Suffix = "%", Live = false, Presets = { 100, 125, 150 }, Info = "Makes the whole panel bigger or smaller, like a display scaling setting" })
 	add("AddSlider", "Radius", { Name = "Corner radius", Min = 0, Max = 12, Suffix = "px", Presets = { 0, 2, 6 }, Info = "0 is square; the window, cards and controls round together" })
 	add("AddToggle", "ReduceMotion", { Name = "Reduce motion", Info = "Turns off every animation in the panel. Always so when your system asks for reduced motion." })
@@ -4775,6 +5190,25 @@ type WindowOptions = {
 	ToggleKey: (string | Enum.KeyCode)?, -- default RightControl; "Ctrl+Shift+M" works too
 	Theme: string?, -- "Midnight" (default) | "Dark" | "Light"
 	Accent: Color3?,
+	-- "Solid" (default) | "Gradient" | "Rainbow". A gradient goes from its From to its To; the accent's from Accent.
+	AccentStyle: string?,
+	AccentTo: Color3?,
+	TextStyle: string?,
+	TextFrom: Color3?,
+	TextTo: Color3?,
+	OutlineStyle: string?,
+	OutlineFrom: Color3?,
+	OutlineTo: Color3?,
+	OutlineOpacity: number?, -- percent, default 100
+	BackgroundStyle: string?,
+	BackgroundFrom: Color3?,
+	BackgroundTo: Color3?,
+	CardStyle: string?,
+	CardFrom: Color3?,
+	CardTo: Color3?,
+	GradientAngle: number?, -- degrees, default 0: left to right
+	RainbowSpeed: number?, -- percent, default 100
+	SnapOverlays: boolean?, -- default true
 	Mode: string?, -- "Drawer" (default) | "Floating"
 	Edge: string?, -- "Right" (default) | "Left" | "Top" | "Bottom"
 	Tabs: string?, -- "Left" (default) | "Right" | "Top" | "Bottom"
@@ -4893,6 +5327,24 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 	local gamepad = options.Gamepad ~= false
 	local look: BuiltinTabs.Look = {
 		Theme = "Midnight",
+		AccentStyle = "Solid",
+		AccentTo = Color3.fromHex("#b44dff"),
+		TextStyle = "Solid",
+		TextFrom = Color3.fromHex("#7cc7ff"),
+		TextTo = Color3.fromHex("#e0a3ff"),
+		OutlineStyle = "Solid",
+		OutlineFrom = Color3.fromHex("#1a9fff"),
+		OutlineTo = Color3.fromHex("#b44dff"),
+		OutlineOpacity = 100,
+		BackgroundStyle = "Solid",
+		BackgroundFrom = Color3.fromHex("#06182b"),
+		BackgroundTo = Color3.fromHex("#1d0a2e"),
+		CardStyle = "Solid",
+		CardFrom = Color3.fromHex("#0c2036"),
+		CardTo = Color3.fromHex("#25113a"),
+		GradientAngle = 0,
+		RainbowSpeed = 100,
+		SnapOverlays = true,
 		Accent = Theme.Accent,
 		Scale = 100,
 		Radius = Theme.Radius,
@@ -4917,6 +5369,9 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 	assert(EDGES[layout.Edge] and EDGES[layout.Tabs], "DrawerUI: Edge and Tabs are Right, Left, Top or Bottom")
 	assert(layout.Mode == "Drawer" or layout.Mode == "Floating", "DrawerUI: Mode is Drawer or Floating")
 	assert(Config.Palettes[look.Theme], "DrawerUI: Theme is Midnight, Dark or Light")
+	for key, value in look :: any do
+		assert(not string.find(key, "Style$") or table.find(Shades.Styles, value), `DrawerUI: {key} is Solid, Gradient or Rainbow`)
+	end
 	assert(layout.TabSize == "Fill" or layout.TabSize == "Fixed", "DrawerUI: TabSize is Fill or Fixed")
 	assert(look.PadFocus == "Fill" or look.PadFocus == "Outline", "DrawerUI: PadFocus is Fill or Outline")
 
@@ -5118,6 +5573,70 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		return playing
 	end
 
+	local shades = Shades.New({
+		light = function()
+			return look.Theme == "Light"
+		end,
+		still = function()
+			return look.ReduceMotion or GuiService.ReducedMotionEnabled
+		end,
+		angle = function()
+			return look.GradientAngle
+		end,
+		speed = function()
+			return look.RainbowSpeed
+		end,
+		shown = function()
+			return isOpen
+		end,
+	})
+	local specs: { [string]: Shades.Spec? } = {} -- by color name, for the ones that aren't solid
+	local function readSpecs()
+		local parts: { [string]: string } =
+			{ Accent = "Accent", Text = "Text", Border = "Outline", Background = "Background", Card = "Card" }
+		for role, part in parts do
+			local from = if part == "Accent" then look.Accent else (look :: any)[`{part}From`]
+			specs[role] = shades.Spec((look :: any)[`{part}Style`], role, from, (look :: any)[`{part}To`])
+		end
+	end
+	readSpecs()
+	-- A gradient colors an object's background and its text alike, so one that has both can't have one
+	local function canShade(object: any, property: string): boolean
+		if object:IsA("TextLabel") then
+			return property == "TextColor3" and object.BackgroundTransparency == 1
+		elseif object:IsA("TextButton") then
+			return property == "BackgroundColor3" and object.Text == ""
+		end
+		return object:IsA("UIStroke") or (object:IsA("Frame") and property == "BackgroundColor3")
+	end
+	-- Gives something one of the theme's colors by name, or the gradient or rainbow that is set for it
+	local function put(object: any, property: string, role: string, info: TweenInfo?)
+		local spec: Shades.Spec? = nil
+		local had = false
+		if canShade(object, property) then
+			spec = if role == "Text" and property ~= "TextColor3" then nil else specs[role]
+			had = shades.Set(object, spec)
+		else
+			local follows = role == "Accent" and look.AccentStyle == "Rainbow"
+			shades.Follow(object, property, follows)
+			if follows then
+				return
+			end
+		end
+		if object:IsA("UIStroke") then
+			object.Transparency = if role == "Border" then 1 - look.OutlineOpacity / 100 else 0
+		elseif role == "Border" then
+			object.BackgroundTransparency = 1 - look.OutlineOpacity / 100
+		end
+		local value = if spec then Color3.new(1, 1, 1) else color[role]
+		if info then
+			-- Not slowly from or to the white under a gradient. Still a tween, as it ends one that is going on.
+			tween(object, if spec or had then TweenInfo.new(0) else info, { [property] = value })
+		else
+			object[property] = value
+		end
+	end
+
 	-- Fills in the colors and corners the builder left as attributes
 	local function skin(root: Instance)
 		local function fill(instance: Instance)
@@ -5125,7 +5644,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 				if name == "Rounding" then
 					(instance :: UICorner).CornerRadius = UDim.new(0, look.Radius * (value :: any))
 				else
-					(instance :: any)[name] = color[value :: any]
+					put(instance, name, value :: any)
 				end
 			end
 		end
@@ -5140,7 +5659,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 			if hot then
 				sounds.Play("Hover")
 			end
-			tween(row, Theme.Tween.Hover, { BackgroundColor3 = if hot then color.Hover else color.Card })
+			put(row, "BackgroundColor3", if hot then "Hover" else "Card", Theme.Tween.Hover)
 		end)
 	end
 
@@ -5150,11 +5669,9 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		local stroke = object:FindFirstChildOfClass("UIStroke") :: UIStroke
 		local hot, lit = false, false
 		local function paint()
-			tween(object, Theme.Tween.Hover, {
-				BackgroundColor3 = if lit then color.Accent elseif hot then color.Hover else color.Input,
-				TextColor3 = if lit then color.OnAccent else color.Text,
-			})
-			tween(stroke, Theme.Tween.Hover, { Color = if lit or hot then color.Accent else color.Border })
+			put(object, "BackgroundColor3", if lit then "Accent" elseif hot then "Hover" else "Input", Theme.Tween.Hover)
+			put(object, "TextColor3", if lit then "OnAccent" else "Text", Theme.Tween.Hover)
+			put(stroke, "Color", if lit or hot then "Accent" else "Border", Theme.Tween.Hover)
 		end
 		table.insert(painters, paint)
 		object.Destroying:Connect(function()
@@ -5236,7 +5753,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		object.AnchorPoint = Vector2.zero
 		object.Position = UDim2.fromOffset(
 			math.clamp(point.x, 0, math.max(0, screen.X - width)),
-			math.clamp(point.y, 0, math.max(0, screen.Y - Theme.Size.Handle))
+			math.clamp(point.y, 0, math.max(0, screen.Y - math.min(Theme.Size.Handle, object.AbsoluteSize.Y)))
 		)
 	end
 
@@ -5246,7 +5763,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		shell.Tip.Visible = false
 	end
 	-- A tooltip after resting on an object: below it, or above it near the bottom of the screen
-	local function tip(object: GuiObject, text: string)
+	local function tip(object: GuiObject, text: string, when: (() -> boolean)?)
 		onHover(object, function(hot)
 			if not hot then
 				if tipFor == object then
@@ -5256,7 +5773,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 			end
 			tipFor = object
 			task.delay(Theme.TipDelay, function()
-				if tipFor ~= object then
+				if tipFor ~= object or (when and not when()) then
 					return
 				end
 				local screen, at, size = gui.AbsoluteSize, object.AbsolutePosition - gui.AbsolutePosition, object.AbsoluteSize
@@ -5273,9 +5790,15 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 	end
 
 	local draggedAt = 0 -- the click that ends a drag must not open anything
-	local function draggable(grip: GuiObject, object: GuiObject, canDrag: () -> boolean, keep: (point: Config.Point) -> ())
+	local function draggable(
+		grip: GuiObject,
+		object: GuiObject,
+		canDrag: (at: Vector3) -> boolean,
+		keep: (point: Config.Point) -> (),
+		adjust: ((point: Config.Point) -> Config.Point)?
+	)
 		grip.InputBegan:Connect(function(input)
-			if not isPress(input) or not canDrag() then
+			if not isPress(input) or not canDrag(input.Position) then
 				return
 			end
 			local from, start = input.Position, object.AbsolutePosition - gui.AbsolutePosition
@@ -5284,6 +5807,9 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 				local by = position - from
 				if moved or by.Magnitude >= Theme.Size.DragStart then
 					local point = { x = start.X + by.X, y = start.Y + by.Y }
+					if adjust then
+						point = adjust(point)
+					end
 					moved = point
 					place(object, point)
 				end
@@ -5314,10 +5840,10 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 	local function windowButton(button: TextButton, isOn: () -> boolean, click: () -> ()): () -> ()
 		local hot = false
 		local function paint()
-			tween(button, Theme.Tween.Hover, {
-				BackgroundColor3 = if hot then color.Hover else color.Card,
-				TextColor3 = if isOn() then color.Accent elseif hot then color.Text else color.Muted,
-			})
+			local clear = specs.Card ~= nil and not hot and button:IsDescendantOf(shell.Header) -- lets the header's gradient through
+			button.BackgroundTransparency = if clear then 1 else 0
+			put(button, "BackgroundColor3", if hot then "Hover" else "Card", Theme.Tween.Hover)
+			put(button, "TextColor3", if isOn() then "Accent" elseif hot then "Text" else "Muted", Theme.Tween.Hover)
 		end
 		table.insert(painters, paint)
 		onHover(button, function(value)
@@ -5341,11 +5867,19 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		end,
 		place = place,
 		draggable = draggable,
+		startDrag = startDrag,
+		isPress = isPress,
+		onHover = onHover,
+		tip = tip,
+		snaps = function()
+			return look.SnapOverlays
+		end,
 		windowButton = windowButton,
 		skin = skin,
 		color = function(name)
 			return (color :: any)[name]
 		end,
+		shades = shades,
 		save = queueSave,
 	})
 
@@ -5424,7 +5958,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		moved = function() -- fades in from white, so the eye finds it
 			sounds.Play("Hover")
 			shell.Ring.BackgroundColor3 = Color3.new(1, 1, 1)
-			tween(shell.Ring, Theme.Tween.Fade, { BackgroundColor3 = color.Accent })
+			put(shell.Ring, "BackgroundColor3", "Accent", Theme.Tween.Fade)
 		end,
 	})
 
@@ -5752,12 +6286,14 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 	local function applyLook()
 		color = table.clone(Config.Palettes[look.Theme])
 		color.Accent = look.Accent
+		readSpecs()
 		skin(gui)
 		for _, paint in painters do
 			paint()
 		end
 		shell.Ring.BackgroundTransparency = if look.PadFocus == "Fill" then Theme.PadTransparency else 1
-		shell.RingStroke.Color = if look.PadFocus == "Fill" then color.Accent else color.Text
+		put(shell.RingStroke, "Color", if look.PadFocus == "Fill" then "Accent" else "Text")
+		shell.Hints.BackgroundTransparency = if specs.Card or specs.Background then 1 else 0 -- it can't have a gradient itself
 		keys.Bind()
 		showHandle()
 		applyLayout()
@@ -5909,6 +6445,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		pad.Stop()
 		holdCursor(false)
 		overlays.Destroy()
+		shades.Destroy()
 		if windows[title] == window then
 			windows[title] = nil :: any
 		end
@@ -6171,12 +6708,14 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		end
 
 		-- Three bars and a hex box that edit one color. Returns a function that shows it.
+		-- The bars are only made once the picker is opened: most never are.
 		local function bindPicker(
-			bars: { Builder.Bar },
+			picker: Frame,
 			box: TextBox,
 			get: () -> Color3,
 			set: (value: Color3) -> ()
 		): () -> ()
+			local bars: { Builder.Bar } = {}
 			local hsv = { 0, 0, 0 } -- kept: a grey has no hue, so it can't be read back from the color
 			local function paint()
 				local value = get()
@@ -6188,20 +6727,27 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 				end
 				box.Text = Config.Encode(value)
 			end
-			for index, bar in bars do
-				local function change(alpha: number)
-					sounds.Play("Slide")
-					hsv[index] = math.clamp(alpha, 0, 1)
-					set(Color3.fromHSV(hsv[1], hsv[2], hsv[3]))
+			local opened: RBXScriptConnection
+			opened = picker:GetPropertyChangedSignal("Visible"):Connect(function()
+				opened:Disconnect()
+				bars = Builder.PickerBars(picker)
+				skin(picker)
+				for index, bar in bars do
+					local function change(alpha: number)
+						sounds.Play("Slide")
+						hsv[index] = math.clamp(alpha, 0, 1)
+						set(Color3.fromHSV(hsv[1], hsv[2], hsv[3]))
+					end
+					dragBar(bar, change)
+					pad.Add({
+						object = bar.Hit,
+						adjust = function(by)
+							change(hsv[index] + by * 0.02)
+						end,
+					})
 				end
-				dragBar(bar, change)
-				pad.Add({
-					object = bar.Hit,
-					adjust = function(by)
-						change(hsv[index] + by * 0.02)
-					end,
-				})
-			end
+				paint()
+			end)
 			box.FocusLost:Connect(function()
 				set(Config.CleanColor(box.Text) or get())
 				paint()
@@ -6293,7 +6839,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 				local inset = (Theme.Size.Switch.Y - Theme.Size.Knob) / 2
 				local onX = Theme.Size.Switch.X - Theme.Size.Knob - inset
 				local element = bind(o.Name, o.Default == true, o.Flag, o.Callback, Config.CleanBoolean, function(on: boolean)
-					tween(ui.Track, Theme.Tween.Hover, { BackgroundColor3 = if on then color.Accent else color.Track })
+					put(ui.Track, "BackgroundColor3", if on then "Accent" else "Track", Theme.Tween.Hover)
 					tween(ui.Knob, Theme.Tween.Hover, {
 						Position = UDim2.new(0, if on then onX else inset, 0.5, 0),
 						BackgroundColor3 = if on then color.OnAccent else color.Text,
@@ -6436,7 +6982,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 				mount(ui.Row, o)
 				local element: Element<Color3>
 				local current = o.Default or look.Accent
-				local paint = bindPicker(ui.Bars, ui.Value, function()
+				local paint = bindPicker(ui.Picker, ui.Value, function()
 					return current
 				end, function(value)
 					element:Set(value)
@@ -6496,8 +7042,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 					end
 					for index, swatch in swatches do
 						swatch.BackgroundColor3 = colors[index]
-						local stroke = swatch:FindFirstChildOfClass("UIStroke") :: UIStroke
-						stroke.Color = if index == open then color.Accent else color.Border
+						put(swatch:FindFirstChildOfClass("UIStroke"), "Color", if index == open then "Accent" else "Border")
 					end
 					ui.Add.Visible = #colors < max
 					ui.Picker.Visible = open ~= nil
@@ -6505,7 +7050,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 						paintPicker()
 					end
 				end
-				paintPicker = bindPicker(ui.Bars, ui.Value, function()
+				paintPicker = bindPicker(ui.Picker, ui.Value, function()
 					return colors[open or 1] or Color3.new()
 				end, function(value)
 					local new = table.clone(colors)
@@ -7063,10 +7608,9 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 			local on = if cols then inView(pane) else currentTab == name
 			local hit = query == "" or section.hit
 			ui.Arrow.Text = if not collapses() then "" elseif expanded() then "▽" else "▷"
-			tween(built.Button, Theme.Tween.Hover, {
-				BackgroundColor3 = if on or hot then color.Hover else color.Background,
-				TextColor3 = if on or hot then color.Text else color.Muted,
-			})
+			built.Button.BackgroundTransparency = if specs.Background and not (on or hot) then 1 else 0
+			put(built.Button, "BackgroundColor3", if on or hot then "Hover" else "Background", Theme.Tween.Hover)
+			put(built.Button, "TextColor3", if on or hot then "Text" else "Muted", Theme.Tween.Hover)
 			built.Mark.BackgroundTransparency = if on then 0 else 1
 			-- while searching, every section with a match shows
 			card.Visible = if query ~= "" then hit else on or cols or not layout.Pages
@@ -7100,8 +7644,8 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 			end
 			if columns() then
 				reveal(scroll, pane, Vector2.xAxis)
-				ui.Stroke.Color = color.Accent
-				tween(ui.Stroke, Theme.Tween.Flash, { Color = color.Border })
+				put(ui.Stroke, "Color", "Accent")
+				put(ui.Stroke, "Color", "Border", Theme.Tween.Flash)
 				return
 			end
 			if layout.Pages then
@@ -7174,7 +7718,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 	window.AddOverlaysTab = function()
 		local tab = addTab(nil, { Name = "Overlays", Icon = "📊" })
 		overlaysTab = tab
-		tab:AddLabel("Small windows over the game. Drag them while this panel is open. Pinned ones stay when it closes, and clicks go through them. Open an overlay's \"look\" to change its text, colors and size.")
+		BuiltinTabs.Overlays(tab, look, defaultLook)
 		for _, overlay in overlayList do
 			BuiltinTabs.Overlay(tab, overlay, overlayList)
 		end

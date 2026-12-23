@@ -2,7 +2,7 @@
 -- Theme tokens, saved-state types and value checks. Nothing in here touches the UI.
 local HttpService = game:GetService("HttpService")
 
-local Config = { Version = "1.30.0" }
+local Config = { Version = "1.31.0" }
 
 local function palette(hex: { [string]: string }): { [string]: Color3 }
 	local colors = {}
@@ -85,6 +85,7 @@ Config.Theme = {
 		Handle = 32,
 		HandleMargin = 12,
 		FloatTop = 56, -- where a floating window first appears
+		Snap = 8, -- an overlay jumps to an edge from this close
 		DragStart = 5, -- a press that moves less than this is a click
 	},
 	Space = { Tiny = 4, Small = 8, Page = 10, Row = 14 },
@@ -423,11 +424,19 @@ function Config.CleanColor(value: any): Color3?
 end
 
 -- What can be changed about an overlay's look. Lines: only of the performance overlay.
-Config.OverlayLook = { "TextSize", "Width", "Opacity", "TextColor", "Background", "Align", "Bold", "Border", "Title", "Lines" }
+-- A style is one of Shades.Styles; the color with a 2 is the other end of a gradient.
+Config.OverlayLook = {
+	"TextSize", "Width", "Height", "Align", "Bold", "Title", "Lines",
+	"TextStyle", "TextColor", "TextColor2",
+	"Opacity", "BackgroundStyle", "Background", "Background2",
+	"Border", "BorderOpacity", "BorderStyle", "BorderColor", "BorderColor2",
+}
 Config.OverlayNumbers = {
 	TextSize = { Min = 8, Max = 40, Increment = 1 },
-	Width = { Min = 100, Max = 600, Increment = 10 },
+	Width = { Min = 100, Max = 600, Increment = 5 },
+	Height = { Min = 0, Max = 600, Increment = 5 }, -- at least: it always fits its text
 	Opacity = { Min = 0, Max = 100, Increment = 5 },
+	BorderOpacity = { Min = 0, Max = 100, Increment = 5 },
 } :: { [string]: { Min: number, Max: number, Increment: number } }
 Config.OverlayAligns = { "Left", "Center", "Right" }
 Config.OverlayLines = { "FPS", "Frame", "Slowest", "Memory", "Ping" }
@@ -435,8 +444,10 @@ function Config.CleanOverlay(key: string, value: any): any
 	local number = Config.OverlayNumbers[key]
 	if number then
 		return Config.CleanNumber(value, number.Min, number.Max, number.Increment)
-	elseif key == "TextColor" or key == "Background" then
+	elseif string.find(key, "Color") or string.find(key, "^Background2?$") then
 		return Config.CleanColor(value)
+	elseif string.find(key, "Style$") then
+		return if table.find({ "Solid", "Gradient", "Rainbow" }, value) then value else nil
 	elseif key == "Align" then
 		return if table.find(Config.OverlayAligns, value) then value else nil
 	elseif key == "Lines" then
