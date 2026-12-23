@@ -93,7 +93,7 @@ h.test(function()
 	is(fps.Visible, false, "unpinned: goes")
 	is(h.frame.Count(), 1, "nothing measured while hidden")
 	click(screen:find("Handle"))
-	is(h.frame.Count(), 2, "measuring while shown")
+	is(h.frame.Count(), 3, "measuring while shown, and the cursor is kept visible")
 	for _ = 1, 9 do h.frame:Fire(0.01) end
 	h.frame:Fire(0.11)
 	task.wait(1.1)
@@ -111,7 +111,7 @@ h.test(function()
 	is(drawer.Visible, true, "nor does a click on one")
 	click(fps:find("Hide"))
 	is(fps.Visible, false, "hidden with its own button")
-	is(h.frame.Count(), 1, "and not measured any more")
+	is(h.frame.Count(), 2, "and not measured any more")
 
 	-- palette
 	local palette = pages:find("Palette (click a swatch to edit, × removes, + adds)")

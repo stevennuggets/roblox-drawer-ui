@@ -128,14 +128,14 @@ local input = { InputBegan = signal(), InputChanged = signal(), InputEnded = sig
 	stick = {}, GetGamepadState = function(self) return self.stick end,
 	IsGamepadButtonDown = function(self, _, code) return self.held[code] == true end }
 do -- properties that tell when they change
-	local values = { MouseIconEnabled = true, MouseIcon = "", MouseBehavior = Enum.MouseBehavior.Default }
+	local values = { MouseIconEnabled = true, MouseIcon = "", MouseBehavior = Enum.MouseBehavior.Default, OverrideMouseIconBehavior = Enum.OverrideMouseIconBehavior.None }
 	local changed = {}
 	for key in values do changed[key] = signal() end
 	input.GetPropertyChangedSignal = function(_, key) return changed[key] end
 	setmetatable(input, { __index = values, __newindex = function(_, key, value)
 		local before = values[key]
 		values[key] = value
-		if before ~= value then changed[key]:Fire() end
+		if before ~= value and key ~= "MouseIconEnabled" then changed[key]:Fire() end -- as in Roblox, which says nothing about that one
 	end })
 end
 local gui = { MenuOpened = signal(), ReducedMotionEnabled = false, GuiNavigationEnabled = true }

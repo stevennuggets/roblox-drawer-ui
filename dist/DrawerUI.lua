@@ -3,7 +3,7 @@ local Config = (function()
 -- Theme tokens, saved-state types and value checks. Nothing in here touches the UI.
 local HttpService = game:GetService("HttpService")
 
-local Config = { Version = "1.26.1" }
+local Config = { Version = "1.26.2" }
 
 local function palette(hex: { [string]: string }): { [string]: Color3 }
 	local colors = {}
@@ -2096,11 +2096,21 @@ end)()
 
 local Cursor = (function()
 -- Shows and frees the mouse while a panel is open, also in games that hide it or lock it to the middle.
+local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
 
 local Cursor = {}
 
-local RULES: { { property: string, blocks: (value: any) -> boolean, free: any } } = {
+type Rule = { property: string, blocks: (value: any) -> boolean, free: any }
+local RULES: { Rule } = {
+	{
+		-- Shows it whatever the game sets. Only executors may use this one.
+		property = "OverrideMouseIconBehavior",
+		blocks = function(value)
+			return value == Enum.OverrideMouseIconBehavior.None -- not ForceHide: Roblox does that for a gamepad
+		end,
+		free = Enum.OverrideMouseIconBehavior.ForceShow,
+	},
 	{
 		property = "MouseIconEnabled",
 		blocks = function(value)
@@ -2135,25 +2145,32 @@ function Cursor.New(): (hold: boolean) -> ()
 			return
 		end
 		if hold then
-			for _, rule in RULES do
-				local function free()
-					local value = input[rule.property]
-					if rule.blocks(value) then
-						games[rule.property] = value
-						input[rule.property] = rule.free
-					end
+			local function free(rule: Rule)
+				local value = input[rule.property]
+				if rule.blocks(value) then
+					games[rule.property] = value
+					input[rule.property] = rule.free
 				end
-				-- Many games set these again every frame
-				table.insert(connections, UserInputService:GetPropertyChangedSignal(rule.property):Connect(free))
-				free()
 			end
+			-- Many games set these again every frame, and MouseIconEnabled doesn't tell when it changes
+			local function freeAll()
+				for _, rule in RULES do
+					pcall(free, rule) -- fails for what this script may not use
+				end
+			end
+			table.insert(connections, RunService.RenderStepped:Connect(freeAll))
+			table.insert(connections, UserInputService:GetPropertyChangedSignal("MouseBehavior"):Connect(freeAll))
+			freeAll()
 		else
 			for _, connection in connections do
 				connection:Disconnect()
 			end
 			table.clear(connections)
-			for property, value in games do
-				input[property] = value
+			for _, rule in RULES do
+				local value = games[rule.property]
+				if value ~= nil and input[rule.property] == rule.free then -- else it was changed since
+					input[rule.property] = value
+				end
 			end
 			table.clear(games)
 		end

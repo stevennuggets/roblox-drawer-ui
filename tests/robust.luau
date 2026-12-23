@@ -85,14 +85,27 @@ h.test(function()
 	A:Open()
 	is(cursor(), "true  Default", "shown and free while open")
 	hide()
+	is(input.MouseBehavior, Lock.Default, "free at once when the game locks it again")
+	h.frame:Fire(0.016)
 	is(cursor(), "true  Default", "also when the game sets it every frame")
+	local Override = Enum.OverrideMouseIconBehavior
+	is(input.OverrideMouseIconBehavior, Override.ForceShow, "and shown whatever the game does")
+	input.OverrideMouseIconBehavior = Override.ForceHide
+	h.frame:Fire(0.016)
+	is(input.OverrideMouseIconBehavior, Override.ForceHide, "but Roblox may hide it for a gamepad")
+	input.OverrideMouseIconBehavior = Override.None
+	h.frame:Fire(0.016)
+	is(input.OverrideMouseIconBehavior, Override.ForceShow, "until the mouse is back")
 	input.MouseBehavior = Lock.LockCurrentPosition
 	is(input.MouseBehavior, Lock.LockCurrentPosition, "the right button still turns the camera")
 	input.MouseBehavior = Lock.Default
 	B:Open()
 	A:Close()
+	h.frame:Fire(0.016)
 	is(cursor(), "true  Default", "still, for the other window")
+	is(input.OverrideMouseIconBehavior, Override.ForceShow, "in every way")
 	B:Destroy()
+	is(input.OverrideMouseIconBehavior, Override.None, "that too is given back")
 	is(cursor(), "false crosshair LockCenter", "given back after the last one")
 	A:Open()
 	A:Destroy()
