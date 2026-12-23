@@ -3,7 +3,7 @@
 A slide-in settings drawer for Roblox scripts, ported from [userscript-drawer-ui](https://github.com/stevennuggets/userscript-drawer-ui). One file, loaded with `loadstring`.
 
 ```lua
-local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.34.0/dist/DrawerUI.lua"))()
+local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.35.0/dist/DrawerUI.lua"))()
 
 local Window = DrawerUI:CreateWindow({ Title = "My menu", Store = DrawerUI.FileStore("my-menu") })
 local Main = Window:AddTab({ Name = "Main", Icon = "🏠" })
@@ -141,7 +141,7 @@ Window:AddOverlay({ Name = "Clock", Text = function() return os.date("%X") end, 
 
 An overlay is a small window over the game. Its text function runs once a second and after every change. Overlays show while the panel is open, and pinned ones (📌) stay when it closes. `Show = false` starts one hidden; `AddPerformanceOverlay` takes everything but `Name` and `Text` too.
 
-While the panel is open, the user drags an overlay to move it. It snaps to the edges and the middle of the screen, and to other overlays. With the mouse on it, it shows its buttons and a corner that resizes it (double-click there for its own size). The buttons lie over the text, so nothing moves when the panel opens or closes.
+While the panel is open, the user drags an overlay to move it. The panel slides out of the way until it is let go. The overlay snaps to the edges and the middle of the screen, and to other overlays. With the mouse on it, it shows its buttons and a corner that resizes it (double-click there for its own size). The buttons lie over the text, so nothing moves when the panel opens or closes.
 
 In the Overlays tab, the user changes the look of all overlays at once, also of ones the script adds later, or of the one picked at "Change the look of". The last change counts. Saved looks are the same in all scripts. What an overlay starts with:
 
@@ -355,7 +355,7 @@ My script:
 Every built-in tab, with one control as an example. Fill in the tabs in the middle.
 
 ```lua
-local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.34.0/dist/DrawerUI.lua"))()
+local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.35.0/dist/DrawerUI.lua"))()
 
 local Window = DrawerUI:CreateWindow({
 	Title = "My script", -- unique per script: running it again replaces the window with this title
@@ -490,6 +490,7 @@ Settings saved by the other library aren't read. The user sets them once more, o
 
 A script keeps the version in its loadstring line until you change that line. From 1.6 or older, that line has `main` in it and always loads the newest version: replace it with the template's. When you update, check these:
 
+- **1.35:** none. New: the panel slides out of the way while an overlay is dragged.
 - **1.34:** none. New: `Hidden`, for controls that only show when they matter. The Overlays tab has one set of controls for all looks, and looks can be saved for every script.
 - **1.33:** none. New: one look for all overlays at once, in the Overlays tab.
 - **1.32:** none. New: moving gradients, shine, pulse, more rainbows, colors for each letter, and text outlines. An overlay's name now has the look of its text.

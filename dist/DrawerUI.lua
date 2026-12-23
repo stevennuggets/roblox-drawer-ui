@@ -374,7 +374,7 @@ local Config = (function()
 local HttpService = game:GetService("HttpService")
 
 
-local Config = { Version = "1.34.0" }
+local Config = { Version = "1.35.0" }
 
 local function palette(hex: { [string]: string }): { [string]: Color3 }
 	local colors = {}
@@ -3730,8 +3730,10 @@ type Context = {
 		object: GuiObject,
 		canDrag: (at: Vector3) -> boolean,
 		keep: (point: Config.Point) -> (),
-		adjust: (point: Config.Point) -> Config.Point
+		adjust: (point: Config.Point) -> Config.Point,
+		moving: (on: boolean) -> ()
 	) -> (),
+	setAside: (on: boolean) -> (), -- moves the panel out of the way
 	startDrag: (input: InputObject, move: (position: Vector3) -> (), finish: (() -> ())?) -> (),
 	isPress: (input: InputObject) -> boolean,
 	onHover: (object: GuiObject, paint: (hot: boolean) -> ()) -> (),
@@ -4060,7 +4062,7 @@ function Overlays.New(context: Context): Overlays
 				end
 			end
 			return { x = Overlays.Snap(point.x, size.X, screen.X, across), y = Overlays.Snap(point.y, size.Y, screen.Y, down) }
-		end)
+		end, context.setAside)
 		local pressedAt = -math.huge
 		ui.Resize.InputBegan:Connect(function(input)
 			if not context.isPress(input) then
@@ -6052,6 +6054,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 	local padPainters: { () -> () } = {} -- what shows something else while a gamepad is used
 	local painters: { () -> () } = {} -- colors that depend on state, run when the theme changes
 	local drag: Drag? = nil
+	local slide: Tween? = nil -- of the panel, in or out
 	local covered: { [Instance]: GuiObject } = {} -- a control's slot -> the cover that greys it out
 	local query = ""
 	local pad: Gamepad.Gamepad
@@ -6328,13 +6331,37 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		end)
 	end
 
+	-- While an overlay is dragged, the open panel gets out of the way: a drawer over its edge, a window over the nearest
+	-- side. Only the AnchorPoint moves, so its place isn't lost.
+	local aside = false
+	local function restingAnchor(): Vector2
+		if layout.Mode ~= "Floating" then
+			local edge = EDGES[layout.Edge]
+			return if isOpen and not aside then edge.open else edge.closed
+		elseif not aside then
+			return Vector2.zero
+		end
+		local left, width = drawer.Position.X.Offset, drawer.Size.X.Offset * shell.Scale.Scale
+		local right = gui.AbsoluteSize.X - left
+		return Vector2.new(if left + width / 2 < gui.AbsoluteSize.X / 2 then (left + width) / width else -right / width, 0)
+	end
+	local function setAside(on: boolean)
+		if aside == on then
+			return
+		end
+		aside = on
+		slide = tween(drawer, Theme.Tween.Slide, { AnchorPoint = restingAnchor() })
+		tween(dim, Theme.Tween.Fade, { BackgroundTransparency = if on then 1 else Theme.DimTransparency })
+	end
+
 	local draggedAt = 0 -- the click that ends a drag must not open anything
 	local function draggable(
 		grip: GuiObject,
 		object: GuiObject,
 		canDrag: (at: Vector3) -> boolean,
 		keep: (point: Config.Point) -> (),
-		adjust: ((point: Config.Point) -> Config.Point)?
+		adjust: ((point: Config.Point) -> Config.Point)?,
+		moving: ((on: boolean) -> ())?
 	)
 		grip.InputBegan:Connect(function(input)
 			if not isPress(input) or not canDrag(input.Position) then
@@ -6349,10 +6376,16 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 					if adjust then
 						point = adjust(point)
 					end
+					if moving then
+						moving(true)
+					end
 					moved = point
 					place(object, point)
 				end
 			end, function()
+				if moving then
+					moving(false)
+				end
 				if moved then
 					place(object, moved) -- a new layout may have put it back while it was held
 					draggedAt = os.clock()
@@ -6408,6 +6441,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		place = place,
 		draggable = draggable,
 		startDrag = startDrag,
+		setAside = setAside,
 		isPress = isPress,
 		onHover = onHover,
 		tip = tip,
@@ -6524,7 +6558,6 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 	})
 
 	-- --- layout ---
-	local slide: Tween? = nil
 
 	local function applyLayout()
 		if slide then
@@ -6558,11 +6591,11 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 			place(drawer, if full then { x = 0, y = 0 } else saved.window or { x = screen.X, y = size.FloatTop })
 		else
 			drawer.Position = edge.at
-			drawer.AnchorPoint = if isOpen then edge.open else edge.closed
 		end
+		drawer.AnchorPoint = restingAnchor()
 		drawer.Visible = isOpen
 		dim.Visible = isOpen and not floating
-		dim.BackgroundTransparency = if dim.Visible then Theme.DimTransparency else 1
+		dim.BackgroundTransparency = if dim.Visible and not aside then Theme.DimTransparency else 1
 		if saved.handle then
 			place(handle, saved.handle)
 		else

@@ -57,8 +57,10 @@ export type Context = {
 		object: GuiObject,
 		canDrag: (at: Vector3) -> boolean,
 		keep: (point: Config.Point) -> (),
-		adjust: (point: Config.Point) -> Config.Point
+		adjust: (point: Config.Point) -> Config.Point,
+		moving: (on: boolean) -> ()
 	) -> (),
+	setAside: (on: boolean) -> (), -- moves the panel out of the way
 	startDrag: (input: InputObject, move: (position: Vector3) -> (), finish: (() -> ())?) -> (),
 	isPress: (input: InputObject) -> boolean,
 	onHover: (object: GuiObject, paint: (hot: boolean) -> ()) -> (),
@@ -387,7 +389,7 @@ function Overlays.New(context: Context): Overlays
 				end
 			end
 			return { x = Overlays.Snap(point.x, size.X, screen.X, across), y = Overlays.Snap(point.y, size.Y, screen.Y, down) }
-		end)
+		end, context.setAside)
 		local pressedAt = -math.huge
 		ui.Resize.InputBegan:Connect(function(input)
 			if not context.isPress(input) then
