@@ -20,6 +20,7 @@ export type Context = {
 	hoverBox: (box: TextButton) -> (lit: boolean) -> (),
 	onHover: (object: GuiObject, paint: (hot: boolean) -> ()) -> (),
 	destroyed: () -> boolean,
+	asks: () -> (), -- a question is about to show
 	playSound: (effect: string, always: boolean?) -> (),
 }
 export type Messages = {
@@ -53,6 +54,7 @@ function Messages.New(context: Context): Messages
 			if context.destroyed() then
 				return false
 			end
+			context.asks()
 			local ui = Builder.Dialog(question)
 			ui.Scale.Scale = context.look.Scale / 100
 			context.skin(ui.Root)

@@ -7,6 +7,7 @@ local RunService = game:GetService("RunService")
 local TextChatService = game:GetService("TextChatService")
 local UserInputService = game:GetService("UserInputService")
 
+local Arrange = require("./Arrange")
 local Builder = require("./Builder")
 local Config = require("./Config")
 local Gamepad = require("./Gamepad")
@@ -30,6 +31,7 @@ export type Context = {
 	gamepad: boolean,
 	tabKeys: boolean,
 	pad: Gamepad.Gamepad,
+	arrange: Arrange.Arrange,
 	isOpen: () -> boolean,
 	show: (open: boolean) -> (),
 	floats: () -> boolean, -- it is a window over the game, which goes on being played
@@ -72,6 +74,9 @@ local PAD_KEYS = {
 	Enum.KeyCode.Thumbstick2,
 	Enum.KeyCode.ButtonL3,
 	Enum.KeyCode.ButtonR3,
+	-- Only for arranging the overlays, else they are the game's
+	Enum.KeyCode.ButtonX,
+	Enum.KeyCode.ButtonY,
 }
 local STICKS = { Enum.KeyCode.Thumbstick1, Enum.KeyCode.Thumbstick2 }
 local STICK_REST = 0.1 -- what Roblox's camera takes for no movement
@@ -285,6 +290,10 @@ function Keys.New(context: Context): Keys
 		if context.floats() and not pad.Active() and not context.asking() then
 			return Enum.ContextActionResult.Pass
 		end
+		local arranging = context.arrange.Active()
+		if (key == Enum.KeyCode.ButtonX or key == Enum.KeyCode.ButtonY) and not arranging then
+			return Enum.ContextActionResult.Pass
+		end
 		if isStick and not rested[key] then
 			rested[key] = input.Position.Magnitude < STICK_REST
 			return Enum.ContextActionResult.Pass
@@ -292,13 +301,21 @@ function Keys.New(context: Context): Keys
 		if begin then
 			take(input)
 		end
+		local moves = key == Enum.KeyCode.Thumbstick1 or string.find(key.Name, "^DPad") ~= nil
+		if arranging then
+			if moves then
+				pad.Input(key, begin, input.Position) -- moves nothing now, but must know what is held when the panel is back
+			end
+			context.arrange.Input(key, begin, input.Position)
+			return Enum.ContextActionResult.Sink
+		end
 		if recording or key == Enum.KeyCode.Thumbstick2 or key == Enum.KeyCode.ButtonL3 or key == Enum.KeyCode.ButtonR3 then
 			return Enum.ContextActionResult.Sink
 		end
 		if begin or input.Position.Magnitude >= Theme.PadDeadzone then -- a resting stick still sends small changes
 			pad.Start()
 		end
-		if key == Enum.KeyCode.Thumbstick1 or string.find(key.Name, "^DPad") then
+		if moves then
 			pad.Input(key, begin, input.Position)
 		elseif begin and key == Enum.KeyCode.ButtonA then
 			pad.Press()
@@ -461,9 +478,11 @@ function Keys.New(context: Context): Keys
 			end
 		end
 		if not recording and GuiService.SelectedObject then -- else the stick's own events arrive
-			local stick = stickOf(Enum.KeyCode.Thumbstick1)
-			if stick then
-				panelKey(Enum.UserInputState.Change, stick)
+			for _, key_ in STICKS do
+				local stick = stickOf(key_)
+				if stick then
+					panelKey(Enum.UserInputState.Change, stick)
+				end
 			end
 		end
 	end

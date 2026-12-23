@@ -6,6 +6,7 @@ local GuiService = game:GetService("GuiService")
 local TweenService = game:GetService("TweenService")
 local UserInputService = game:GetService("UserInputService")
 
+local Arrange = require("./Arrange")
 local AutoLoad = require("./AutoLoad")
 local Builder = require("./Builder")
 local BuiltinTabs = require("./BuiltinTabs")
@@ -617,6 +618,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 	local query = ""
 	local pad: Gamepad.Gamepad
 	local overlays: Overlays.Overlays
+	local arrange: Arrange.Arrange
 	local color: { [string]: Color3 } = table.clone(Config.Palettes[look.Theme]) -- and Accent, see applyLook
 	color.Accent = look.Accent
 
@@ -1094,10 +1096,16 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		end,
 		covered = covered,
 		changed = function()
+			if not pad.Active() then
+				arrange.Stop() -- the mouse or the keyboard took over
+			end
 			drawHints()
 			paintFade()
 			for _, paint in padPainters do
 				paint()
+			end
+			if not destroyed then
+				refresh() -- the Overlays tab has a button for a gamepad
 			end
 		end,
 		moved = function() -- fades in from white, so the eye finds it
@@ -1105,6 +1113,19 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 			shell.Ring.BackgroundColor3 = Color3.new(1, 1, 1)
 			put(shell.Ring, "BackgroundColor3", "Accent", Theme.Tween.Fade)
 		end,
+	})
+
+	arrange = Arrange.New({
+		gui = gui,
+		overlays = overlays,
+		pad = pad,
+		look = look,
+		setAside = setAside,
+		skin = skin,
+		color = function(name)
+			return (color :: any)[name]
+		end,
+		playSound = sounds.Play,
 	})
 
 	messages = Messages.New({
@@ -1118,6 +1139,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		destroyed = function()
 			return destroyed
 		end,
+		asks = arrange.Stop,
 		playSound = sounds.Play,
 	})
 	local logs = Logs.New({
@@ -1405,6 +1427,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		gamepad = gamepad,
 		tabKeys = options.TabKeys ~= false,
 		pad = pad,
+		arrange = arrange,
 		isOpen = function()
 			return isOpen
 		end,
@@ -2929,7 +2952,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 	end
 	window.AddOverlaysTab = function()
 		local tab = addTab(nil, { Name = "Overlays", Icon = "📊" })
-		local add = BuiltinTabs.Overlays(tab, look, defaultLook, overlays, messages.Toast)
+		local add = BuiltinTabs.Overlays(tab, look, defaultLook, overlays, pad.Active, arrange.Start, messages.Toast)
 		for _, overlay in overlayList do
 			add(overlay)
 		end

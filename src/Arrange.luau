@@ -1,0 +1,224 @@
+--!strict
+-- Moving, resizing, pinning and showing the overlays with a gamepad, while the panel is out of the way.
+local RunService = game:GetService("RunService")
+
+local Builder = require("./Builder")
+local Config = require("./Config")
+local Gamepad = require("./Gamepad")
+local Overlays = require("./Overlays")
+
+local Theme = Config.Theme
+
+local Arrange = {}
+
+export type Context = {
+	gui: ScreenGui,
+	overlays: Overlays.Overlays,
+	pad: Gamepad.Gamepad,
+	look: { Scale: number },
+	setAside: (on: boolean) -> (), -- moves the panel out of the way
+	skin: (root: Instance) -> (),
+	color: (name: string) -> Color3,
+	playSound: (effect: string, always: boolean?) -> (),
+}
+export type Arrange = {
+	Active: () -> boolean,
+	Start: () -> (),
+	Stop: () -> (),
+	Input: (key: Enum.KeyCode, held: boolean, position: Vector3) -> (),
+}
+
+local WAYS: { [Enum.KeyCode]: Vector2 } = {
+	[Enum.KeyCode.DPadUp] = Vector2.new(0, -1),
+	[Enum.KeyCode.DPadDown] = Vector2.new(0, 1),
+	[Enum.KeyCode.DPadLeft] = Vector2.new(-1, 0),
+	[Enum.KeyCode.DPadRight] = Vector2.new(1, 0),
+}
+
+function Arrange.New(context: Context): Arrange
+	local overlays, pad = context.overlays, context.pad
+	local at = 0 -- the picked one. It is picked again the next time
+	local ui: Builder.Arrange? = nil
+	local connection: RBXScriptConnection? = nil
+	local sticks: { [Enum.KeyCode]: Vector2 } = {}
+	local way: Enum.KeyCode? = nil -- held on the D-pad
+	local nextAt = 0
+	-- Where it would be without snapping, and its size without rounding, while a stick is pushed
+	local spot: Vector2? = nil
+	local size: Vector2? = nil
+
+	local function picked(): Overlays.Entry
+		return overlays.Entries[at]
+	end
+
+	local function draw()
+		local bar = ui
+		if not bar then
+			return
+		end
+		local entry = picked()
+		local shown, pinned = entry.overlay.get("show"), entry.overlay.get("pin")
+		local state = if not shown then "Hidden" elseif pinned then "Pinned" else "Shows with the menu"
+		bar.Title.Text = `{entry.overlay.name}  ·  {at} of {#overlays.Entries}  ·  {state}`
+		local lit = context.color("Text"):ToHex()
+		local hints: { string } = {}
+		local function hint(keys: string, does: string)
+			table.insert(hints, `<font color="#{lit}"><b>{keys}</b></font> {does}`)
+		end
+		if #overlays.Entries > 1 then
+			hint("LB / RB", "Next overlay")
+		end
+		hint("Left stick", "Move")
+		hint("D-pad", "Move a bit")
+		hint("Right stick", "Resize")
+		hint("A", if pinned then "Unpin" else "Pin")
+		hint("X", if shown then "Hide" else "Show")
+		hint("Y", "Reset place and size")
+		hint("B", "Done")
+		bar.Hints.Text = table.concat(hints, "    ")
+	end
+
+	local function pick(index: number)
+		at = index
+		spot, size, way = nil, nil, nil
+		overlays.HideGuides()
+		overlays.Peek(picked())
+		draw()
+	end
+
+	-- How many pixels a stick asks for. A light push is slow, to be exact.
+	local function pushed(key: Enum.KeyCode, seconds: number): Vector2?
+		local push = sticks[key]
+		if not push or push.Magnitude < Theme.PadDrift then
+			return nil
+		end
+		return push * push.Magnitude * Theme.PadSpeed * seconds
+	end
+	local function clamp(point: Vector2): Vector2
+		local room = context.gui.AbsoluteSize - picked().frame.AbsoluteSize
+		return Vector2.new(math.clamp(point.X, 0, math.max(0, room.X)), math.clamp(point.Y, 0, math.max(0, room.Y)))
+	end
+
+	local function step(seconds: number)
+		local bar = ui
+		if not bar then
+			return
+		end
+		local entry = picked()
+		local move = pushed(Enum.KeyCode.Thumbstick1, seconds)
+		if move then
+			local new = clamp((spot or entry.where()) + move)
+			spot = new
+			entry.move(new, true)
+		elseif spot then
+			spot = nil
+			overlays.HideGuides()
+		end
+
+		local grow = pushed(Enum.KeyCode.Thumbstick2, seconds)
+		if grow then
+			local taller = math.abs(grow.Y) > math.abs(grow.X) / 2 -- else its height goes on fitting the text
+			local new = (size or entry.frame.AbsoluteSize) + Vector2.new(if math.abs(grow.X) > math.abs(grow.Y) / 2 then grow.X else 0, if taller then grow.Y else 0)
+			local width, height = Config.OverlayNumbers.Width, Config.OverlayNumbers.Height
+			new = Vector2.new(math.clamp(new.X, width.Min, width.Max), math.clamp(new.Y, height.Min, height.Max))
+			size = new
+			entry.resize(new.X, if taller then new.Y else nil, entry.where())
+		else
+			size = nil
+		end
+
+		if way and os.clock() >= nextAt then
+			nextAt = os.clock() + Theme.PadRepeat
+			entry.move(clamp(entry.where() + WAYS[way] * 4), false)
+		end
+
+		local from, length = entry.frame.AbsolutePosition - context.gui.AbsolutePosition, entry.frame.AbsoluteSize
+		bar.Ring.Position, bar.Ring.Size = UDim2.fromOffset(from.X, from.Y), UDim2.fromOffset(length.X, length.Y)
+		-- At the other end of the screen, so that it never lies over the overlay
+		local above = from.Y + length.Y / 2 > context.gui.AbsoluteSize.Y / 2
+		bar.Bar.AnchorPoint = Vector2.new(0.5, if above then 0 else 1)
+		bar.Bar.Position = UDim2.new(0.5, 0, if above then 0 else 1, if above then Theme.Size.ToastMargin else -Theme.Size.ToastMargin)
+	end
+
+	local function stop()
+		local bar = ui
+		if not bar then
+			return
+		end
+		ui = nil
+		if connection then
+			connection:Disconnect()
+			connection = nil
+		end
+		overlays.HideGuides()
+		overlays.Peek(nil)
+		context.setAside(false)
+		pad.SetModal(nil) -- before the bar goes: the panel's highlight is in it
+		bar.Bar:Destroy()
+		bar.Ring:Destroy()
+	end
+
+	return {
+		Active = function()
+			return ui ~= nil
+		end,
+		Start = function()
+			if ui or #overlays.Entries == 0 or not pad.Active() then
+				return
+			end
+			local bar = Builder.Arrange()
+			ui = bar
+			bar.Scale.Scale = context.look.Scale / 100
+			context.skin(bar.Bar)
+			context.skin(bar.Ring)
+			bar.Bar.Parent, bar.Ring.Parent = context.gui, context.gui
+			table.clear(sticks)
+			context.setAside(true)
+			pad.SetModal(bar.Bar) -- nothing in it can be reached, so the panel's highlight waits
+			local first = math.max(at, 1)
+			for index, entry in if at == 0 then overlays.Entries else {} do
+				if entry.visible() then
+					first = index
+					break
+				end
+			end
+			pick(first)
+			step(0)
+			connection = RunService.RenderStepped:Connect(step)
+		end,
+		Stop = stop,
+		Input = function(key, held, position)
+			if key == Enum.KeyCode.Thumbstick1 or key == Enum.KeyCode.Thumbstick2 then
+				sticks[key] = Vector2.new(position.X, -position.Y)
+				return
+			elseif not held then
+				if way == key then
+					way = nil
+				end
+				return
+			end
+			local overlay = picked().overlay
+			if WAYS[key] then
+				way, nextAt = key, os.clock() + Theme.PadDelay
+				picked().move(clamp(picked().where() + WAYS[key]), false)
+			elseif key == Enum.KeyCode.ButtonL1 or key == Enum.KeyCode.ButtonR1 then
+				context.playSound("Hover")
+				pick((at - 1 + (if key == Enum.KeyCode.ButtonL1 then -1 else 1)) % #overlays.Entries + 1)
+			elseif key == Enum.KeyCode.ButtonA or key == Enum.KeyCode.ButtonX then
+				local what = if key == Enum.KeyCode.ButtonA then "pin" else "show"
+				local on = not overlay.get(what)
+				context.playSound(if on then "On" else "Off")
+				overlay.set(what, on)
+				draw()
+			elseif key == Enum.KeyCode.ButtonY then
+				context.playSound("Click")
+				picked().reset()
+			elseif key == Enum.KeyCode.ButtonB then
+				context.playSound("Click")
+				stop()
+			end
+		end,
+	}
+end
+
+return Arrange

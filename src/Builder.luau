@@ -1108,6 +1108,49 @@ function Builder.Overlay(name: string): Overlay
 end
 
 -- A question over the whole screen
+export type Arrange = { Ring: Frame, Bar: Frame, Scale: UIScale, Title: TextLabel, Hints: TextLabel }
+
+-- For moving overlays with a gamepad: a ring around the picked one, and what each button does
+function Builder.Arrange(): Arrange
+	local stroke = border()
+	stroke.Thickness = Size.Ring
+	stroke:SetAttribute("Color", "Accent")
+	local function centered(name: string, props: { [string]: any }): TextLabel
+		props.Name = name
+		props.Size = UDim2.fromScale(1, 0)
+		props.AutomaticSize = Enum.AutomaticSize.Y
+		props.TextXAlignment = Enum.TextXAlignment.Center
+		props.TextWrapped = true
+		return label(props)
+	end
+	local title = centered("Title", { Font = Theme.FontBold })
+	local hints = centered("Hints", { RichText = true, TextColor3 = "Muted", TextSize = Theme.TextSize.Small })
+	local scale = Instance.new("UIScale")
+	return {
+		Ring = frame({ Name = "ArrangeRing", ZIndex = 4 }, { corner(), stroke }),
+		Bar = frame({
+			Name = "ArrangeBar",
+			Size = UDim2.new(1, -Size.ToastMargin * 2, 0, 0),
+			AutomaticSize = Enum.AutomaticSize.Y,
+			BackgroundTransparency = 0,
+			BackgroundColor3 = "Card",
+			ZIndex = 6,
+		}, {
+			scale,
+			corner(2),
+			border(),
+			padding(Space.Small, Space.Row),
+			list(Space.Tiny),
+			title,
+			hints,
+			build(Instance.new("UISizeConstraint"), { MaxSize = Vector2.new(Size.ArrangeBar, math.huge) }),
+		}),
+		Scale = scale,
+		Title = title,
+		Hints = hints,
+	}
+end
+
 export type Dialog = { Root: TextButton, Scale: UIScale, Cancel: TextButton, Ok: TextButton }
 
 function Builder.Dialog(question: string): Dialog

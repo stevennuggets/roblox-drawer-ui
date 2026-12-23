@@ -85,7 +85,22 @@ export type Look = {
 	resetLook: () -> (),
 	resetPosition: () -> (),
 }
+export type Entry = {
+	overlay: Look,
+	frame: Frame,
+	layout: () -> (),
+	update: () -> (),
+	visible: () -> boolean,
+	where: () -> Vector2, -- its top left corner
+	move: (to: Vector2, snap: boolean) -> (),
+	-- height: nil to leave it. corner: stays there, also where it would grow the other way
+	resize: (width: number, height: number?, corner: Vector2?) -> (),
+	reset: () -> (), -- its place and size
+}
 export type Overlays = {
+	Entries: { Entry },
+	Peek: (entry: Entry?) -> (), -- shows this one even if it is hidden
+	HideGuides: () -> (),
 	Add: (options: Options) -> Look,
 	AddPerformance: (options: First?) -> Look,
 	-- One look for all. What is changed here counts for every overlay, until it is changed on one.
@@ -160,12 +175,12 @@ local LOOK: { [string]: any } = {
 local THEMES = { TextColor = "Text", Background = "Background", BorderColor = "Border", TextOutlineColor = "TextOutline" } -- their names in the theme, if it has them
 
 function Overlays.New(context: Context): Overlays
-	type Entry = { overlay: Look, layout: () -> (), update: () -> (), visible: () -> boolean, frame: Frame }
 	local entries: { Entry } = {}
 	local list = context.container:FindFirstChildOfClass("UIListLayout") :: UIListLayout
 	local timer: thread? = nil
 	local frames: RBXScriptConnection? = nil
 	local performance_: Entry? = nil
+	local peeked: Entry? = nil
 	local count, total, worst = 0, 0, 0 -- frames since the last tick
 
 	local function update()
@@ -215,6 +230,10 @@ function Overlays.New(context: Context): Overlays
 			frames:Disconnect()
 			frames = nil
 		end
+	end
+
+	local function hideGuides()
+		context.guideX.Visible, context.guideY.Visible = false, false
 	end
 
 	local function layoutAll()
@@ -332,11 +351,12 @@ function Overlays.New(context: Context): Overlays
 		ui.Frame.Parent = context.container
 
 		local overlay: Look
+		local entry: Entry
 		local function get(key: string): any
 			return read(key, { state, shared }, defaults)
 		end
 		local function visible(): boolean
-			return get("show") and (context.isOpen() or get("pin"))
+			return peeked == entry or (get("show") and (context.isOpen() or get("pin")))
 		end
 		local function specOf(style: string, from: string): Shades.Spec?
 			return context.shades.Spec(get(style), THEMES[from], get(from), get(`{from}2`))
@@ -390,11 +410,7 @@ function Overlays.New(context: Context): Overlays
 		end, function()
 			set("show", false)
 		end)
-		context.draggable(ui.Frame, ui.Frame, function(at)
-			return context.isOpen() and not (ui.Resize.Visible and Builder.Covers(ui.Resize, at))
-		end, function(point)
-			state.x, state.y = point.x, point.y
-		end, function(point)
+		local function snapped(point: Config.Point): Config.Point
 			if not context.snaps() then
 				return point -- the setting can't change during a drag, so no line shows
 			end
@@ -413,12 +429,28 @@ function Overlays.New(context: Context): Overlays
 			context.guideX.Position = UDim2.fromOffset(math.min(lineX or 0, screen.X - 1), 0)
 			context.guideY.Position = UDim2.fromOffset(0, math.min(lineY or 0, screen.Y - 1))
 			return { x = x, y = y }
-		end, function(on)
+		end
+		context.draggable(ui.Frame, ui.Frame, function(at)
+			return context.isOpen() and not (ui.Resize.Visible and Builder.Covers(ui.Resize, at))
+		end, function(point)
+			state.x, state.y = point.x, point.y
+		end, snapped, function(on)
 			context.setAside(on)
 			if not on then
-				context.guideX.Visible, context.guideY.Visible = false, false
+				hideGuides()
 			end
 		end)
+		local function resize(width: number, height: number?, corner: Vector2?)
+			local grows = list.HorizontalAlignment == Enum.HorizontalAlignment.Left and list.VerticalAlignment == Enum.VerticalAlignment.Top
+			if corner and not grows and not state.x then
+				-- Lined up from the right or the bottom, it would grow away from the mouse
+				state.x, state.y = corner.X, corner.Y
+			end
+			set("Width", Config.CleanOverlay("Width", width))
+			if height then
+				set("Height", Config.CleanOverlay("Height", height))
+			end
+		end
 		local pressedAt = -math.huge
 		ui.Resize.InputBegan:Connect(function(input)
 			if not context.isPress(input) then
@@ -433,16 +465,8 @@ function Overlays.New(context: Context): Overlays
 			local corner = ui.Frame.AbsolutePosition - context.gui.AbsolutePosition
 			context.startDrag(input, function(position)
 				local by = position - from
-				local grows = list.HorizontalAlignment == Enum.HorizontalAlignment.Left and list.VerticalAlignment == Enum.VerticalAlignment.Top
-				if not grows and not state.x and by.Magnitude >= Config.Theme.Size.DragStart then
-					-- Lined up from the right or the bottom, it would grow away from the mouse
-					state.x, state.y = corner.X, corner.Y
-				end
 				taller = taller or math.abs(by.Y) >= Config.Theme.Size.DragStart -- else its height goes on fitting the text
-				set("Width", Config.CleanOverlay("Width", start.X + by.X))
-				if taller then
-					set("Height", Config.CleanOverlay("Height", start.Y + by.Y))
-				end
+				resize(start.X + by.X, if taller then start.Y + by.Y else nil, if by.Magnitude >= Config.Theme.Size.DragStart then corner else nil)
 			end)
 		end)
 		local function paintControls()
@@ -457,10 +481,27 @@ function Overlays.New(context: Context): Overlays
 		context.skin(ui.Frame)
 		paintPin()
 
-		local entry: Entry = {
+		entry = {
 			overlay = overlay,
 			frame = ui.Frame,
 			visible = visible,
+			where = function()
+				if ui.Frame.Parent == context.container then
+					return ui.Frame.AbsolutePosition - context.gui.AbsolutePosition
+				end
+				return Vector2.new(ui.Frame.Position.X.Offset, ui.Frame.Position.Y.Offset)
+			end,
+			move = function(to: Vector2, snap: boolean)
+				local point = { x = to.X, y = to.Y }
+				context.place(ui.Frame, if snap then snapped(point) else point)
+				state.x, state.y = ui.Frame.Position.X.Offset, ui.Frame.Position.Y.Offset
+				context.save()
+			end,
+			resize = resize,
+			reset = function()
+				state.x, state.y, state.Width, state.Height = nil, nil, nil, nil
+				changed()
+			end,
 			layout = function()
 				local open = context.isOpen()
 				ui.Frame.Visible = visible()
@@ -507,6 +548,12 @@ function Overlays.New(context: Context): Overlays
 	end
 
 	overlays = {
+		Entries = entries,
+		Peek = function(entry)
+			peeked = entry
+			layoutAll()
+		end,
+		HideGuides = hideGuides,
 		Changed = nil :: (() -> ())?,
 		Add = function(options)
 			local entry = add(options)

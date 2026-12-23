@@ -4,7 +4,7 @@ local HttpService = game:GetService("HttpService")
 
 local Shades = require("./Shades")
 
-local Config = { Version = "1.37.1" }
+local Config = { Version = "1.38.0" }
 
 local function palette(hex: { [string]: string }): { [string]: Color3 }
 	local colors = {}
@@ -64,6 +64,7 @@ Config.Theme = {
 		Toast = 300,
 		ToastMargin = 16,
 		Overlay = 200,
+		ArrangeBar = 860, -- at most
 		Ring = 2,
 		TabBar = 52,
 		NamedTab = 116, -- a tab's width on a side bar while names are shown
@@ -106,6 +107,8 @@ Config.Theme = {
 	PadDelay = 0.4, -- a held direction repeats after this
 	PadRepeat = 0.09, -- and then this often
 	PadDeadzone = 0.5,
+	PadDrift = 0.2, -- a stick that moves an overlay counts from here
+	PadSpeed = 700, -- pixels a second, for an overlay and a stick pushed all the way
 	ToastTime = 4,
 	ToastMax = 5,
 	LogMax = 500, -- lines, in memory only

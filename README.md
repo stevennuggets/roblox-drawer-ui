@@ -3,7 +3,7 @@
 A slide-in settings drawer for Roblox scripts, ported from [userscript-drawer-ui](https://github.com/stevennuggets/userscript-drawer-ui). One file, loaded with `loadstring`.
 
 ```lua
-local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.37.1/dist/DrawerUI.lua"))()
+local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.38.0/dist/DrawerUI.lua"))()
 
 local Window = DrawerUI:CreateWindow({ Title = "My menu", Store = DrawerUI.FileStore("my-menu") })
 local Main = Window:AddTab({ Name = "Main", Icon = "🏠" })
@@ -145,6 +145,8 @@ Window:AddOverlay({ Name = "Clock", Text = function() return os.date("%X") end, 
 An overlay is a small window over the game. Its text function runs once a second and after every change. Overlays show while the panel is open, and pinned ones (📌) stay when it closes. `Show = false` starts one hidden; `AddPerformanceOverlay` takes everything but `Name` and `Text` too.
 
 While the panel is open, the user drags an overlay to move it. The panel slides out of the way until it is let go. The overlay snaps to the edges and the middle of the screen, and to other overlays, with a line that shows what it is lined up with. With the mouse on it, it shows its buttons and a corner that resizes it (double-click there for its own size). The buttons lie over the text, so nothing moves when the panel opens or closes.
+
+With a gamepad, the Overlays tab has a button "Arrange with the gamepad". The panel slides away, a ring shows the picked overlay, and a bar shows the buttons: LB / RB picks another overlay, also a hidden one, the left stick moves it, the D-pad moves it a bit, the right stick resizes it, A pins, X hides or shows, Y resets its place and size, and B goes back to the panel.
 
 In the Overlays tab, the user changes the look of all overlays at once, also of ones the script adds later, or of the one picked at "Change the look of". The last change counts. Saved looks are the same in all scripts. What an overlay starts with:
 
@@ -367,7 +369,7 @@ My script:
 Every built-in tab, with one control as an example. Fill in the tabs in the middle.
 
 ```lua
-local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.37.1/dist/DrawerUI.lua"))()
+local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.38.0/dist/DrawerUI.lua"))()
 
 local Window = DrawerUI:CreateWindow({
 	Title = "My script", -- unique per script: running it again replaces the window with this title
@@ -503,6 +505,7 @@ Settings saved by the other library aren't read. The user sets them once more, o
 
 A script keeps the version in its loadstring line until you change that line. From 1.6 or older, that line has `main` in it and always loads the newest version: replace it with the template's. When you update, check these:
 
+- **1.38:** none. New: moving, resizing, pinning and hiding overlays with a gamepad. The menu keeps X and Y from the game while that is on.
 - **1.37.1:** none. New: a saved theme called Default, which is the usual look.
 - **1.37:** none. New: a background image for the panel, and saved themes that work in every script.
 - **1.36.3:** none. Fix: after picking from a dropdown, a gamepad stays on it.
@@ -554,6 +557,7 @@ A script keeps the version in its loadstring line until you change that line. Fr
 - `src/Keys.luau`: what opens the panel, what it keeps from the game, keybinds and recording them
 - `src/Shades.luau`: gradients, rainbows and text outlines
 - `src/Overlays.luau`: the small windows over the game
+- `src/Arrange.luau`: arranging them with a gamepad
 - `src/Messages.luau`: toasts and questions
 - `src/Logs.luau`: the log and its viewers
 - `src/Profiles.luau`: switching, export and import

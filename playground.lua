@@ -1,6 +1,6 @@
 -- Try every control. Click the button top right or press Insert to open. Changes nothing in the game; every change is written to the Logs tab.
 -- Run: loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/main/playground.lua"))()
-local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.37.1/dist/DrawerUI.lua"))()
+local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.38.0/dist/DrawerUI.lua"))()
 local HttpService = game:GetService("HttpService")
 local Players = game:GetService("Players")
 
@@ -73,7 +73,7 @@ Text:AddBox({
 -- Small windows over the game: drag them while the panel is open; 📌 keeps one when it closes
 local count = 0
 local Demo = Window:AddTab({ Name = "Overlay demo", Icon = "🔲" })
-Demo:AddLabel("Changes \"My overlay\" on the screen. Press 📌 on it, then close this panel: it stays. Show, hide and pin all of them in the Overlays tab 📊.")
+Demo:AddLabel("Changes \"My overlay\" on the screen. Press 📌 on it, then close this panel: it stays. Show, hide and pin all of them in the Overlays tab 📊. With a gamepad, press \"Arrange with the gamepad\" there.")
 local OverlayText = Demo:AddTextbox({ Name = "Text in the overlay", MaxLength = 80, Default = "Hello from my script", Flag = "overlayText" })
 Demo:AddButton({ Name = "Count up", Callback = function() count += 1 end })
 Window:AddPerformanceOverlay()

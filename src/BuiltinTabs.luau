@@ -364,6 +364,8 @@ function BuiltinTabs.Overlays(
 	look: Look,
 	defaults: Look,
 	overlays: Overlays.Overlays,
+	onPad: () -> boolean, -- a gamepad is used
+	arrange: () -> (), -- moves the overlays with it
 	toast: (message: string, level: string?, seconds: number?) -> ()
 ): (overlay: Overlays.Look) -> ()
 	local all = overlays.All
@@ -393,7 +395,19 @@ function BuiltinTabs.Overlays(
 	end
 	overlays.Changed = refresh
 
-	tab:AddLabel("Drag an overlay to move it, or its corner to resize it. Pinned ones stay on the screen when you close this menu.")
+	tab:AddLabel(function()
+		return if onPad()
+			then "Pinned overlays stay on the screen when you close this menu."
+			else "Drag an overlay to move it, or its corner to resize it. Pinned ones stay on the screen when you close this menu."
+	end)
+	tab:AddButton({
+		Name = "Arrange with the gamepad",
+		Info = "Move, resize, pin and hide the overlays right on the screen",
+		Hidden = function()
+			return not onPad() or #overlays.Entries == 0
+		end,
+		Callback = arrange,
+	})
 	local list = tab:AddGroup({ Name = "Show and pin", Open = true })
 	tab:AddToggle(field(look, defaults, "SnapOverlays", function() end, { -- read while one is dragged
 		Name = "Snap into place",
