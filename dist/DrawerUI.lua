@@ -376,7 +376,7 @@ local Config = (function()
 local HttpService = game:GetService("HttpService")
 
 
-local Config = { Version = "1.41.0" }
+local Config = { Version = "1.42.0" }
 
 local function palette(hex: { [string]: string }): { [string]: Color3 }
 	local colors = {}
@@ -3806,6 +3806,7 @@ type Context = {
 	stepTab: (by: number) -> (),
 	hasFavorites: () -> boolean, -- there is a tab for them
 	favorite: () -> (), -- adds the control the gamepad is on, or removes it
+	remover: () -> (() -> ())?, -- removes the shortcut the gamepad is on. nil if there is none, or it is being chosen
 	focusTab: () -> (), -- puts the gamepad on the current tab's controls
 }
 type Keys = {
@@ -3840,7 +3841,7 @@ local PAD_KEYS = {
 	Enum.KeyCode.Thumbstick2,
 	Enum.KeyCode.ButtonL3,
 	Enum.KeyCode.ButtonR3,
-	-- Only for arranging the overlays, and X for favorites, else they are the game's
+	-- Only for arranging the overlays, X for favorites and Y for removing a shortcut, else they are the game's
 	Enum.KeyCode.ButtonX,
 	Enum.KeyCode.ButtonY,
 }
@@ -4058,7 +4059,9 @@ function Keys.New(context: Context): Keys
 		end
 		local arranging = context.arrange.Active()
 		local favors = key == Enum.KeyCode.ButtonX and pad.Active() and context.hasFavorites()
-		if (key == Enum.KeyCode.ButtonX or key == Enum.KeyCode.ButtonY) and not arranging and not favors then
+		-- Taken: it removed one, and now it is let go
+		local removes = key == Enum.KeyCode.ButtonY and pad.Active() and (context.remover() ~= nil or shared_.DrawerUITaken == key)
+		if (key == Enum.KeyCode.ButtonX or key == Enum.KeyCode.ButtonY) and not arranging and not favors and not removes then
 			return Enum.ContextActionResult.Pass
 		end
 		if isStick and not rested[key] then
@@ -4093,6 +4096,11 @@ function Keys.New(context: Context): Keys
 		elseif begin and key == Enum.KeyCode.ButtonX then
 			if not context.asking() then
 				context.favorite()
+			end
+		elseif begin and key == Enum.KeyCode.ButtonY then
+			local remove = context.remover()
+			if remove then
+				remove()
 			end
 		elseif begin and not context.asking() then
 			context.stepTab(if key == Enum.KeyCode.ButtonL1 then -1 else 1)
@@ -7856,6 +7864,12 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		end,
 	})
 	local drawBar = icons.Row(shell.Hints, Theme.Size.HintPicture)
+	local removers: { [GuiObject]: () -> (() -> ())? } = {} -- by a shortcut's box, see Keys.Context
+	local function remover(): (() -> ())?
+		local object = pad.Focused()
+		local get = if object then removers[object] else nil
+		return if get then get() else nil
+	end
 	local function drawHints()
 		local hints: { Icons.Hint } = {}
 		-- aim: a floating window only listens to it while it is in use, so it is dimmed the rest of the time
@@ -7866,6 +7880,9 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		if onPad then
 			hint("DPad", "Move", true)
 			hint("ButtonA", "Select", true)
+			if remover() then
+				hint("ButtonY", "Remove", true)
+			end
 			if favorites then
 				hint("ButtonX", "Favorite", true)
 			end
@@ -7932,6 +7949,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 			sounds.Play("Hover")
 			shell.Ring.BackgroundColor3 = Color3.new(1, 1, 1)
 			put(shell.Ring, "BackgroundColor3", "Accent", Theme.Tween.Fade)
+			drawHints()
 		end,
 	})
 
@@ -8263,6 +8281,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 			return favorites ~= nil
 		end,
 		favorite = favoriteFocused,
+		remover = remover,
 		focusTab = function()
 			for _, tab in tabs do
 				if tab.name == currentTab then
@@ -9213,8 +9232,23 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 						lightKey(false)
 						recording = false
 						target:Set(combo or target:Get())
+						drawHints()
 					end)
+					drawHints()
 				end)
+				if padElement and not panel then -- without the panel's own, a gamepad couldn't open it any more
+					local shortcut = padElement
+					removers[ui.Button] = function(): (() -> ())?
+						if recording or shortcut:Get() == "None" then
+							return nil
+						end
+						return function()
+							sounds.Play("Click")
+							shortcut:Set("None")
+							drawHints()
+						end
+					end
+				end
 				local held: { Keys.Key }? = nil
 				if not panel then
 					keys.Add({
@@ -9247,6 +9281,9 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 					local text = `Click, then press {takes} Backspace clears it.`
 					if gamepad then
 						text ..= " While you use a gamepad, this is its button instead: one, or several pressed together."
+						if not panel then
+							text ..= " Y or Triangle removes it."
+						end
 						if panel then
 							text ..= " A button the panel uses, such as A or the D-pad, only works together with another."
 						end

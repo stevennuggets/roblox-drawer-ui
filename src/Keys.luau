@@ -42,6 +42,7 @@ export type Context = {
 	stepTab: (by: number) -> (),
 	hasFavorites: () -> boolean, -- there is a tab for them
 	favorite: () -> (), -- adds the control the gamepad is on, or removes it
+	remover: () -> (() -> ())?, -- removes the shortcut the gamepad is on. nil if there is none, or it is being chosen
 	focusTab: () -> (), -- puts the gamepad on the current tab's controls
 }
 export type Keys = {
@@ -76,7 +77,7 @@ local PAD_KEYS = {
 	Enum.KeyCode.Thumbstick2,
 	Enum.KeyCode.ButtonL3,
 	Enum.KeyCode.ButtonR3,
-	-- Only for arranging the overlays, and X for favorites, else they are the game's
+	-- Only for arranging the overlays, X for favorites and Y for removing a shortcut, else they are the game's
 	Enum.KeyCode.ButtonX,
 	Enum.KeyCode.ButtonY,
 }
@@ -294,7 +295,9 @@ function Keys.New(context: Context): Keys
 		end
 		local arranging = context.arrange.Active()
 		local favors = key == Enum.KeyCode.ButtonX and pad.Active() and context.hasFavorites()
-		if (key == Enum.KeyCode.ButtonX or key == Enum.KeyCode.ButtonY) and not arranging and not favors then
+		-- Taken: it removed one, and now it is let go
+		local removes = key == Enum.KeyCode.ButtonY and pad.Active() and (context.remover() ~= nil or shared_.DrawerUITaken == key)
+		if (key == Enum.KeyCode.ButtonX or key == Enum.KeyCode.ButtonY) and not arranging and not favors and not removes then
 			return Enum.ContextActionResult.Pass
 		end
 		if isStick and not rested[key] then
@@ -329,6 +332,11 @@ function Keys.New(context: Context): Keys
 		elseif begin and key == Enum.KeyCode.ButtonX then
 			if not context.asking() then
 				context.favorite()
+			end
+		elseif begin and key == Enum.KeyCode.ButtonY then
+			local remove = context.remover()
+			if remove then
+				remove()
 			end
 		elseif begin and not context.asking() then
 			context.stepTab(if key == Enum.KeyCode.ButtonL1 then -1 else 1)
