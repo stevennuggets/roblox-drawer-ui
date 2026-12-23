@@ -148,6 +148,8 @@ do -- properties that tell when they change
 	end })
 end
 local gui = { GetGuiInset = function() return roblox.Vector2.new(0, 58), roblox.Vector2.zero end, MenuOpened = signal(), ReducedMotionEnabled = false, GuiNavigationEnabled = true }
+local vr = { VREnabled = false, LaserPointer = roblox.Enum.VRLaserPointerMode.Pointer, changed = signal() }
+vr.GetPropertyChangedSignal = function() return vr.changed end
 local run_ = { RenderStepped = signal() }
 local chat = { IsFocused = false } -- Roblox's own chat box
 local services = {
@@ -158,6 +160,7 @@ local services = {
 		done(image, if self.broken[image] then Enum.AssetFetchStatus.Failure else Enum.AssetFetchStatus.Success)
 	end },
 	RunService = run_,
+	VRService = vr,
 	TextService = { GetTextSize = function(_, text, size) return roblox.Vector2.new(#text * 10, size) end },
 	Stats = { GetTotalMemoryUsageMb = function() return 1234 end },
 	GuiService = gui,
@@ -269,5 +272,5 @@ end
 
 return {
 	env = env, services = services, root = root, bound = bound, input = input, gui = gui, frame = run_.RenderStepped, files = files, printed = printed,
-	loudness = loudness, played = played, chat = chat, genv = genv, run = run, key = key, click = click, open = open, within = within, hintsIn = hintsIn, is = is, test = test,
+	loudness = loudness, played = played, chat = chat, vr = vr, genv = genv, run = run, key = key, click = click, open = open, within = within, hintsIn = hintsIn, is = is, test = test,
 }

@@ -7,6 +7,7 @@ local Config = require("./Config")
 local Gamepad = require("./Gamepad")
 local Icons = require("./Icons")
 local Overlays = require("./Overlays")
+local VR = require("./VR")
 
 local Theme = Config.Theme
 
@@ -70,7 +71,9 @@ function Arrange.New(context: Context): Arrange
 			hint("ButtonL1 / ButtonR1", "Next overlay")
 		end
 		hint("Thumbstick1", "Move")
-		hint("DPad", "Move a bit")
+		if not VR.On() then
+			hint("DPad", "Move a bit")
+		end
 		hint("Thumbstick2", "Resize")
 		hint("ButtonA", if pinned then "Unpin" else "Pin")
 		hint("ButtonX", if shown then "Hide" else "Show")

@@ -11,6 +11,7 @@ local Arrange = require("./Arrange")
 local Builder = require("./Builder")
 local Config = require("./Config")
 local Gamepad = require("./Gamepad")
+local VR = require("./VR")
 
 local Theme = Config.Theme
 
@@ -122,7 +123,13 @@ local function isTyping(): boolean
 	return chat ~= nil and chat.IsFocused
 end
 
+-- Roblox may say that a VR controller's buttons are never down, though it tells when they are pressed and let go
+local heldInVR: { [Enum.KeyCode]: boolean } = {}
+
 local function isDown(key: Enum.KeyCode): boolean
+	if heldInVR[key] then
+		return true
+	end
 	for _, id in UserInputService:GetConnectedGamepads() do
 		if UserInputService:IsGamepadButtonDown(id, key) then
 			return true
@@ -150,7 +157,7 @@ local function padMatch(combo: string, input: InputObject): number
 		return 0
 	end
 	for _, button in buttons do
-		if button ~= input.KeyCode and not UserInputService:IsGamepadButtonDown(input.UserInputType, button) then
+		if button ~= input.KeyCode and not heldInVR[button] and not UserInputService:IsGamepadButtonDown(input.UserInputType, button) then
 			return 0
 		end
 	end
@@ -528,10 +535,11 @@ function Keys.New(context: Context): Keys
 		end, false, PRIORITY, key)
 	end
 	local function bindPad()
-		if not context.gamepad or rank.pad == look.PadToggle then
+		local combo = VR.PadToggle(look.PadToggle)
+		if not context.gamepad or rank.pad == combo then
 			return
 		end
-		rank.pad = look.PadToggle
+		rank.pad = combo
 		ContextActionService:UnbindAction(padAction)
 		openButtons = Config.PadButtonsOf(rank.pad)
 		if #openButtons == 0 then
@@ -555,6 +563,7 @@ function Keys.New(context: Context): Keys
 		RunService.RenderStepped:Connect(poll),
 		UserInputService.InputBegan:Connect(function(input, processed)
 			if isGamepad(input) then
+				heldInVR[input.KeyCode] = VR.On() or nil
 				-- Not by whether it was processed: games often use these buttons themselves
 				if not recording and shared_.DrawerUITaken ~= input.KeyCode then
 					pressPad(input)
@@ -587,6 +596,7 @@ function Keys.New(context: Context): Keys
 		end),
 		UserInputService.InputEnded:Connect(function(input)
 			local key = keyOf(input)
+			heldInVR[key :: any] = nil
 			if shared_.DrawerUITaken == key then
 				shared_.DrawerUITaken = nil
 			end
@@ -598,10 +608,12 @@ function Keys.New(context: Context): Keys
 			end
 		end),
 		UserInputService.GamepadDisconnected:Connect(function()
+			table.clear(heldInVR)
 			pad.Stop() -- a direction that was held would go on
 			release()
 		end),
 		UserInputService.WindowFocusReleased:Connect(function() -- let go in another program, a key sends nothing here
+			table.clear(heldInVR)
 			release()
 		end),
 	}

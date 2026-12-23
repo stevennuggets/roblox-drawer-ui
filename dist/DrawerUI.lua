@@ -1,4 +1,55 @@
 -- Generated from src/ by build.mjs, don't edit
+local VR = (function()
+-- What is different with a VR headset. Roblox shows every menu on one board that floats in front of the player, and its
+-- laser works there like a mouse. The controllers send the buttons of a gamepad.
+local GuiService = game:GetService("GuiService")
+local VRService = game:GetService("VRService")
+
+local VR = {}
+
+-- What they are on the controllers. A, B, X and Y have their names on them.
+local NAMES: { [string]: string } = {
+	ButtonL1 = "Left grip",
+	ButtonR1 = "Right grip",
+	ButtonL2 = "Left trigger",
+	ButtonR2 = "Right trigger",
+	ButtonL3 = "Left stick press",
+	ButtonR3 = "Right stick press",
+	DPad = "Left stick", -- moves over the controls too
+}
+
+function VR.On(): boolean
+	return VRService.VREnabled
+end
+
+function VR.Name(button: string): string?
+	return if VR.On() then NAMES[button] else nil
+end
+
+-- The buttons that open the panel. The controllers have no D-pad.
+function VR.PadToggle(combo: string): string
+	return if VR.On() and string.find(combo, "DPad", 1, true) then "ButtonL3+ButtonR3" else combo
+end
+
+-- The player can fold the board away. Roblox's own script (VR/UserGui) brings it back once something is selected.
+function VR.ShowBoard(object: GuiObject)
+	if not VR.On() then
+		return
+	end
+	local service = GuiService :: any
+	pcall(function() -- not every executor may
+		service.SelectedCoreObject = object
+		task.delay(0.1, function()
+			if service.SelectedCoreObject == object then
+				service.SelectedCoreObject = nil
+			end
+		end)
+	end)
+end
+
+return VR
+end)()
+
 local Shades = (function()
 -- Gradients and rainbows, for anything that has a color, and outlines around text.
 local RunService = game:GetService("RunService")
@@ -376,7 +427,7 @@ local Config = (function()
 local HttpService = game:GetService("HttpService")
 
 
-local Config = { Version = "1.48.0" }
+local Config = { Version = "1.49.0" }
 
 local function palette(hex: { [string]: string }): { [string]: Color3 }
 	local colors = {}
@@ -3317,6 +3368,9 @@ function Icons.New(context: Context): Icons
 		return if KINDS.Buttons.sheets[picked] then picked elseif isPlayStation() then "PlayStation 4" else "Xbox One"
 	end
 	local function pictureOf(key: string): Picture?
+		if VR.Name(key) then
+			return nil
+		end
 		local button = MEANS.Buttons[key]
 		if not button then
 			local means = MEANS.Keys[key]
@@ -3336,7 +3390,7 @@ function Icons.New(context: Context): Icons
 	end
 	local function sayOne(button: string): string
 		local special = KINDS.Buttons.sheets[buttonTheme()].says or XBOX
-		return special[button] or WORDS[button] or (string.gsub(button, "^Button", ""))
+		return VR.Name(button) or special[button] or WORDS[button] or (string.gsub(button, "^Button", ""))
 	end
 
 	return {
@@ -3823,10 +3877,11 @@ local Cursor = (function()
 -- Shows and frees the mouse while a panel is open, also in games that hide it or lock it to the middle.
 local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
+local VRService = game:GetService("VRService")
 
 local Cursor = {}
 
-type Rule = { property: string, blocks: (value: any) -> boolean, free: any }
+type Rule = { of: any?, property: string, blocks: (value: any) -> boolean, free: any }
 local RULES: { Rule } = {
 	{
 		-- Shows it whatever the game sets. Only executors may use this one.
@@ -3857,6 +3912,14 @@ local RULES: { Rule } = {
 		end,
 		free = Enum.MouseBehavior.Default,
 	},
+	{
+		of = VRService,
+		property = "LaserPointer", -- what one points with in VR
+		blocks = function(value)
+			return value == Enum.VRLaserPointerMode.Disabled
+		end,
+		free = Enum.VRLaserPointerMode.Pointer,
+	},
 }
 
 -- Each window has its own. When one closes and gives the game's value back, another open one takes it over again.
@@ -3871,10 +3934,11 @@ function Cursor.New(): (hold: boolean) -> ()
 		end
 		if hold then
 			local function free(rule: Rule)
-				local value = input[rule.property]
+				local object = rule.of or input
+				local value = object[rule.property]
 				if rule.blocks(value) then
 					games[rule.property] = value
-					input[rule.property] = rule.free
+					object[rule.property] = rule.free
 				end
 			end
 			-- Many games set these again every frame, and MouseIconEnabled doesn't tell when it changes
@@ -3892,9 +3956,9 @@ function Cursor.New(): (hold: boolean) -> ()
 			end
 			table.clear(connections)
 			for _, rule in RULES do
-				local value = games[rule.property]
-				if value ~= nil and input[rule.property] == rule.free then -- else it was changed since
-					input[rule.property] = value
+				local object, value = rule.of or input, games[rule.property]
+				if value ~= nil and object[rule.property] == rule.free then -- else it was changed since
+					object[rule.property] = value
 				end
 			end
 			table.clear(games)
@@ -4337,7 +4401,13 @@ local function isTyping(): boolean
 	return chat ~= nil and chat.IsFocused
 end
 
+-- Roblox may say that a VR controller's buttons are never down, though it tells when they are pressed and let go
+local heldInVR: { [Enum.KeyCode]: boolean } = {}
+
 local function isDown(key: Enum.KeyCode): boolean
+	if heldInVR[key] then
+		return true
+	end
 	for _, id in UserInputService:GetConnectedGamepads() do
 		if UserInputService:IsGamepadButtonDown(id, key) then
 			return true
@@ -4365,7 +4435,7 @@ local function padMatch(combo: string, input: InputObject): number
 		return 0
 	end
 	for _, button in buttons do
-		if button ~= input.KeyCode and not UserInputService:IsGamepadButtonDown(input.UserInputType, button) then
+		if button ~= input.KeyCode and not heldInVR[button] and not UserInputService:IsGamepadButtonDown(input.UserInputType, button) then
 			return 0
 		end
 	end
@@ -4743,10 +4813,11 @@ function Keys.New(context: Context): Keys
 		end, false, PRIORITY, key)
 	end
 	local function bindPad()
-		if not context.gamepad or rank.pad == look.PadToggle then
+		local combo = VR.PadToggle(look.PadToggle)
+		if not context.gamepad or rank.pad == combo then
 			return
 		end
-		rank.pad = look.PadToggle
+		rank.pad = combo
 		ContextActionService:UnbindAction(padAction)
 		openButtons = Config.PadButtonsOf(rank.pad)
 		if #openButtons == 0 then
@@ -4770,6 +4841,7 @@ function Keys.New(context: Context): Keys
 		RunService.RenderStepped:Connect(poll),
 		UserInputService.InputBegan:Connect(function(input, processed)
 			if isGamepad(input) then
+				heldInVR[input.KeyCode] = VR.On() or nil
 				-- Not by whether it was processed: games often use these buttons themselves
 				if not recording and shared_.DrawerUITaken ~= input.KeyCode then
 					pressPad(input)
@@ -4802,6 +4874,7 @@ function Keys.New(context: Context): Keys
 		end),
 		UserInputService.InputEnded:Connect(function(input)
 			local key = keyOf(input)
+			heldInVR[key :: any] = nil
 			if shared_.DrawerUITaken == key then
 				shared_.DrawerUITaken = nil
 			end
@@ -4813,10 +4886,12 @@ function Keys.New(context: Context): Keys
 			end
 		end),
 		UserInputService.GamepadDisconnected:Connect(function()
+			table.clear(heldInVR)
 			pad.Stop() -- a direction that was held would go on
 			release()
 		end),
 		UserInputService.WindowFocusReleased:Connect(function() -- let go in another program, a key sends nothing here
+			table.clear(heldInVR)
 			release()
 		end),
 	}
@@ -5023,6 +5098,9 @@ end
 -- The middle of the whole screen, from top to bottom. The panel's own area starts below Roblox's top bar.
 local function middleOf(height: number): number
 	local camera = workspace.CurrentCamera
+	if VR.On() then
+		return height / 2 -- the camera's size is that of the headset, not of the board the menus are on
+	end
 	local whole = if camera then camera.ViewportSize.Y else height
 	return if whole > height then whole / 2 - GuiService:GetGuiInset().Y else height / 2
 end
@@ -5557,7 +5635,9 @@ function Arrange.New(context: Context): Arrange
 			hint("ButtonL1 / ButtonR1", "Next overlay")
 		end
 		hint("Thumbstick1", "Move")
-		hint("DPad", "Move a bit")
+		if not VR.On() then
+			hint("DPad", "Move a bit")
+		end
 		hint("Thumbstick2", "Resize")
 		hint("ButtonA", if pinned then "Unpin" else "Pin")
 		hint("ButtonX", if shown then "Hide" else "Show")
@@ -7156,6 +7236,7 @@ local GuiService = game:GetService("GuiService")
 local TextService = game:GetService("TextService")
 local TweenService = game:GetService("TweenService")
 local UserInputService = game:GetService("UserInputService")
+local VRService = game:GetService("VRService")
 
 
 local Theme = Config.Theme
@@ -8297,7 +8378,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		local function hint(keys: string, does: string, aim: boolean)
 			table.insert(hints, { keys = keys, does = does, faint = aim and not aimed() and not pad.Active() })
 		end
-		local onPad = pad.Active()
+		local onPad = pad.Active() or VR.On() -- there is no keyboard in VR, also not while one uses the laser
 		if onPad then
 			hint("DPad", "Move", true)
 			hint("ButtonA", "Select", true)
@@ -8315,7 +8396,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		hint(if onPad then "ButtonB" else "Esc", if onPad and messages.Staying() then "Clear message" else "Close", true)
 		if onPad then
 			if look.PadToggle ~= "None" then
-				hint(string.gsub(look.PadToggle, "%+", " + "), "Open / close", false)
+				hint(string.gsub(VR.PadToggle(look.PadToggle), "%+", " + "), "Open / close", false)
 			end
 		elseif look.ToggleKey ~= "None" then
 			hint(string.gsub(look.ToggleKey, "%+", " + "), "Open / close", false)
@@ -8649,6 +8730,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		local dimmed = if drawer.Visible then dim.BackgroundTransparency else 1
 		if open then
 			applyLayout() -- the screen may have changed size
+			VR.ShowBoard(shell.Close)
 			keys.Hold(true)
 			setScrolling(true)
 		else
@@ -8869,6 +8951,9 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 	gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(applyLayout)
 
 	local connections = {
+		VRService:GetPropertyChangedSignal("VREnabled"):Connect(function()
+			applyLook() -- other buttons open it, with other names
+		end),
 		UserInputService.InputBegan:Connect(function(input)
 			if isCtrl(input) and isOpen and columns() then
 				setScrolling(false) -- Ctrl + wheel goes sideways, so the pane under the mouse must hold still
@@ -9619,12 +9704,13 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 				local drawKeys = icons.Row(ui.Pictures, Theme.Size.HintPicture)
 				local recording = false
 				local function paint()
-					local onPad = pad.Active()
-					local combo = if onPad then padText else keyText
+					local onPad = pad.Active() or VR.On()
+					local padCombo = if panel then VR.PadToggle(padText) else padText
+					local combo = if onPad then padCombo else keyText
 					local pictures = not recording and drawKeys({ { keys = string.gsub(combo, "%+", " + ") } })
 					ui.Pictures.Visible = pictures
 					if not recording then
-						ui.Button.Text = if pictures then "" elseif onPad then icons.Say(padText) else keyText
+						ui.Button.Text = if pictures then "" elseif onPad then icons.Say(padCombo) else keyText
 					end
 				end
 				table.insert(padPainters, paint)
@@ -9660,7 +9746,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 						return
 					end
 					keys.StopRecording(nil)
-					local onPad = padElement ~= nil and pad.Active()
+					local onPad = padElement ~= nil and (pad.Active() or VR.On())
 					local target = if onPad then padElement :: Element<string> else element
 					recording = true
 					paint()

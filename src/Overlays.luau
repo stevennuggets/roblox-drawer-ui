@@ -8,6 +8,7 @@ local Stats = game:GetService("Stats")
 local Builder = require("./Builder")
 local Config = require("./Config")
 local Shades = require("./Shades")
+local VR = require("./VR")
 
 local Overlays = {}
 
@@ -145,6 +146,9 @@ end
 -- The middle of the whole screen, from top to bottom. The panel's own area starts below Roblox's top bar.
 local function middleOf(height: number): number
 	local camera = workspace.CurrentCamera
+	if VR.On() then
+		return height / 2 -- the camera's size is that of the headset, not of the board the menus are on
+	end
 	local whole = if camera then camera.ViewportSize.Y else height
 	return if whole > height then whole / 2 - GuiService:GetGuiInset().Y else height / 2
 end

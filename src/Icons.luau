@@ -7,6 +7,7 @@ local UserInputService = game:GetService("UserInputService")
 local Builder = require("./Builder")
 local Config = require("./Config")
 local Images = require("./Images")
+local VR = require("./VR")
 
 local Icons = {}
 
@@ -351,6 +352,9 @@ function Icons.New(context: Context): Icons
 		return if KINDS.Buttons.sheets[picked] then picked elseif isPlayStation() then "PlayStation 4" else "Xbox One"
 	end
 	local function pictureOf(key: string): Picture?
+		if VR.Name(key) then
+			return nil
+		end
 		local button = MEANS.Buttons[key]
 		if not button then
 			local means = MEANS.Keys[key]
@@ -370,7 +374,7 @@ function Icons.New(context: Context): Icons
 	end
 	local function sayOne(button: string): string
 		local special = KINDS.Buttons.sheets[buttonTheme()].says or XBOX
-		return special[button] or WORDS[button] or (string.gsub(button, "^Button", ""))
+		return VR.Name(button) or special[button] or WORDS[button] or (string.gsub(button, "^Button", ""))
 	end
 
 	return {

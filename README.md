@@ -3,7 +3,7 @@
 A slide-in settings drawer for Roblox scripts, ported from [userscript-drawer-ui](https://github.com/stevennuggets/userscript-drawer-ui). One file, loaded with `loadstring`.
 
 ```lua
-local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.48.0/dist/DrawerUI.lua"))()
+local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.49.0/dist/DrawerUI.lua"))()
 
 local Window = DrawerUI:CreateWindow({ Title = "My menu", Store = DrawerUI.FileStore("my-menu") })
 local Main = Window:AddTab({ Name = "Main", Icon = "🏠" })
@@ -136,6 +136,12 @@ Over a floating window, Q / E, B and Escape only count while the mouse is on it,
 D-pad down + a press of the right stick (R3) opens and closes the panel. To choose other buttons, open Settings with the gamepad and press A on Open / close. With several scripts running, they open the one started last, so give each its own. The D-pad or left stick moves, A selects, B closes, and LB / RB switch tabs. B also cancels a question, and clears the messages that stay before it closes the panel. Y (Triangle) removes the gamepad button of the shortcut it is on, except the one that opens the panel. While you choose new buttons, Y is one of them. On a sound, Y plays it. Left and right change a slider or dropdown; on a range slider, A switches between its two ends. Neither stick moves the character or the camera meanwhile. Roblox's own gamepad navigation is off while the panel is open, and goes on where it was afterwards. The key and the buttons that open the panel also work while a game's menu uses that navigation.
 
 A floating window that was opened with the mouse leaves the gamepad to the game. Open it with the gamepad to control it.
+
+### VR
+
+Nothing to set up. Roblox shows the panel on the board that floats in front of the player, next to the game's own menus, and the laser works like a mouse. The controllers work like a gamepad: a press of both sticks at once opens and closes the panel, as they have no D-pad for the usual buttons. The left stick moves, A selects, B closes, and the grips switch tabs. If the board is folded away, opening the panel asks Roblox to bring it back. If a game hides the laser, it shows while the panel is open.
+
+A `PadToggle` with a D-pad button in it also becomes both sticks in VR. The triggers click with the laser, so don't use them for a `Pad`.
 
 ### Messages and overlays
 
@@ -401,7 +407,7 @@ My script:
 Every built-in tab, with one control as an example. Fill in the tabs in the middle.
 
 ```lua
-local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.48.0/dist/DrawerUI.lua"))()
+local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.49.0/dist/DrawerUI.lua"))()
 
 local Window = DrawerUI:CreateWindow({
 	Title = "My script", -- unique per script: running it again replaces the window with this title
@@ -540,6 +546,7 @@ Settings saved by the other library aren't read. The user sets them once more, o
 
 A script keeps the version in its loadstring line until you change that line. From 1.6 or older, that line has `main` in it and always loads the newest version: replace it with the template's. When you update, check these:
 
+- **1.49:** none. New: works in [VR](#vr). Both sticks pressed at once open it there.
 - **1.48:** none. New: a name that is cut off (`…`) slides by after a second with the mouse or a gamepad on it.
 - **1.47:** none. The 🔊 button of a sound is next to its volume slider.
 - **1.46:** none. Fixes: errors in a `Callback` that runs at the start, and in `OnToggle`, are in the log too; a store that takes long to save can't put older settings over newer ones.
@@ -599,6 +606,7 @@ A script keeps the version in its loadstring line until you change that line. Fr
 - `icons/`: those pictures, see [its credits](icons/CREDITS.md)
 - `src/Builder.luau`: builds the instances
 - `src/BuiltinTabs.luau`: the Layout, Overlays, Profiles, Sounds and Settings tabs
+- `src/VR.luau`: what is different with a VR headset
 - `src/Favorites.luau`: the Favorites tab and the stars
 - `src/LongText.luau`: text that is cut off slides by
 - `src/Cursor.luau`: shows and frees the mouse while a panel is open

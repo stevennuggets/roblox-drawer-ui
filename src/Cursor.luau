@@ -2,10 +2,11 @@
 -- Shows and frees the mouse while a panel is open, also in games that hide it or lock it to the middle.
 local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
+local VRService = game:GetService("VRService")
 
 local Cursor = {}
 
-type Rule = { property: string, blocks: (value: any) -> boolean, free: any }
+type Rule = { of: any?, property: string, blocks: (value: any) -> boolean, free: any }
 local RULES: { Rule } = {
 	{
 		-- Shows it whatever the game sets. Only executors may use this one.
@@ -36,6 +37,14 @@ local RULES: { Rule } = {
 		end,
 		free = Enum.MouseBehavior.Default,
 	},
+	{
+		of = VRService,
+		property = "LaserPointer", -- what one points with in VR
+		blocks = function(value)
+			return value == Enum.VRLaserPointerMode.Disabled
+		end,
+		free = Enum.VRLaserPointerMode.Pointer,
+	},
 }
 
 -- Each window has its own. When one closes and gives the game's value back, another open one takes it over again.
@@ -50,10 +59,11 @@ function Cursor.New(): (hold: boolean) -> ()
 		end
 		if hold then
 			local function free(rule: Rule)
-				local value = input[rule.property]
+				local object = rule.of or input
+				local value = object[rule.property]
 				if rule.blocks(value) then
 					games[rule.property] = value
-					input[rule.property] = rule.free
+					object[rule.property] = rule.free
 				end
 			end
 			-- Many games set these again every frame, and MouseIconEnabled doesn't tell when it changes
@@ -71,9 +81,9 @@ function Cursor.New(): (hold: boolean) -> ()
 			end
 			table.clear(connections)
 			for _, rule in RULES do
-				local value = games[rule.property]
-				if value ~= nil and input[rule.property] == rule.free then -- else it was changed since
-					input[rule.property] = value
+				local object, value = rule.of or input, games[rule.property]
+				if value ~= nil and object[rule.property] == rule.free then -- else it was changed since
+					object[rule.property] = value
 				end
 			end
 			table.clear(games)

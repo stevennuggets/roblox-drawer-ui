@@ -6,6 +6,7 @@ local GuiService = game:GetService("GuiService")
 local TextService = game:GetService("TextService")
 local TweenService = game:GetService("TweenService")
 local UserInputService = game:GetService("UserInputService")
+local VRService = game:GetService("VRService")
 
 local Arrange = require("./Arrange")
 local AutoLoad = require("./AutoLoad")
@@ -25,6 +26,7 @@ local Overlays = require("./Overlays")
 local Profiles = require("./Profiles")
 local Shades = require("./Shades")
 local Sounds = require("./Sounds")
+local VR = require("./VR")
 
 local Theme = Config.Theme
 local isPress = Keys.IsPress
@@ -1165,7 +1167,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		local function hint(keys: string, does: string, aim: boolean)
 			table.insert(hints, { keys = keys, does = does, faint = aim and not aimed() and not pad.Active() })
 		end
-		local onPad = pad.Active()
+		local onPad = pad.Active() or VR.On() -- there is no keyboard in VR, also not while one uses the laser
 		if onPad then
 			hint("DPad", "Move", true)
 			hint("ButtonA", "Select", true)
@@ -1183,7 +1185,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		hint(if onPad then "ButtonB" else "Esc", if onPad and messages.Staying() then "Clear message" else "Close", true)
 		if onPad then
 			if look.PadToggle ~= "None" then
-				hint(string.gsub(look.PadToggle, "%+", " + "), "Open / close", false)
+				hint(string.gsub(VR.PadToggle(look.PadToggle), "%+", " + "), "Open / close", false)
 			end
 		elseif look.ToggleKey ~= "None" then
 			hint(string.gsub(look.ToggleKey, "%+", " + "), "Open / close", false)
@@ -1517,6 +1519,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		local dimmed = if drawer.Visible then dim.BackgroundTransparency else 1
 		if open then
 			applyLayout() -- the screen may have changed size
+			VR.ShowBoard(shell.Close)
 			keys.Hold(true)
 			setScrolling(true)
 		else
@@ -1737,6 +1740,9 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 	gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(applyLayout)
 
 	local connections = {
+		VRService:GetPropertyChangedSignal("VREnabled"):Connect(function()
+			applyLook() -- other buttons open it, with other names
+		end),
 		UserInputService.InputBegan:Connect(function(input)
 			if isCtrl(input) and isOpen and columns() then
 				setScrolling(false) -- Ctrl + wheel goes sideways, so the pane under the mouse must hold still
@@ -2487,12 +2493,13 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 				local drawKeys = icons.Row(ui.Pictures, Theme.Size.HintPicture)
 				local recording = false
 				local function paint()
-					local onPad = pad.Active()
-					local combo = if onPad then padText else keyText
+					local onPad = pad.Active() or VR.On()
+					local padCombo = if panel then VR.PadToggle(padText) else padText
+					local combo = if onPad then padCombo else keyText
 					local pictures = not recording and drawKeys({ { keys = string.gsub(combo, "%+", " + ") } })
 					ui.Pictures.Visible = pictures
 					if not recording then
-						ui.Button.Text = if pictures then "" elseif onPad then icons.Say(padText) else keyText
+						ui.Button.Text = if pictures then "" elseif onPad then icons.Say(padCombo) else keyText
 					end
 				end
 				table.insert(padPainters, paint)
@@ -2528,7 +2535,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 						return
 					end
 					keys.StopRecording(nil)
-					local onPad = padElement ~= nil and pad.Active()
+					local onPad = padElement ~= nil and (pad.Active() or VR.On())
 					local target = if onPad then padElement :: Element<string> else element
 					recording = true
 					paint()
