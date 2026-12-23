@@ -298,7 +298,7 @@ local function savedGroup(
 	local saved = tab:AddGroup({ Name = `Saved {what}s`, Info = "They work in every script that has this menu" })
 	local read, first = pcall(readAll)
 	if not read then -- the script must go on without them
-		warn(`DrawerUI: couldn't read the saved {what}s: {first}`)
+		Config.Report(`couldn't read the saved {what}s: {first}`)
 	end
 	local stored = if read then first else {}
 	local options = names(stored)

@@ -501,6 +501,38 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		windows[title]:Destroy()
 	end
 
+	-- --- what goes wrong ---
+	local logs: Logs.Logs? = nil
+	local early: { string } = {} -- before there is a log
+	local function report(problem: string)
+		warn(`DrawerUI: {problem}`)
+		if logs then
+			logs.Write(problem, "Error")
+		else
+			table.insert(early, problem)
+		end
+	end
+	Config.Report = report
+	-- For a function that runs all the time: only its first error
+	local function failure(what: string): (problem: any) -> ()
+		local told = false
+		return function(problem)
+			if not told then
+				told = true
+				report(`{what} failed: {problem}`)
+			end
+		end
+	end
+	-- Runs a function of the script, which may wait
+	local function call(what: string, run: (...any) -> (), ...: any)
+		task.spawn(function(...)
+			local ok, err = pcall(run, ...)
+			if not ok then
+				report(`{what} failed: {err}`)
+			end
+		end, ...)
+	end
+
 	-- --- saving ---
 	-- Flags of the Layout and Settings tabs. The rest are the script's own, and belong to a profile.
 	local function isPanels(flag: string): boolean
@@ -525,7 +557,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		if ok then
 			saved = result
 		else
-			warn(`DrawerUI: couldn't load settings, changes won't be saved this time: {result}`)
+			report(`couldn't load settings, changes won't be saved this time: {result}`)
 			store = nil
 		end
 	end
@@ -570,7 +602,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 			base = now
 		end)
 		if not ok then
-			warn(`DrawerUI: couldn't save settings: {err}`)
+			report(`couldn't save settings: {err}`)
 		elseif profiles.Changed and not destroyed and table.concat(profiles.List(), "\n") ~= names then
 			profiles.Changed()
 		end
@@ -1200,6 +1232,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		snaps = function()
 			return look.SnapOverlays
 		end,
+		failure = failure,
 		windowButton = windowButton,
 		skin = skin,
 		color = function(name)
@@ -1342,15 +1375,24 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		end,
 		asks = arrange.Stop,
 		changed = drawHints,
+		log = function(message, level)
+			if logs then
+				logs.Write(message, level)
+			end
+		end,
 		playSound = sounds.Play,
 	})
-	local logs = Logs.New({
+	local log = Logs.New({
 		about = `{title}{if options.Version then ` v{options.Version}` else ""} · drawer-ui v{Config.Version}`,
 		pad = pad,
 		onPress = onPress,
 		hoverBox = hoverBox,
 		toast = messages.Toast,
 	})
+	logs = log
+	for _, problem in early do
+		log.Write(problem, "Error")
+	end
 
 	-- --- layout ---
 
@@ -2025,13 +2067,12 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 			end
 			-- on: what the option says now. It counts as failed if its function did.
 			local function watch(option: string, gate: Gate?, apply: (on: boolean, failed: boolean) -> ())
-				local warned = false
+				local failed = failure(`the {option} function of "{row.Name}"`)
 				local function update()
 					local on, problem = isOff(gate)
 					apply(on, problem ~= nil)
-					if problem and not warned then
-						warned = true
-						warn(`DrawerUI: the {option} function of "{row.Name}" failed: {problem}`)
+					if problem then
+						failed(problem)
 					end
 				end
 				update()
@@ -2092,10 +2133,10 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 					end
 					local function announce()
 						if callback then
-							task.spawn(callback, Config.Copy(value))
+							call(`the Callback of "{controlName}"`, callback :: any, Config.Copy(value))
 						end
 						if options.OnChange then
-							task.spawn(options.OnChange, flag or controlName, Config.Copy(value))
+							call("OnChange", options.OnChange, flag or controlName, Config.Copy(value))
 						end
 					end
 					if batch then
@@ -2137,11 +2178,15 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		end
 
 		-- How a slider shows a number
-		local function numberText(format: ((value: number) -> string)?, suffix: string?): (value: number) -> string
+		local function numberText(name: string, format: ((value: number) -> string)?, suffix: string?): (value: number) -> string
+			local failed = failure(`the Format function of "{name}"`)
 			return function(value)
 				local ok, text = pcall(format or function()
 					return `{value}{suffix or ""}`
 				end, value)
+				if not ok then
+					failed(text)
+				end
 				return if ok then tostring(text) else tostring(value)
 			end
 		end
@@ -2219,7 +2264,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		-- ownsRow: nothing else in its row can be pressed, so a gamepad stops on the row
 		local function bindSlider(o: SliderOptions, ui: Builder.Slider, ownsRow: boolean): Element<number>
 			local increment = o.Increment or 1
-			local show_ = numberText(o.Format, o.Suffix)
+			local show_ = numberText(o.Name, o.Format, o.Suffix)
 			local presets = o.Presets or {}
 			local lights: { (lit: boolean) -> () } = {}
 			for index, chip in ui.Presets do
@@ -2315,7 +2360,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 
 			AddSlider = function(_: any, o: SliderOptions)
 				assert(o.Max > o.Min, `DrawerUI: "{o.Name}" needs Max above Min`)
-				local show_ = numberText(o.Format, o.Suffix)
+				local show_ = numberText(o.Name, o.Format, o.Suffix)
 				local presets = o.Presets or {}
 				local texts: { string } = {}
 				for index, preset in presets do
@@ -2331,7 +2376,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 			AddRangeSlider = function(_: any, o: RangeOptions)
 				assert(o.Max > o.Min, `DrawerUI: "{o.Name}" needs Max above Min`)
 				local increment = o.Increment or 1
-				local show_ = numberText(o.Format, o.Suffix)
+				local show_ = numberText(o.Name, o.Format, o.Suffix)
 				local ui = Builder.Range(o.Name)
 				mount(ui.Row, o)
 				local editing = { false, false }
@@ -2629,7 +2674,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 							if not isOff(o.Disabled) then
 								held = down
 								if o.Pressed then
-									task.spawn(o.Pressed)
+									call(`Pressed of "{o.Name}"`, o.Pressed)
 								end
 							end
 						end,
@@ -2637,7 +2682,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 							if held and (key == nil or table.find(held, key :: any)) then
 								held = nil
 								if o.Released then
-									task.spawn(o.Released)
+									call(`Released of "{o.Name}"`, o.Released)
 								end
 							end
 						end,
@@ -2945,8 +2990,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 					end
 					if not ok then
 						warn(`DrawerUI: "{o.Name}" failed: {err}`)
-						messages.Toast(tostring(err), "Error")
-						logs.Write(`{o.Name}: {err}`, "Error")
+						messages.Toast(`{o.Name}: {err}`, "Error") -- also logs it
 					end
 					ui.Mark.Text = if ok then "✅" else "❌"
 					refresh()
@@ -2962,8 +3006,9 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 				local label = Builder.Text()
 				local fixed = ""
 				if type(text) == "function" then
+					local failed = failure("a label's text")
 					local function update()
-						label.Text = Config.TextOf(text)
+						label.Text = Config.TextOf(text, failed)
 					end
 					table.insert(refreshers, update)
 					update()
@@ -2979,8 +3024,9 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 				mount(ui.Row, o)
 				local text = o.Text
 				if type(text) == "function" then
+					local failed = failure(`the text of "{o.Name}"`)
 					local function update()
-						ui.Text.Text = Config.TextOf(text)
+						ui.Text.Text = Config.TextOf(text, failed)
 					end
 					table.insert(refreshers, update)
 					update()
@@ -2998,9 +3044,9 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 			end,
 
 			AddLog = function(_: any)
-				local ui = Builder.Log(logs.About)
+				local ui = Builder.Log(log.About)
 				mount(ui.Row, {}, "logs").plain = true
-				logs.View(ui)
+				log.View(ui)
 			end,
 
 			AddRow = function(_: any, o: Common?): Controls
@@ -3283,9 +3329,9 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		messages.Toast(tostring(message), level, seconds)
 	end
 	window.Log = function(_: any, message: string, level: string?)
-		logs.Write(tostring(message), level)
+		log.Write(tostring(message), level)
 	end
-	window.ClearLog = logs.Clear
+	window.ClearLog = log.Clear
 	window.Confirm = function(_: any, question: string): boolean
 		messages.Cancel()
 		-- The open panel is what frees the mouse and listens to a gamepad

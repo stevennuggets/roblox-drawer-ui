@@ -39,7 +39,7 @@ h.test(function()
 		for _, child in logs.children do if child.Name == "Line" and child.Visible then n += 1 end end
 		return n
 	end
-	is(lines(), 1, "logged at the start")
+	is(lines(), 2, "logged at the start, and the error toast")
 	Window:Log("a <b> & c", "Warn")
 	is(string.find(logs.children[#logs.children].Text, "a &lt;b&gt; &amp; c", 1, true) ~= nil, true, "markup is shown, not parsed")
 	Window:Log("other")

@@ -22,6 +22,7 @@ export type Context = {
 	destroyed: () -> boolean,
 	asks: () -> (), -- a question is about to show
 	changed: () -> (), -- Staying may say something else now
+	log: (message: string, level: string?) -> (),
 	playSound: (effect: string, always: boolean?) -> (),
 }
 export type Messages = {
@@ -111,7 +112,11 @@ function Messages.New(context: Context): Messages
 		end,
 
 		Toast = function(message, level, seconds)
-			context.playSound(if level == "Warn" or level == "Error" then "Error" else "Message")
+			local isProblem = level == "Warn" or level == "Error"
+			context.playSound(if isProblem then "Error" else "Message")
+			if isProblem then
+				context.log(message, level)
+			end
 			local ui = Builder.Toast(message, Theme.Levels[level or "Info"] or Theme.Levels.Info)
 			context.skin(ui.Button)
 			local shown = context.toasts:GetChildren()

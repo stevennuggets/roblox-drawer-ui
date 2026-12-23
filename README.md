@@ -3,7 +3,7 @@
 A slide-in settings drawer for Roblox scripts, ported from [userscript-drawer-ui](https://github.com/stevennuggets/userscript-drawer-ui). One file, loaded with `loadstring`.
 
 ```lua
-local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.43.0/dist/DrawerUI.lua"))()
+local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.44.0/dist/DrawerUI.lua"))()
 
 local Window = DrawerUI:CreateWindow({ Title = "My menu", Store = DrawerUI.FileStore("my-menu") })
 local Main = Window:AddTab({ Name = "Main", Icon = "🏠" })
@@ -111,7 +111,7 @@ Methods:
 Call `AddFavoritesTab` before your own tabs and the other built-in tabs last:
 
 - **Favorites:** the controls the user gave a star, all in one place. With this tab, a ⭐ shows at the left edge of the control, row or group the mouse is on. A click on it adds it, and another one removes it. With a gamepad, that is X. A group comes along with everything in it. While the Favorites tab shows, they are in there instead of in their own tab, also when all sections show at once. They are saved by tab, group and name, so renaming one of those loses the star. "Reset everything to defaults" clears them.
-- **Logs:** what `Window:Log` wrote, with a filter, copy and clear.
+- **Logs:** what `Window:Log` wrote, and what went wrong: warnings and errors shown with `Window:Toast`, errors in the functions you give the library (`Callback`, `Pressed`, `Text` and so on), and settings that couldn't be loaded or saved. With a filter, copy and clear.
 - **Overlays:** switches to show and pin each overlay, snapping, and one set of controls for the look of all of them, or of the one you pick: text, text outline, background, outline and size. A look can be saved under a name, and used in every script. For the performance overlay also what it shows.
 - **Layout:** drawer or floating window, edge, tab bar side, tab sizes and names, one page per tab or one long list, pane sizes, width and height, faded opacity.
 - **Profiles:** switch between sets of settings; make, rename, delete, export and import them.
@@ -401,7 +401,7 @@ My script:
 Every built-in tab, with one control as an example. Fill in the tabs in the middle.
 
 ```lua
-local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.43.0/dist/DrawerUI.lua"))()
+local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.44.0/dist/DrawerUI.lua"))()
 
 local Window = DrawerUI:CreateWindow({
 	Title = "My script", -- unique per script: running it again replaces the window with this title
@@ -500,7 +500,7 @@ Mode:SetOptions({ "c", "d" }) -- change a dropdown's options later
 - If a `Text` function errors, its label shows ⚠ and the error. If a `Disabled` function errors, its control is greyed out. If a `Hidden` function errors, its control shows.
 - Use `Disabled` for what the user can turn on again nearby, and `Hidden` for what makes no sense right now, such as the options of a mode that isn't picked.
 - Keep `Text`, `Disabled`, `Hidden` and `Format` functions quick and without waiting. They run after every change, and an overlay's text also once a second.
-- A button's `Callback` may wait or error: the button shows a spinner, and an error goes to a toast and the log. If it takes several seconds and its steps can be counted, set `Progress = true` and call `progress(done / total)` after each step.
+- A button's `Callback` may wait or error: the button shows a spinner, and an error goes to a toast and the log. Errors in the other functions you give the library go to the log. So does a toast with the level `Warn` or `Error`: don't also write it with `Window:Log`. An error in the script's own loops and connections isn't noticed: catch it there with `pcall`, and show it with `Window:Toast(message, "Error")`. If a button's `Callback` takes several seconds and its steps can be counted, set `Progress = true` and call `progress(done / total)` after each step.
 - Don't use a textbox for passwords or keys: values are saved as plain text.
 
 ### Moving from another library
@@ -540,6 +540,7 @@ Settings saved by the other library aren't read. The user sets them once more, o
 
 A script keeps the version in its loadstring line until you change that line. From 1.6 or older, that line has `main` in it and always loads the newest version: replace it with the template's. When you update, check these:
 
+- **1.44:** none, but toasts with the level `Warn` or `Error` are now also in the log: remove a `Window:Log` that wrote the same. New: errors in the script's functions are in the log.
 - **1.43:** none. New: a button can show a progress bar (`Progress = true`), and B on a gamepad clears messages that stay.
 - **1.42:** none. New: Y removes a gamepad shortcut. The menu keeps Y from the game while the gamepad is on a shortcut that has one.
 - **1.41:** none. New: more icon themes, also for keys and the mouse.

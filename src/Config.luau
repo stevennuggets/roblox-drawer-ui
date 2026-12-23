@@ -4,7 +4,7 @@ local HttpService = game:GetService("HttpService")
 
 local Shades = require("./Shades")
 
-local Config = { Version = "1.43.0" }
+local Config = { Version = "1.44.0" }
 
 local function palette(hex: { [string]: string }): { [string]: Color3 }
 	local colors = {}
@@ -195,6 +195,11 @@ function Config.NamesIn(folder: string): { string }
 	return found
 end
 
+-- What went wrong. A window puts its log in here too.
+function Config.Report(problem: string)
+	warn(`DrawerUI: {problem}`)
+end
+
 -- For the library's own files. One that was cut off, by a crash while it was written, would fail at every start:
 -- it is put aside, and the next save makes a new one.
 local function readOwn(path: string): any
@@ -204,7 +209,7 @@ local function readOwn(path: string): any
 	end
 	local aside = string.gsub(path, "%.json$", ".broken.json")
 	writefile(aside, readfile(path))
-	warn(`DrawerUI: {path} is damaged. It was copied to {aside}, and a new one will be made.`)
+	Config.Report(`{path} is damaged. It was copied to {aside}, and a new one will be made.`)
 	return nil
 end
 
@@ -390,11 +395,14 @@ function Config.Merge(theirs: any, base: any, mine: any): any
 end
 
 -- A script's text, or what its function returns. If that errors, the error: one broken text must not stop the rest.
-function Config.TextOf(source: string | () -> string): string
+function Config.TextOf(source: string | () -> string, failed: (problem: any) -> ()): string
 	if type(source) == "string" then
 		return source
 	end
 	local ok, result = pcall(source)
+	if not ok then
+		failed(result)
+	end
 	return if ok then tostring(result) else `⚠ {result}`
 end
 

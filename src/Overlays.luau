@@ -69,6 +69,7 @@ export type Context = {
 	onHover: (object: GuiObject, paint: (hot: boolean) -> ()) -> (),
 	tip: (object: GuiObject, text: string, when: () -> boolean) -> (),
 	snaps: () -> boolean,
+	failure: (what: string) -> (problem: any) -> (),
 	windowButton: (button: TextButton, isOn: () -> boolean, click: () -> ()) -> () -> (),
 	skin: (root: Instance) -> (),
 	color: (name: string) -> Color3, -- of the theme
@@ -331,6 +332,7 @@ function Overlays.New(context: Context): Overlays
 
 	local function add(options: Options): Entry
 		local name = options.Name
+		local failed = context.failure(`the text of "{name}"`)
 		for _, other in entries do
 			assert(other.overlay.name ~= name, `DrawerUI: there is already an overlay called "{name}"`)
 		end
@@ -539,7 +541,7 @@ function Overlays.New(context: Context): Overlays
 			end,
 			update = function()
 				if visible() then
-					ui.Text.Text = Config.TextOf(options.Text)
+					ui.Text.Text = Config.TextOf(options.Text, failed)
 				end
 			end,
 		}

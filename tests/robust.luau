@@ -36,7 +36,7 @@ h.test(function()
 	end
 	is(texts["⚠ no character"], true, "the label shows the error")
 	is(screen:find("gated"):find("Disabled").Visible, true, "a broken Disabled greys out")
-	is(#warnings, 1, "with one warning, not one per change")
+	is(#warnings, 3, "with one warning for each, not one per change")
 	genv.bad = false
 	W:Refresh()
 	is(screen:find("gated"):find("Disabled").Visible, false, "and it recovers")
