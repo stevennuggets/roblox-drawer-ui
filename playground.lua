@@ -58,6 +58,19 @@ Controls:AddLabel(function()
 	return "Values: " .. HttpService:JSONEncode({ on = Switch:Get(), amount = Amount:Get(), choice = Choice:Get(), picks = Picks:Get() })
 end)
 
+local Long = Controls:AddGroup({ Name = "Long names that slide", Open = true })
+Long:AddLabel("Keep the mouse or a gamepad on a name that ends in … for a second: it fades out, and comes back sliding by.")
+Long:AddButton({ Name = "This button has a name that is much too long to fit on it, so it slides", Callback = function() Window:Toast("You read all of it?") end })
+Long:AddButton({ Name = "This one fits", Callback = function() end })
+Long:AddDropdown({
+	Name = "A dropdown with a slider and a long name", Flag = "long",
+	Options = { "The first choice is also too long to fit in the box it is in", "The second choice is even longer, so it takes a while until you see the end of it", "Short" },
+	Slider = { Name = "Long name amount", Min = 0, Max = 100, Default = 50, Suffix = "%", Flag = "longAmount" },
+})
+Long:AddGroup({ Name = "A group with a name that is too long to fit in its heading", Open = true }):AddToggle({
+	Name = "A switch with a long name doesn't slide, it goes on in the next line", Flag = "longSwitch",
+})
+
 local Text = Window:AddTab({ Name = "Text", Icon = "📝" })
 local Nickname = Text:AddTextbox({ Name = "Text box", Placeholder = "Type your name", MaxLength = 40, Flag = "name" })
 local Notes = Text:AddTextbox({
