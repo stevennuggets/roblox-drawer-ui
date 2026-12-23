@@ -1,6 +1,6 @@
 -- Try every control. Click the button top right or press Insert to open. Changes nothing in the game; every change is written to the Logs tab.
 -- Run: loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/main/playground.lua"))()
-local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.29.0/dist/DrawerUI.lua"))()
+local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.30.0/dist/DrawerUI.lua"))()
 local HttpService = game:GetService("HttpService")
 local Players = game:GetService("Players")
 
@@ -77,7 +77,7 @@ Demo:AddLabel("Changes \"My overlay\" on the screen. Press 📌 on it, then clos
 local OverlayText = Demo:AddTextbox({ Name = "Text in the overlay", MaxLength = 80, Default = "Hello from my script", Flag = "overlayText" })
 Demo:AddButton({ Name = "Count up", Callback = function() count += 1 end })
 Window:AddPerformanceOverlay()
-Window:AddOverlay({ Name = "Clock and server", Show = false, Text = function() return os.date("%X") .. "\n" .. #Players:GetPlayers() .. " players" end })
+Window:AddOverlay({ Name = "Clock and server", Show = false, TextSize = 18, Bold = true, Align = "Center", Width = 160, Text = function() return os.date("%X") .. "\n" .. #Players:GetPlayers() .. " players" end })
 Window:AddOverlay({ Name = "My overlay", Text = function() return OverlayText:Get() .. "\nCounted to " .. count end })
 
 local Colors = Window:AddTab({ Name = "Colors", Icon = "🎨" })

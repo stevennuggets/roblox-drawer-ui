@@ -995,7 +995,7 @@ function Builder.Toast(message: string, level: Color3): Toast
 	return { Button = toast, Bar = bar }
 end
 
-export type Overlay = { Frame: Frame, Head: Frame, Pin: TextButton, Close: TextButton, Text: TextLabel }
+export type Overlay = { Frame: Frame, Stroke: UIStroke, Head: Frame, Pin: TextButton, Close: TextButton, Text: TextLabel }
 
 function Builder.Overlay(name: string): Overlay
 	local pin, close = windowButton("Pin", "📌"), windowButton("Hide", "×")
@@ -1018,15 +1018,15 @@ function Builder.Overlay(name: string): Overlay
 		TextSize = Theme.TextSize.Small,
 		TextWrapped = true,
 	})
+	local stroke = border()
 	local overlay = frame({
 		Name = name,
 		Size = UDim2.fromOffset(Size.Overlay, 0),
 		AutomaticSize = Enum.AutomaticSize.Y,
-		BackgroundTransparency = 0,
 		BackgroundColor3 = "Background",
 		ZIndex = 2,
-	}, { corner(), border(), padding(Space.Small, Space.Page), list(Space.Tiny), head, text })
-	return { Frame = overlay, Head = head, Pin = pin, Close = close, Text = text }
+	}, { corner(), stroke, padding(Space.Small, Space.Page), list(Space.Tiny), head, text })
+	return { Frame = overlay, Stroke = stroke, Head = head, Pin = pin, Close = close, Text = text }
 end
 
 -- A question over the whole screen

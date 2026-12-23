@@ -3,7 +3,7 @@
 A slide-in settings drawer for Roblox scripts, ported from [userscript-drawer-ui](https://github.com/stevennuggets/userscript-drawer-ui). One file, loaded with `loadstring`.
 
 ```lua
-local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.29.0/dist/DrawerUI.lua"))()
+local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.30.0/dist/DrawerUI.lua"))()
 
 local Window = DrawerUI:CreateWindow({ Title = "My menu", Store = DrawerUI.FileStore("my-menu") })
 local Main = Window:AddTab({ Name = "Main", Icon = "🏠" })
@@ -87,7 +87,7 @@ Methods:
 Call the built-in tabs last, so they come after your own:
 
 - **Logs:** what `Window:Log` wrote, with a filter, copy and clear.
-- **Overlays:** switches to show and pin each overlay.
+- **Overlays:** switches to show and pin each overlay, and its look: text size, width, colors, background opacity, alignment, bold, border and name. For the performance overlay also what it shows.
 - **Layout:** drawer or floating window, edge, tab bar side, tab sizes and names, one page per tab or one long list, pane sizes, width and height, faded opacity.
 - **Profiles:** switch between sets of settings; make, rename, delete, export and import them.
 - **Sounds:** pick a sound pack, or the sound of each effect, from a list or your own.
@@ -121,7 +121,19 @@ Window:AddPerformanceOverlay() -- FPS, frame times, memory
 Window:AddOverlay({ Name = "Clock", Text = function() return os.date("%X") end, Pinned = true })
 ```
 
-An overlay is a small window over the game. Its text function runs once a second and after every change. Overlays show while the panel is open, and pinned ones (📌) stay when it closes. `Show = false` starts one hidden; `AddPerformanceOverlay` takes `Show` and `Pinned` too.
+An overlay is a small window over the game. Its text function runs once a second and after every change. Overlays show while the panel is open, and pinned ones (📌) stay when it closes. `Show = false` starts one hidden; `AddPerformanceOverlay` takes everything but `Name` and `Text` too.
+
+The user can change each overlay's look in the Overlays tab. What it starts with:
+
+| Option | Default |
+|---|---|
+| `TextSize` | 13; 8 to 40 |
+| `Width` | 200 (pixels); 100 to 600 |
+| `Opacity` | 90 (%), of the background; 0 shows only the text |
+| `TextColor`, `Background` | the theme's; a `Color3` |
+| `Align` | `"Left"`, `"Center"`, `"Right"` |
+| `Bold`, `Border`, `Title` | `false`, `true`, `false`. `Title`: its name also shows while the panel is closed |
+| `Lines` | performance overlay only: `{ "FPS", "Frame", "Slowest", "Memory" }`; there is also `"Ping"` |
 
 ### Sounds
 
@@ -318,7 +330,7 @@ My script:
 Every built-in tab, with one control as an example. Fill in the tabs in the middle.
 
 ```lua
-local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.29.0/dist/DrawerUI.lua"))()
+local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.30.0/dist/DrawerUI.lua"))()
 
 local Window = DrawerUI:CreateWindow({
 	Title = "My script", -- unique per script: running it again replaces the window with this title
@@ -402,6 +414,7 @@ Mode:SetOptions({ "c", "d" }) -- change a dropdown's options later
 - Leave `Sounds` and `SoundVolume` out of `CreateWindow` unless the user asks for other sounds: don't make up sound IDs.
 - Play the script's own sounds only through `AddSound` and `:Play()`, so the user can change them. Don't create `Sound` objects. As `Default`, use a name from the built-in sounds, or an ID the user or the old script has: don't make one up.
 - In a tab with more than about eight controls, put the ones that belong together in an `AddGroup`. Use `Open = true` for what is needed often. Don't rename a group in an update: it would forget whether it was folded.
+- Leave an overlay's look (`TextSize`, `Width`, colors and so on) at its defaults unless the user asks or the old script's differs. The user changes it in the Overlays tab, so don't add controls for it.
 - Leave `PadToggle` out of `CreateWindow` unless the user asks for other buttons.
 - Never rename a `Flag` or the `FileStore` name in an update: the user's saved value would be lost.
 - A `Callback` runs on a change, and once shortly after the start if a saved value replaced the default. It doesn't run for a value that is still the default, so also call `apply()` once at the end of the script.
@@ -451,6 +464,7 @@ Settings saved by the other library aren't read. The user sets them once more, o
 
 A script keeps the version in its loadstring line until you change that line. From 1.6 or older, that line has `main` in it and always loads the newest version: replace it with the template's. When you update, check these:
 
+- **1.30:** none. New: the user can change each overlay's look in the Overlays tab, and a script can set how it starts.
 - **1.29:** none. New: `AddGroup`, for controls that fold away under a name.
 - **1.28:** none. New: `AddSound`, for sounds the script plays itself.
 - **1.27:** none. New: the left mouse button can be set for a keybind, with a second click on its box.

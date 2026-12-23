@@ -705,7 +705,8 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 	local function place(object: GuiObject, point: Config.Point)
 		local screen = gui.AbsoluteSize
 		-- AbsoluteSize may not have caught up with a Size that was just set
-		local width = if object == drawer then drawer.Size.X.Offset * shell.Scale.Scale else object.AbsoluteSize.X
+		local set = object.Size.X.Offset -- 0: as wide as what is in it
+		local width = if object == drawer then set * shell.Scale.Scale elseif set > 0 then set else object.AbsoluteSize.X
 		if object.Parent == shell.Overlays then
 			object.Parent = gui -- dragged out of the row it lined up in
 		end
@@ -819,6 +820,9 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		draggable = draggable,
 		windowButton = windowButton,
 		skin = skin,
+		color = function(name)
+			return (color :: any)[name]
+		end,
 		save = queueSave,
 	})
 
@@ -2622,38 +2626,19 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 	-- --- built-in tabs ---
 	local overlayList: { Overlays.Overlay } = {}
 	local overlaysTab: Tab? = nil
-	local function addOverlaySwitches(overlay: Overlays.Overlay)
-		local tab = overlaysTab
-		if not tab then
-			return
-		end
-		local row = tab:AddRow()
-		local show_ = row:AddToggle({
-			Name = overlay.name,
-			Default = overlay.get("show"),
-			Callback = function(value)
-				overlay.set("show", value)
-			end,
-		})
-		local pin = row:AddToggle({
-			Name = "Pinned",
-			Default = overlay.get("pin"),
-			Callback = function(value)
-				overlay.set("pin", value)
-			end,
-			Disabled = function()
-				return not overlay.get("show")
-			end,
-		})
-		overlay.onChange = function()
-			show_:Set(overlay.get("show"))
-			pin:Set(overlay.get("pin"))
-		end
-	end
 	local function addOverlay(overlay: Overlays.Overlay)
 		table.insert(overlayList, overlay)
-		addOverlaySwitches(overlay)
+		if overlaysTab then
+			BuiltinTabs.Overlay(overlaysTab, overlay, overlayList)
+		end
 	end
+	table.insert(painters, function() -- another theme has other colors
+		for _, overlay in overlayList do
+			if overlay.onChange then
+				overlay.onChange()
+			end
+		end
+	end)
 
 	for name, add in topControls :: any do
 		window[name] = add
@@ -2666,9 +2651,9 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 	window.AddOverlaysTab = function()
 		local tab = addTab(nil, { Name = "Overlays", Icon = "📊" })
 		overlaysTab = tab
-		tab:AddLabel("Small windows over the game. Drag them while this panel is open. Pinned ones stay when it closes, and clicks go through them.")
+		tab:AddLabel("Small windows over the game. Drag them while this panel is open. Pinned ones stay when it closes, and clicks go through them. Open an overlay's \"look\" to change its text, colors and size.")
 		for _, overlay in overlayList do
-			addOverlaySwitches(overlay)
+			BuiltinTabs.Overlay(tab, overlay, overlayList)
 		end
 	end
 	window.AddOverlay = function(_: any, overlayOptions: Overlays.Options)

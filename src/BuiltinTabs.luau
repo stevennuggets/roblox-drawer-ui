@@ -4,6 +4,7 @@ local HttpService = game:GetService("HttpService")
 
 local AutoLoad = require("./AutoLoad")
 local Config = require("./Config")
+local Overlays = require("./Overlays")
 local Profiles = require("./Profiles")
 local Sounds = require("./Sounds")
 
@@ -210,6 +211,75 @@ function BuiltinTabs.Profiles(tab: any, profiles: Profiles.Profiles, toast: (mes
 		})
 	end
 	tab:AddLabel("Changes are saved to the current profile as you make them. The panel's own theme, size, sounds and layout are the same in every profile.")
+end
+
+-- The controls of one overlay. all: every overlay of the script, also ones that are added later.
+function BuiltinTabs.Overlay(tab: any, overlay: Overlays.Overlay, all: { Overlays.Overlay })
+	local shown: { [string]: any } = {}
+	local function add(where: any, method: string, key: string, options: { [string]: any })
+		options.Default = overlay.get(key)
+		options.Callback = function(value: any)
+			overlay.set(key, value)
+		end
+		shown[key] = where[method](where, options)
+	end
+	local function isHidden(): boolean
+		return not overlay.get("show")
+	end
+	local row = tab:AddRow()
+	add(row, "AddToggle", "show", { Name = overlay.name })
+	add(row, "AddToggle", "pin", { Name = "Pinned", Disabled = isHidden })
+
+	local group = tab:AddGroup({ Name = `{overlay.name}: look`, Disabled = isHidden })
+	local function slider(key: string, name: string, suffix: string)
+		local options: any = table.clone(Config.OverlayNumbers[key])
+		options.Name, options.Suffix = name, suffix
+		add(group, "AddSlider", key, options)
+	end
+	if overlay.get("Lines") then
+		add(group, "AddMultiDropdown", "Lines", {
+			Name = "What it shows",
+			Options = { "FPS", { "Frame", "Frame time" }, { "Slowest", "Slowest frame" }, "Memory", "Ping" },
+		})
+	end
+	slider("TextSize", "Text size", "px")
+	slider("Width", "Width", "px")
+	slider("Opacity", "Background opacity", "%")
+	add(group, "AddColorPicker", "TextColor", { Name = "Text color" })
+	add(group, "AddColorPicker", "Background", { Name = "Background color" })
+	add(group, "AddDropdown", "Align", { Name = "Text alignment", Options = Config.OverlayAligns })
+	local switches = group:AddRow()
+	add(switches, "AddToggle", "Bold", { Name = "Bold" })
+	add(switches, "AddToggle", "Border", { Name = "Border" })
+	add(switches, "AddToggle", "Title", { Name = "Always show its name" })
+	local buttons = group:AddRow()
+	buttons:AddButton({
+		Name = "Use this look for all",
+		Disabled = function()
+			return #all < 2
+		end,
+		Callback = function()
+			for _, other in all do
+				for _, key in Config.OverlayLook do
+					if key ~= "Lines" then
+						other.set(key, overlay.get(key))
+					end
+				end
+			end
+		end,
+	})
+	buttons:AddButton({ Name = "Reset its look", Callback = overlay.resetLook })
+	buttons:AddButton({ Name = "Reset its position", Callback = overlay.resetPosition })
+
+	overlay.onChange = function()
+		for key, control in shown do
+			local value = overlay.get(key)
+			-- As text: a color is kept as that, and setting it to the rounded one would lose the hue of a grey
+			if not Config.Same(Config.Encode(control:Get()), Config.Encode(value)) then
+				control:Set(value)
+			end
+		end
+	end
 end
 
 -- forget: makes a flag not saved any more

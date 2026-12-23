@@ -149,7 +149,7 @@ local services = {
 	TextChatService = { FindFirstChildOfClass = function(_, class) return if class == "ChatInputBarConfiguration" then chat else nil end },
 	UserInputService = input,
 	Lighting = {},
-	Players = { LocalPlayer = { OnTeleport = signal() }, GetPlayers = function() return { 1, 2 } end },
+	Players = { LocalPlayer = { OnTeleport = signal(), GetNetworkPing = function() return 0.0504 end }, GetPlayers = function() return { 1, 2 } end },
 	HttpService = {
 		JSONEncode = function(_, value) return serde.encode("json", value) end,
 		JSONDecode = function(_, text) return serde.decode("json", text) end,

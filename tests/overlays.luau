@@ -1,0 +1,132 @@
+-- Changing how overlays look: lune run tests/overlays
+local h = require("./harness")
+local roblox = require("@lune/roblox")
+local task = require("@lune/task")
+local env, root = h.env, h.root
+local click, is = h.click, h.is
+local Enum, Color3 = roblox.Enum, roblox.Color3
+
+local make = [[local DrawerUI = loadstring(game:HttpGet(""))()
+	local W = DrawerUI:CreateWindow({ Title = "o", Open = true, Store = DrawerUI.FileStore("o") })
+	W:AddTab({ Name = "Main" })
+	W:AddOverlay({ Name = "A", Text = "a" })
+	W:AddOverlaysTab()
+	W:AddOverlay({ Name = "B", Text = "b", Pinned = true, TextSize = 20, TextColor = Color3.fromHex("#ff0000"), Width = 300, Opacity = 0, Align = "Right", Bold = true, Border = false, Title = true })
+	W:AddPerformanceOverlay({ Width = 150 })
+	W:AddSettingsTab() return W]]
+
+h.test(function()
+	local W, screen, tab
+	local function start()
+		W = env.loadstring(make)()
+		screen = root:find("DrawerUI_o")
+		tab = screen:find("Scroll"):find("Overlays")
+		task.wait(0.05)
+	end
+	local function window(name)
+		for _, parent in { screen:find("OverlayList") or screen, screen } do
+			for _, object in parent:GetDescendants() do
+				if object.Name == name and object:find("Pin") and object:find("Hide") then return object end
+			end
+		end
+		error(name)
+	end
+	local function look(name)
+		local frame = window(name)
+		local text, stroke = frame:find("Text"), frame:FindFirstChildOfClass("UIStroke")
+		return `{text.TextSize} {frame.Size.X.Offset} {math.round((1 - frame.BackgroundTransparency) * 100)} #{text.TextColor3:ToHex()} #{frame.BackgroundColor3:ToHex()} {text.TextXAlignment.Name} {string.find(text.Font.Name, "Bold") ~= nil} {stroke.Enabled}`
+	end
+	local function control(overlay, name) return h.open(tab:find(`{overlay}: look`):find(name)) end
+	local function type_(overlay, name, value)
+		local box = control(overlay, name):find("Value")
+		box.Text = value
+		box.FocusLost:Fire()
+		task.wait(0.05)
+	end
+
+	start()
+	local first = look("A")
+	is(string.match(first, "^13 200 90 "), "13 200 90 ", "the usual look")
+	is(string.match(first, "Left false true$"), "Left false true", "and the rest of it")
+	is(string.gsub(look("B"), " #%x+ Right", " # Right"), "20 300 0 #ff0000 # Right true false", "a script's look")
+	is(`{control("B", "Text size"):find("Value").Text} {control("B", "Text color"):find("Value").Text}`, "20px #ff0000", "which the tab shows, also for one that was added after it")
+
+	-- changing it
+	type_("A", "Text size", "30")
+	type_("A", "Width", "400")
+	type_("A", "Background opacity", "50")
+	type_("A", "Text color", "#00ff00")
+	type_("A", "Background color", "#0000ff")
+	click(control("A", "Text alignment"):find("Center"))
+	for _, name in { "Bold", "Border" } do click(control("A", name):find(name)) end
+	is(look("A"), "30 400 50 #00ff00 #0000ff Center true false", "all of it, at once")
+	is(string.sub(look("B"), 1, 10), "20 300 0 #", "only this one")
+
+	-- while the panel is closed
+	local a, b = window("A"), window("B")
+	click(a:find("Pin"))
+	W:Close()
+	is(`{a.Visible} {a:find("Top").Visible} {b:find("Top").Visible} {b:find("Pin").Visible} {b:find("Hide").Visible}`, "true false true false false", "a name can stay, without the buttons")
+	W:Open()
+	is(a:find("Top").Visible and a:find("Pin").Visible, true, "back with the panel")
+
+	-- a wider one is kept on the screen
+	a.fake.AbsolutePosition = roblox.Vector2.new(0, 0)
+	a.InputBegan:Fire({ UserInputType = Enum.UserInputType.MouseButton1, Position = roblox.Vector3.new(0, 0, 0) })
+	h.input.InputChanged:Fire({ UserInputType = Enum.UserInputType.MouseMovement, Position = roblox.Vector3.new(600, 100, 0) })
+	h.input.InputEnded:Fire({ UserInputType = Enum.UserInputType.MouseButton1 })
+	is(a.Position.X.Offset, 600, "dragged to the edge")
+	type_("A", "Width", "500")
+	is(a.Position.X.Offset, 500, "it moves in as it gets wider")
+
+	-- another theme
+	local picker = control("Performance", "Text color"):find("Value")
+	local dark, green = picker.Text, look("A")
+	W:Set("uiTheme", "Light")
+	task.wait(0.05)
+	is(picker.Text ~= dark and `#{window("Performance"):find("Text").TextColor3:ToHex()}` == picker.Text, true, "one without its own color follows the theme, and the tab says so")
+	is(look("A"), green, "one with its own keeps it")
+	W:Set("uiTheme", "Midnight")
+	task.wait(0.05)
+
+	-- the performance overlay
+	local fps = window("Performance"):find("Text")
+	h.frame:Fire(0.02)
+	task.wait(1.1)
+	is(fps.Text, "FPS: 50\nFrame: 20.0 ms\nSlowest: 20.0 ms\nMemory: 1234 MB", "at first")
+	for _, name in { "Ping", "Frame time", "Slowest frame", "Memory" } do click(control("Performance", "What it shows"):find(name)) end
+	is(fps.Text, "FPS: 50\nPing: 50 ms", "only what was picked, at once")
+	is(tab:find("A: look"):find("What it shows"), nil, "others have no such list")
+
+	-- the next run
+	task.wait(0.6)
+	W:Destroy()
+	start()
+	is(look("A"), "30 500 50 #00ff00 #0000ff Center true false", "kept")
+	is(window("A").Position.X.Offset, 500, "in its place")
+	h.frame:Fire(0.02)
+	task.wait(1.1)
+	is(window("Performance"):find("Text").Text, "FPS: 50\nPing: 50 ms", "the lines too")
+
+	-- for all, and back
+	click(control("A", "Use this look for all"):find("Action"))
+	is(`{look("B") == look("A")} {look("Performance") == look("A")}`, "true true", "one look for all")
+	is(control("B", "Text size"):find("Value").Text, "30px", "the tab follows")
+	is(window("Performance"):find("Text").Text, "FPS: 50\nPing: 50 ms", "but not what they show")
+	click(control("B", "Reset its look"):find("Action"))
+	is(string.gsub(look("B"), " #%x+ Right", " # Right"), "20 300 0 #ff0000 # Right true false", "back to the script's")
+	click(control("A", "Reset its position"):find("Action"))
+	is(window("A").Parent.Name ~= screen.Name, true, "back in line")
+	click(screen:find("Reset everything to defaults"):find("Action"))
+	click(screen:find("Dialog"):find("OK"))
+	is(look("A"), first, "a full reset does it too")
+	task.wait(0.6)
+	W:Destroy()
+
+	-- what can't be right
+	h.files["DrawerUI/o.json"] = '{ "overlays": { "A": { "TextSize": "big", "Width": 99999, "TextColor": 5, "Align": "Up", "Bold": 1, "Lines": 3 } } }'
+	start()
+	is(string.gsub(look("A"), "600", "200"), first, "a damaged file: only what fits counts")
+	is(pcall(W.AddOverlay, W, { Name = "bad", Text = "", Align = "Middle" }), false, "a script's mistake is reported")
+	W:Destroy()
+end)

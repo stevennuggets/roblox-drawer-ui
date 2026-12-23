@@ -2,7 +2,7 @@
 -- Theme tokens, saved-state types and value checks. Nothing in here touches the UI.
 local HttpService = game:GetService("HttpService")
 
-local Config = { Version = "1.29.0" }
+local Config = { Version = "1.30.0" }
 
 local function palette(hex: { [string]: string }): { [string]: Color3 }
 	local colors = {}
@@ -39,7 +39,6 @@ Config.Theme = {
 	-- dark blue in every theme
 	Log = { Background = Color3.fromHex("#0f2138"), Text = Color3.fromHex("#dcdedf"), Time = "#8b929a" },
 	DimTransparency = 0.45,
-	OverlayTransparency = 0.12, -- of a pinned overlay while the panel is closed
 	PadTransparency = 0.7, -- of the accent color over the control a gamepad is on
 	DisabledTransparency = 0.4, -- of the card-colored cover over a disabled control
 
@@ -120,7 +119,8 @@ Config.DefaultProfile = "Default" -- always there
 Config.Limits = { Width = NumberRange.new(240, 1600), Height = NumberRange.new(160, 1600) }
 
 export type Point = { x: number, y: number }
-export type OverlayState = { show: boolean?, pin: boolean?, x: number?, y: number? }
+-- Also what the user changed of its look, by the names in Config.OverlayLook. Colors as hex text.
+export type OverlayState = { show: boolean?, pin: boolean?, x: number?, y: number?, [string]: any }
 -- window, handle: where the user dragged them
 export type Saved = {
 	values: { [string]: any }, -- of the Layout and Settings tabs, by flag
@@ -242,12 +242,16 @@ function Config.CleanSaved(raw: any): Saved
 	for name, state in if type(saved.overlays) == "table" then saved.overlays else {} do
 		if type(name) == "string" and type(state) == "table" then
 			local point = cleanPoint(state)
-			overlays[name] = {
+			local kept: OverlayState = {
 				show = Config.CleanBoolean(state.show),
 				pin = Config.CleanBoolean(state.pin),
 				x = if point then point.x else nil,
 				y = if point then point.y else nil,
 			}
+			for _, key in Config.OverlayLook do
+				kept[key] = Config.Encode(Config.CleanOverlay(key, state[key]))
+			end
+			overlays[name] = kept
 		end
 	end
 	local sections: { [string]: boolean } = {}
@@ -416,6 +420,29 @@ function Config.CleanColor(value: any): Color3?
 	end
 	local hex = if type(value) == "string" then string.match(value, "^%s*#?(%x+)%s*$") else nil
 	return if hex and (#hex == 3 or #hex == 6) then Color3.fromHex(hex) else nil
+end
+
+-- What can be changed about an overlay's look. Lines: only of the performance overlay.
+Config.OverlayLook = { "TextSize", "Width", "Opacity", "TextColor", "Background", "Align", "Bold", "Border", "Title", "Lines" }
+Config.OverlayNumbers = {
+	TextSize = { Min = 8, Max = 40, Increment = 1 },
+	Width = { Min = 100, Max = 600, Increment = 10 },
+	Opacity = { Min = 0, Max = 100, Increment = 5 },
+} :: { [string]: { Min: number, Max: number, Increment: number } }
+Config.OverlayAligns = { "Left", "Center", "Right" }
+Config.OverlayLines = { "FPS", "Frame", "Slowest", "Memory", "Ping" }
+function Config.CleanOverlay(key: string, value: any): any
+	local number = Config.OverlayNumbers[key]
+	if number then
+		return Config.CleanNumber(value, number.Min, number.Max, number.Increment)
+	elseif key == "TextColor" or key == "Background" then
+		return Config.CleanColor(value)
+	elseif key == "Align" then
+		return if table.find(Config.OverlayAligns, value) then value else nil
+	elseif key == "Lines" then
+		return Config.CleanChoices(value, Config.Choices(Config.OverlayLines))
+	end
+	return Config.CleanBoolean(value)
 end
 
 -- { low, high }, in either order
