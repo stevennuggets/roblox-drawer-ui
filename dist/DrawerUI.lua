@@ -374,7 +374,7 @@ local Config = (function()
 local HttpService = game:GetService("HttpService")
 
 
-local Config = { Version = "1.36.0" }
+local Config = { Version = "1.36.1" }
 
 local function palette(hex: { [string]: string }): { [string]: Color3 }
 	local colors = {}
@@ -3692,6 +3692,7 @@ end)()
 
 local Overlays = (function()
 -- Small windows over the game. Unpinned ones show only while the panel is open; clicks go through pinned ones when it is closed.
+local GuiService = game:GetService("GuiService")
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local Stats = game:GetService("Stats")
@@ -3788,7 +3789,7 @@ type Overlays = {
 
 -- Where one side of something should go, if at is close to an edge or the middle of the screen or of another one, and
 -- where the line is that it is then on. others: { start, length }
-function Overlays.Snap(at: number, length: number, screen: number, others: { { number } }): (number, number?)
+function Overlays.Snap(at: number, length: number, screen: number, middle: number, others: { { number } }): (number, number?)
 	local margin, gap = Config.Theme.Size.HandleMargin, Config.Theme.Space.Small
 	local best, line, distance = at, nil :: number?, Config.Theme.Size.Snap + 1
 	-- part: how much of its length is before the line. away: how far from the line it stays
@@ -3800,7 +3801,7 @@ function Overlays.Snap(at: number, length: number, screen: number, others: { { n
 	end
 	try(0, 0, 0)
 	try(margin, 0, 0)
-	try(screen / 2, 0.5, 0)
+	try(middle, 0.5, 0)
 	try(screen - margin, 1, 0)
 	try(screen, 1, 0)
 	for _, other in others do
@@ -3812,6 +3813,13 @@ function Overlays.Snap(at: number, length: number, screen: number, others: { { n
 		try(from, 1, -gap)
 	end
 	return math.round(best), line
+end
+
+-- The middle of the whole screen, from top to bottom. The panel's own area starts below Roblox's top bar.
+local function middleOf(height: number): number
+	local camera = workspace.CurrentCamera
+	local whole = if camera then camera.ViewportSize.Y else height
+	return if whole > height then whole / 2 - GuiService:GetGuiInset().Y else height / 2
 end
 
 -- The usual look. The colors that are not in it are the theme's.
@@ -4087,8 +4095,8 @@ function Overlays.New(context: Context): Overlays
 					table.insert(down, { at.Y, otherSize.Y })
 				end
 			end
-			local x, lineX = Overlays.Snap(point.x, size.X, screen.X, across)
-			local y, lineY = Overlays.Snap(point.y, size.Y, screen.Y, down)
+			local x, lineX = Overlays.Snap(point.x, size.X, screen.X, screen.X / 2, across)
+			local y, lineY = Overlays.Snap(point.y, size.Y, screen.Y, middleOf(screen.Y), down)
 			context.guideX.Visible, context.guideY.Visible = lineX ~= nil, lineY ~= nil
 			context.guideX.Position = UDim2.fromOffset(math.min(lineX or 0, screen.X - 1), 0)
 			context.guideY.Position = UDim2.fromOffset(0, math.min(lineY or 0, screen.Y - 1))

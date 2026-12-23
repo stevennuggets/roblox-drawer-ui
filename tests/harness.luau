@@ -139,7 +139,7 @@ do -- properties that tell when they change
 		if before ~= value and key ~= "MouseIconEnabled" then changed[key]:Fire() end -- as in Roblox, which says nothing about that one
 	end })
 end
-local gui = { MenuOpened = signal(), ReducedMotionEnabled = false, GuiNavigationEnabled = true }
+local gui = { GetGuiInset = function() return roblox.Vector2.new(0, 58), roblox.Vector2.zero end, MenuOpened = signal(), ReducedMotionEnabled = false, GuiNavigationEnabled = true }
 local run_ = { RenderStepped = signal() }
 local chat = { IsFocused = false } -- Roblox's own chat box
 local services = {
@@ -179,7 +179,7 @@ env = {
 		GetService = function(_, name) return assert(services[name], name) end,
 		HttpGet = function() return library end,
 	},
-	workspace = { CurrentCamera = { FieldOfView = 70 } },
+	workspace = { CurrentCamera = { FieldOfView = 70, ViewportSize = roblox.Vector2.new(1000, 700) } },
 	loadstring = function(source) return luau.load(source, { environment = env }) end,
 	Instance = { new = newInstance },
 	Enum = Enum, UDim = roblox.UDim, UDim2 = roblox.UDim2, Vector2 = roblox.Vector2, Vector3 = roblox.Vector3, Color3 = roblox.Color3, ColorSequence = roblox.ColorSequence, ColorSequenceKeypoint = roblox.ColorSequenceKeypoint, NumberRange = roblox.NumberRange, NumberSequence = roblox.NumberSequence, NumberSequenceKeypoint = roblox.NumberSequenceKeypoint,

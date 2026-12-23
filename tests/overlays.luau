@@ -145,6 +145,9 @@ h.test(function()
 	is(lines(96, 200), "100 none", "in line with it")
 	is(lines(5, 200), "0 none", "only one")
 	is(lines(47, 200), "200 none", "their middles")
+	env.workspace.CurrentCamera.ViewportSize = roblox.Vector2.new(1000, 758) -- with a top bar of 58, which the panel is below
+	is(`{lines(356, 300)}, {a.Position.Y.Offset}`, "500 321, 296", "the middle of the whole screen: 379 from its top")
+	env.workspace.CurrentCamera.ViewportSize = roblox.Vector2.new(1000, 700)
 	b.fake.AbsolutePosition = roblox.Vector2.new(600, 0)
 	is(`{lines(290, 200)}, {a.Position.X.Offset}`, "600 none, 292", "beside one to the right of it")
 	b.fake.AbsolutePosition = nil
