@@ -62,7 +62,11 @@ From Wikimedia Commons. `xbox-one.png`, `xbox-360.png` and `playstation-4.png` a
 - [PlayStation button analog L](https://commons.wikimedia.org/wiki/File:PlayStation_button_analog_L.svg)
 - [PlayStation button analog R](https://commons.wikimedia.org/wiki/File:PlayStation_button_analog_R.svg)
 
-Xbox and PlayStation are trademarks of Microsoft and Sony, who have nothing to do with this library.
+### Also keys and the mouse
+
+`xbox-series.png`, `playstation-5.png`, `playstation-3.png`, `switch.png`, `steam-deck.png`, the ones starting with `xelu-`, `keys-dark.png` and `keys-light.png` are from [Xelu's Free Controller & Key Prompts](https://thoseawesomeguys.com/prompts/) by Nicolae (Xelu) Berbece and Paul Paun of Those Awesome Guys. They are in the public domain ([CC0](https://creativecommons.org/publicdomain/zero/1.0/)).
+
+The names of the consoles are trademarks of Microsoft, Sony, Nintendo and Valve, who have nothing to do with this library.
 
 ## Tabs
 
@@ -72,6 +76,32 @@ Xbox and PlayStation are trademarks of Microsoft and Sony, who have nothing to d
 MIT License
 
 Copyright (c) 2023 Phosphor Icons
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+`tabs-tabler-outline.png` and `tabs-tabler-filled.png` are from [Tabler Icons](https://github.com/tabler/tabler-icons). Four pictures in the filled one are outlines, as there is no filled version of them:
+
+```text
+MIT License
+
+Copyright (c) 2020-2026 Paweł Kuna
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal

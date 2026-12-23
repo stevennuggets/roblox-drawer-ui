@@ -3,7 +3,7 @@
 A slide-in settings drawer for Roblox scripts, ported from [userscript-drawer-ui](https://github.com/stevennuggets/userscript-drawer-ui). One file, loaded with `loadstring`.
 
 ```lua
-local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.40.0/dist/DrawerUI.lua"))()
+local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.41.0/dist/DrawerUI.lua"))()
 
 local Window = DrawerUI:CreateWindow({ Title = "My menu", Store = DrawerUI.FileStore("my-menu") })
 local Main = Window:AddTab({ Name = "Main", Icon = "🏠" })
@@ -71,7 +71,8 @@ These are first-run values, which the user can change in the built-in tabs:
 | `BackgroundImageFit` | `"Fill"`, `"Fit"`, `"Stretch"`, `"Tile"` |
 | `SnapOverlays` | `true` |
 | `TabIcons` | `"Emoji"` (each tab's own `Icon`), `"Outline"`, `"Filled"`, or the name of a folder, see [Icons](#icons) |
-| `ButtonIcons` | `"Auto"`, `"Xbox One"`, `"Xbox 360"`, `"PlayStation 4"`, `"Text"`, or the name of a folder |
+| `KeyIcons` | `"Text"`, `"Dark"`, `"Light"`, or the name of a folder |
+| `ButtonIcons` | `"Auto"`, `"Text"`, another one from [the list](#icons), or the name of a folder |
 | `Scale`, `Radius`, `Opacity` | 100 (%), 2, 35 (%, of a faded window) |
 | `ReduceMotion` | `false` |
 | `PadToggle` | `"DPadDown+ButtonR3"`; any gamepad buttons joined with `+`, or one the panel doesn't use, such as `"ButtonR3"` |
@@ -176,16 +177,18 @@ Some IDs are of a decal, not of the image in it. Those show as Roblox's thumbnai
 
 ### Icons
 
-In Settings, under Icons, the user picks pictures for two things:
+In Settings, under Icons, the user picks pictures for three things:
 
-- **Tabs:** Emoji shows each tab's own `Icon`. Outline and Filled are plain pictures in the color of the text. They go by the tab's name (Main, Player, Combat, Visuals, Teleport, Farm, Misc and other common ones), or else by its emoji. A tab they have no picture for keeps its emoji.
-- **Gamepad buttons:** in the bar at the bottom, on gamepad shortcuts, and while arranging overlays. Automatic takes the PlayStation 4 ones for a PlayStation gamepad and the Xbox One ones for the rest. There is also Xbox 360, and Text for just words.
+- **Tabs:** Emoji shows each tab's own `Icon`. Outline and Filled (from Phosphor), and Tabler outline and Tabler filled, are plain pictures in the color of the text. They go by the tab's name (Main, Player, Combat, Visuals, Teleport, Farm, Misc and other common ones), or else by its emoji. A tab they have no picture for keeps its emoji.
+- **Keyboard and mouse:** in the bar at the bottom, and on shortcuts. Text shows words, Dark and Light show pictures of the keys.
+- **Gamepad buttons:** in the bar at the bottom, on gamepad shortcuts, and while arranging overlays. `Text` shows words. `Auto` takes the PlayStation 4 ones for a PlayStation gamepad and the Xbox One ones for the rest. The others are `Xbox Series`, `Xbox One`, `Xbox 360`, `PlayStation 5`, `PlayStation 4`, `PlayStation 3`, `Switch` and `Steam Deck`, and a second set from another artist for three of them: `Xbox One (Xelu)`, `Xbox 360 (Xelu)` and `PlayStation 4 (Xelu)`.
 
 The first time a theme is used, its pictures are downloaded from this repository to `DrawerUI/icons/built-in`.
 
 To make your own theme, make a folder in the executor's workspace folder with `.png` or `.jpg` files in it, then press "Look for new icons":
 
 - `DrawerUI/icons/tabs/My theme`: files named after tabs, such as `Settings.png` and `Combat.png`. `Home.png` also counts for every tab with 🏠.
+- `DrawerUI/icons/keys/My theme`: files named after keys, such as `Q.png`, `5.png`, `F1.png`, `Ctrl.png`, `Shift.png`, `Alt.png`, `Esc.png`, `Enter.png`, `Up.png`, `PageUp.png`, `LeftBracket.png` and `Backquote.png`: the names in Roblox's `Enum.KeyCode`. The mouse's buttons are `LeftClick`, `RightClick` and `MiddleClick`. A key that isn't there shows as a word.
 - `DrawerUI/icons/buttons/My theme`: `A`, `B`, `X`, `Y` (or `Cross`, `Circle`, `Square`, `Triangle`), `LB`, `RB`, `LT`, `RT` (or `L1`, `R1`, `L2`, `R2`), `L3`, `R3`, `Up`, `Down`, `Left`, `Right`, `D-pad`, `Left stick`, `Right stick`. The ones that aren't there come from the Automatic theme.
 
 A `pack.json` in the folder is only needed for files with other names, Roblox image IDs, or white pictures that should get the color of the text:
@@ -398,7 +401,7 @@ My script:
 Every built-in tab, with one control as an example. Fill in the tabs in the middle.
 
 ```lua
-local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.40.0/dist/DrawerUI.lua"))()
+local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.41.0/dist/DrawerUI.lua"))()
 
 local Window = DrawerUI:CreateWindow({
 	Title = "My script", -- unique per script: running it again replaces the window with this title
@@ -536,6 +539,7 @@ Settings saved by the other library aren't read. The user sets them once more, o
 
 A script keeps the version in its loadstring line until you change that line. From 1.6 or older, that line has `main` in it and always loads the newest version: replace it with the template's. When you update, check these:
 
+- **1.41:** none. New: more icon themes, also for keys and the mouse.
 - **1.40:** none. New: icon themes for the tabs and the gamepad's buttons. The buttons now show as pictures; Settings, Icons has Text for the words from before.
 - **1.39:** none. New: favorites. Add `Window:AddFavoritesTab()` before the script's first `AddTab`.
 - **1.38:** none. New: moving, resizing, pinning and hiding overlays with a gamepad. The menu keeps X and Y from the game while that is on.
@@ -583,7 +587,7 @@ A script keeps the version in its loadstring line until you change that line. Fr
 - `src/Config.luau`: theme tokens, palettes, stores, value checks
 - `src/Sounds.luau`: the sound effects, and finding the sound of each
 - `src/Images.luau`: finding the background image
-- `src/Icons.luau`: the pictures on the tabs and for the gamepad's buttons
+- `src/Icons.luau`: the pictures on the tabs, and for keys and the gamepad's buttons
 - `icons/`: those pictures, see [its credits](icons/CREDITS.md)
 - `src/Builder.luau`: builds the instances
 - `src/BuiltinTabs.luau`: the Layout, Overlays, Profiles, Sounds and Settings tabs

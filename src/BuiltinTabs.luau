@@ -72,6 +72,7 @@ export type Look = {
 	SnapOverlays: boolean,
 	TabIcons: string, -- "Emoji", or an icon theme
 	ButtonIcons: string, -- "Auto" | "Text", or one
+	KeyIcons: string, -- "Text", or one
 }
 export type Actions = {
 	Apply: () -> (),
@@ -888,10 +889,11 @@ function BuiltinTabs.Settings(
 			end
 		end
 		pickIcons("TabIcons", "Tabs", { "Emoji" }, { Name = "Tabs", Info = "A tab that a theme has no picture for keeps its own icon" }, true)
+		pickIcons("KeyIcons", "Keys", { "Text" }, { Name = "Keyboard and mouse", Info = "What shows for keys in the bar at the bottom, and for shortcuts" }, true)
 		if gamepad then -- not in a saved theme: it goes with the gamepad, not with the look
 			pickIcons("ButtonIcons", "Buttons", { { "Auto", "Automatic" }, "Text" }, { Name = "Gamepad buttons", Info = "What shows in the bar at the bottom, and for gamepad shortcuts, while you use a gamepad" }, false)
 		end
-		icons:AddLabel(`Your own: make a folder in {Icons.Folder}/tabs or {Icons.Folder}/buttons in the executor's workspace folder, with .png files named after the tabs (Settings.png) or the buttons (A.png, LB.png, Up.png). Then press the button.`)
+		icons:AddLabel(`Your own: make a folder in {Icons.Folder}/tabs, {Icons.Folder}/keys or {Icons.Folder}/buttons in the executor's workspace folder, with .png files named after the tabs (Settings.png), the keys (Q.png, Ctrl.png) or the gamepad's buttons (A.png, LB.png, Up.png). Then press the button.`)
 		icons:AddButton({
 			Name = "Look for new icons",
 			Callback = function()

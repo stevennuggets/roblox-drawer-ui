@@ -1,5 +1,5 @@
 --!strict
--- The pictures on the tabs and for the gamepad's buttons. A theme of them is one of the library's sheets, which is
+-- The pictures on the tabs, and for keys and the gamepad's buttons. A theme of them is one of the library's sheets, which is
 -- downloaded the first time it is used, or a folder of the user's.
 local HttpService = game:GetService("HttpService")
 local UserInputService = game:GetService("UserInputService")
@@ -21,10 +21,24 @@ export type Picture = {
 	tint: boolean, -- white, to be colored like the text next to it
 }
 type Theme = { [string]: Picture }
-type Sheet = { file: string, cell: number, tint: boolean, widths: { number }? }
+-- says: what a gamepad calls its buttons, if not as on an Xbox one
+type Words = { [string]: string }
+type Sheet = { file: string, cell: number, tint: boolean, widths: { number }?, says: Words? }
 type Kind = { folder: string, sheets: { [string]: Sheet }, names: { { string } } }
 
+local XBOX: Words = { ButtonL1 = "LB", ButtonR1 = "RB", ButtonL2 = "LT", ButtonR2 = "RT" }
+local PLAYSTATION: Words = { ButtonA = "Cross", ButtonB = "Circle", ButtonX = "Square", ButtonY = "Triangle" }
+local SWITCH: Words = { ButtonL1 = "L", ButtonR1 = "R", ButtonL2 = "ZL", ButtonR2 = "ZR" }
+local STEAM: Words = {} -- L1 and so on
+
 local CELL = 48 -- how high the pictures in a sheet are, in rows of 8
+
+local KEY_WIDTHS = {
+	50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50,
+	50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50,
+	50, 50, 50, 50, 70, 70, 70, 50, 52, 76, 70, 70, 70, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50, 50,
+	50, 50, 50, 50, 50, 50, 50, 50, 30, 50, 50, 38, 38, 38,
+}
 
 -- names: of each picture in a sheet, in that order. The first is what it is found by, the others mean the same.
 -- A sheet that changes needs another file name: it is only downloaded once.
@@ -53,7 +67,36 @@ local KINDS: { [string]: Kind } = {
 		sheets = {
 			["Xbox One"] = { file = "xbox-one", cell = 96, tint = true, widths = { 48, 48, 48, 48, 42, 42, 48, 48, 42, 60, 60, 46, 46, 60, 60, 64, 64 } },
 			["Xbox 360"] = { file = "xbox-360", cell = 96, tint = false, widths = { 48, 48, 48, 48, 48, 48, 48, 48, 48, 78, 78, 36, 36, 48, 48, 48, 48 } },
-			["PlayStation 4"] = { file = "playstation-4", cell = 96, tint = false, widths = { 48, 48, 48, 48, 48, 48, 48, 48, 48, 62, 62, 46, 46, 48, 48, 48, 48 } },
+			["PlayStation 4"] = { file = "playstation-4", cell = 96, tint = false, widths = { 48, 48, 48, 48, 48, 48, 48, 48, 48, 62, 62, 46, 46, 48, 48, 48, 48 }, says = PLAYSTATION },
+			["Xbox Series"] = { file = "xbox-series", cell = 96, tint = false, widths = { 48, 48, 48, 48, 48, 48, 48, 48, 48, 68, 68, 44, 44, 48, 48, 48, 48 } },
+			["PlayStation 5"] = { file = "playstation-5", cell = 96, tint = false, widths = { 48, 48, 48, 48, 48, 48, 48, 48, 48, 62, 62, 42, 42, 48, 48, 48, 48 }, says = PLAYSTATION },
+			["PlayStation 3"] = { file = "playstation-3", cell = 96, tint = false, widths = { 48, 48, 48, 48, 48, 48, 48, 48, 48, 68, 68, 56, 56, 48, 48, 48, 48 }, says = PLAYSTATION },
+			["Switch"] = { file = "switch", cell = 96, tint = false, widths = { 48, 48, 48, 48, 48, 48, 48, 48, 48, 50, 50, 54, 54, 48, 48, 48, 48 }, says = SWITCH },
+			["Steam Deck"] = { file = "steam-deck", cell = 96, tint = false, widths = { 48, 48, 48, 48, 48, 48, 48, 48, 48, 62, 62, 42, 42, 48, 48, 48, 48 }, says = STEAM },
+			["Xbox One (Xelu)"] = { file = "xelu-xbox-one", cell = 96, tint = false, widths = { 48, 48, 48, 48, 48, 48, 48, 48, 48, 68, 68, 42, 42, 48, 48, 48, 48 } },
+			["Xbox 360 (Xelu)"] = { file = "xelu-xbox-360", cell = 96, tint = false, widths = { 48, 48, 48, 48, 48, 48, 48, 48, 48, 68, 68, 42, 42, 48, 48, 48, 48 } },
+			["PlayStation 4 (Xelu)"] = { file = "xelu-playstation-4", cell = 96, tint = false, widths = { 48, 48, 48, 48, 48, 48, 48, 48, 48, 66, 66, 44, 44, 48, 48, 48, 48 }, says = PLAYSTATION },
+		},
+	},
+	Keys = {
+		folder = "keys", -- of the keyboard, and the mouse's buttons
+		names = {
+			{ "Zero", "0" }, { "One", "1" }, { "Two", "2" }, { "Three", "3" }, { "Four", "4" }, { "Five", "5" }, { "Six", "6" },
+			{ "Seven", "7" }, { "Eight", "8" }, { "Nine", "9" }, { "A" }, { "B" }, { "C" }, { "D" }, { "E" }, { "F" }, { "G" },
+			{ "H" }, { "I" }, { "J" }, { "K" }, { "L" }, { "M" }, { "N" }, { "O" }, { "P" }, { "Q" }, { "R" }, { "S" }, { "T" },
+			{ "U" }, { "V" }, { "W" }, { "X" }, { "Y" }, { "Z" }, { "F1" }, { "F2" }, { "F3" }, { "F4" }, { "F5" }, { "F6" },
+			{ "F7" }, { "F8" }, { "F9" }, { "F10" }, { "F11" }, { "F12" }, { "Up" }, { "Down" }, { "Left" }, { "Right" },
+			{ "Ctrl", "LeftControl", "RightControl" }, { "Alt", "LeftAlt", "RightAlt" }, { "Shift", "LeftShift", "RightShift" },
+			{ "Esc", "Escape" }, { "Return", "Enter", "KeypadEnter" }, { "Space" }, { "Tab" }, { "Backspace" }, { "CapsLock" },
+			{ "NumLock" }, { "Insert", "Ins" }, { "Delete", "Del" }, { "Home" }, { "End" }, { "PageUp" }, { "PageDown" },
+			{ "Print", "PrintScreen" }, { "LeftBracket" }, { "RightBracket" }, { "Semicolon" }, { "Quote" }, { "Comma" },
+			{ "Period" }, { "Slash" }, { "BackSlash" }, { "Backquote" }, { "Minus", "KeypadMinus" }, { "Equals", "Plus" },
+			{ "KeypadPlus" }, { "KeypadMultiply" }, { "LeftSuper", "RightSuper", "Win" }, { "MouseButton1", "LeftClick" },
+			{ "MouseButton2", "RightClick" }, { "MouseButton3", "MiddleClick" },
+		},
+		sheets = {
+			Dark = { file = "keys-dark", cell = 96, tint = false, widths = KEY_WIDTHS },
+			Light = { file = "keys-light", cell = 96, tint = false, widths = KEY_WIDTHS },
 		},
 	},
 	Tabs = {
@@ -93,6 +136,8 @@ local KINDS: { [string]: Kind } = {
 		sheets = {
 			Outline = { file = "tabs-outline", cell = CELL, tint = true },
 			Filled = { file = "tabs-filled", cell = CELL, tint = true },
+			["Tabler outline"] = { file = "tabs-tabler-outline", cell = CELL, tint = true },
+			["Tabler filled"] = { file = "tabs-tabler-filled", cell = CELL, tint = true },
 		},
 	},
 }
@@ -101,14 +146,14 @@ local function plain(name: string): string
 	return (string.gsub(string.lower(name), "[%s%p]", "")) -- keeps the letters of every language
 end
 
+local SIDED: { [string]: boolean } = { Ctrl = true, Shift = true, Alt = true }
 local MEANS: { [string]: { [string]: string } } = {} -- by kind: another name -> the first one
 for kind, info in KINDS do
 	MEANS[kind] = {}
 	for _, names in info.names do
 		for _, name in names do
-			MEANS[kind][name] = names[1]
+			MEANS[kind][name], MEANS[kind][plain(name)] = names[1], names[1]
 		end
-		MEANS[kind][plain(names[1])] = names[1]
 	end
 end
 
@@ -116,8 +161,6 @@ local WORDS: { [string]: string } = {
 	DPadUp = "D-pad up", DPadDown = "D-pad down", DPadLeft = "D-pad left", DPadRight = "D-pad right", DPad = "D-pad",
 	Thumbstick1 = "Left stick", Thumbstick2 = "Right stick",
 }
-local XBOX = { ButtonL1 = "LB", ButtonR1 = "RB", ButtonL2 = "LT", ButtonR2 = "RT" } :: { [string]: string }
-local PLAYSTATION = { ButtonA = "Cross", ButtonB = "Circle", ButtonX = "Square", ButtonY = "Triangle" } :: { [string]: string }
 
 local function isPlayStation(): boolean
 	local ok, name = pcall(function()
@@ -194,8 +237,8 @@ local function readFolder(kind: string, name: string): (Theme, string?)
 		local contents = if value and value ~= "" then Images.Contents(value, folder) else {}
 		if #contents == 0 then
 			problem = problem or `the picture for "{key}" isn't there: {source}`
-		elseif kind == "Buttons" and not means then
-			problem = problem or `"{key}" isn't a button. They are A, B, X, Y, LB, RB, LT, RT, L3, R3, Up, Down, Left, Right, D-pad, Left stick and Right stick.`
+		elseif kind ~= "Tabs" and not means then
+			problem = problem or `"{key}" isn't a {if kind == "Keys" then "key" else "button"}. The README has their names.`
 		else
 			local aspect = 1
 			if Images.IsFile(value :: string) then
@@ -205,7 +248,7 @@ local function readFolder(kind: string, name: string): (Theme, string?)
 					aspect = math.clamp((width :: any) / math.max(1, height :: any), 0.5, 3)
 				end
 			end
-			theme[if kind == "Buttons" then means else plain(key)] = {
+			theme[if kind == "Tabs" then plain(key) else means] = {
 				image = contents[#contents], -- of an ID the thumbnail, which also works for a decal's
 				from = Vector2.zero,
 				size = Vector2.zero,
@@ -256,10 +299,10 @@ function Icons.Show(label: ImageLabel, picture: Picture?, height: number, color:
 	end
 end
 
--- keys: gamepad buttons by their KeyCode's name, or other text, with spaces between: "ButtonL1 / ButtonR1", "Q / E"
+-- keys: by their KeyCode's name, or other text, with spaces between: "ButtonL1 / ButtonR1", "Q / E", "Ctrl + T"
 export type Hint = { keys: string, does: string?, faint: boolean? }
 export type Context = {
-	look: { TabIcons: string, ButtonIcons: string },
+	look: { TabIcons: string, ButtonIcons: string, KeyIcons: string },
 	changed: () -> (), -- there are other pictures now
 	skin: (root: Instance) -> (),
 	toast: (message: string, level: string?) -> (),
@@ -307,9 +350,15 @@ function Icons.New(context: Context): Icons
 		local picked = look.ButtonIcons
 		return if KINDS.Buttons.sheets[picked] then picked elseif isPlayStation() then "PlayStation 4" else "Xbox One"
 	end
-	local function pictureOf(button: string): Picture?
+	local function pictureOf(key: string): Picture?
+		local button = MEANS.Buttons[key]
+		if not button then
+			local means = MEANS.Keys[key]
+			local theme = if means and look.KeyIcons ~= "Text" then themeOf("Keys", look.KeyIcons) else nil
+			return if theme and means then theme[means] else nil
+		end
 		local picked = look.ButtonIcons
-		if picked == "Text" or not MEANS.Buttons[button] then
+		if picked == "Text" then
 			return nil
 		end
 		local own = if picked == "Auto" or KINDS.Buttons.sheets[picked] then nil else themeOf("Buttons", picked)
@@ -320,7 +369,7 @@ function Icons.New(context: Context): Icons
 		return if theme then theme[button] else nil
 	end
 	local function sayOne(button: string): string
-		local special = if buttonTheme() == "PlayStation 4" then PLAYSTATION else XBOX
+		local special = KINDS.Buttons.sheets[buttonTheme()].says or XBOX
 		return special[button] or WORDS[button] or (string.gsub(button, "^Button", ""))
 	end
 
@@ -349,6 +398,10 @@ function Icons.New(context: Context): Icons
 					for key in string.gmatch(hint.keys, "%S+") do
 						local picture = pictureOf(key)
 						any = any or picture ~= nil
+						local side = string.match(key, "^(Left)%u") or string.match(key, "^(Right)%u")
+						if side and picture and SIDED[MEANS.Keys[key]] then -- its picture doesn't tell
+							table.insert(keys, side)
+						end
 						table.insert(keys, picture or (if MEANS.Buttons[key] then sayOne(key) else key))
 						table.insert(all, if picture then { picture.image, picture.from.X, picture.from.Y } else keys[#keys])
 					end

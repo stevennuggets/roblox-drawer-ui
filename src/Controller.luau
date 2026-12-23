@@ -299,8 +299,8 @@ export type WindowOptions = {
 	CardOpacity: number?, -- percent, of what lies over a background image, default 60
 	SnapOverlays: boolean?, -- default true
 	TabIcons: string?, -- "Emoji" (default) | "Outline" | "Filled", or a folder in DrawerUI/icons/tabs
-	-- "Auto" (default) | "Xbox One" | "Xbox 360" | "PlayStation 4" | "Text", or a folder in DrawerUI/icons/buttons
-	ButtonIcons: string?,
+	ButtonIcons: string?, -- "Auto" (default) | "Text" | a theme in Icons.luau, or a folder in DrawerUI/icons/buttons
+	KeyIcons: string?, -- "Text" (default) | "Dark" | "Light", or a folder in DrawerUI/icons/keys
 	Mode: string?, -- "Drawer" (default) | "Floating"
 	Edge: string?, -- "Right" (default) | "Left" | "Top" | "Bottom"
 	Tabs: string?, -- "Left" (default) | "Right" | "Top" | "Bottom"
@@ -450,6 +450,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		SnapOverlays = true,
 		TabIcons = "Emoji",
 		ButtonIcons = "Auto",
+		KeyIcons = "Text",
 		Accent = Theme.Accent,
 		Scale = 100,
 		Radius = Theme.Radius,
@@ -1242,7 +1243,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 				hint(string.gsub(look.PadToggle, "%+", " + "), "Open / close", false)
 			end
 		elseif look.ToggleKey ~= "None" then
-			hint(look.ToggleKey, "Open / close", false)
+			hint(string.gsub(look.ToggleKey, "%+", " + "), "Open / close", false)
 		end
 		drawBar(hints)
 	end
@@ -2522,11 +2523,12 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 				local panel = o.Panel
 				-- One box for both: the gamepad's buttons while one is used, else the key
 				local keyText, padText = "", ""
-				local drawPad = icons.Row(ui.Pictures, Theme.Size.HintPicture)
+				local drawKeys = icons.Row(ui.Pictures, Theme.Size.HintPicture)
 				local recording = false
 				local function paint()
 					local onPad = pad.Active()
-					local pictures = onPad and not recording and drawPad({ { keys = string.gsub(padText, "%+", " + ") } })
+					local combo = if onPad then padText else keyText
+					local pictures = not recording and drawKeys({ { keys = string.gsub(combo, "%+", " + ") } })
 					ui.Pictures.Visible = pictures
 					if not recording then
 						ui.Button.Text = if pictures then "" elseif onPad then icons.Say(padText) else keyText

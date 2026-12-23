@@ -11,7 +11,7 @@ local make = [[local DrawerUI = loadstring(game:HttpGet("lib"))()
 	local W = DrawerUI:CreateWindow({ Title = "i", Store = DrawerUI.FileStore("i"), ToggleKey = "M" OPTIONS })
 	W:AddFavoritesTab()
 	local Main = W:AddTab({ Name = "Main", Icon = "🏠" })
-	Main:AddKeybind({ Name = "bind", Default = "T", Pad = "ButtonL1+ButtonX" })
+	Main:AddKeybind({ Name = "bind", Default = "T", Pad = "ButtonL1+ButtonX", Flag = "bind" })
 	W:AddTab({ Name = "Own thing", Icon = "🔲" }):AddToggle({ Name = "a" })
 	W:AddTab({ Name = "PvP" }):AddToggle({ Name = "c" })
 	W:AddTab({ Name = "Zzz" }):AddToggle({ Name = "b" })
@@ -80,23 +80,47 @@ h.test(function()
 	-- the files that get downloaded
 	local source = fs.readFile("src/Icons.luau")
 	for kind, names in string.gmatch(source, "\n\t(%u%l+) = {\n\t\tfolder.-names = {\n(.-)\n\t\t}") do
-		local _, count = string.gsub(names, "\n?\t\t\t{", "")
+		local _, count = string.gsub(names, "{", "")
 		local sheets = string.match(source, `\n\t{kind} = .-sheets = (%b\{\})`)
 		for file, cell, rest in string.gmatch(sheets, 'file = "([^"]+)", cell = ([%w]+)([^\n]*)') do
 			local width, height = string.unpack(">I4I4", fs.readFile(`icons/{file}.png`), 17)
 			is(`{width}x{height}`, `{8 * (if cell == "CELL" then 48 else tonumber(cell))}x{48 * math.ceil(count / 8)}`, `the size of {file}`)
-			local widths = string.match(rest, "widths = {(.-)}")
+			local widths = string.match(rest, "widths = {(.-)}") or (string.find(rest, "KEY_WIDTHS", 1, true) and string.match(source, "KEY_WIDTHS = {(.-)}"))
 			if widths then is(select(2, string.gsub(widths, "%d+", "")), count, `a width for each picture in {file}`) end
 			listed[file] = true
 		end
 	end
-	for _, file in { "xbox-one", "xbox-360", "playstation-4", "tabs-outline", "tabs-filled" } do is(listed[file], true, file) end
+	for _, name in fs.readDir("icons") do
+		local file = string.match(name, "^(.*)%.png$")
+		if file then is(listed[file], true, `{file} is used`) end
+	end
 
 	-- at first
 	start()
 	is(`{tab("Main")} {tab("Zzz")} {#asked}`, "🏠 Z 0", "emoji, and nothing is downloaded for them")
 	is(string.find(hints(), "Q / E Switch tab    Esc Close    M Open / close", 1, true) ~= nil, true, `keys in the bar: {hints()}`)
 	is(box(), "T", "and in a shortcut's box")
+
+	-- keys and the mouse. E is 14 places after 0, in the second row
+	set("uiKeyIcons", "Dark")
+	is(string.find(hints(), "[keys-dark.png 215 144] / [keys-dark.png 599 48] Switch tab    [keys-dark.png 695 288] Close    [keys-dark.png 599 96] Open / close", 1, true) ~= nil, true, `pictures of keys: {hints()}`)
+	is(box(), "[keys-dark.png 503 144]", "in the box too")
+	W:Set("bind", "RightControl+MouseButton2") -- not a combination
+	is(box(), "[keys-dark.png 503 144]", "still T")
+	W:Set("bind", "Ctrl+MouseButton2")
+	is(box(), "[keys-dark.png 397 288] + [keys-dark.png 413 480]", "a combination with the mouse")
+	W:Set("bind", "RightShift")
+	is(box(), "Right [keys-dark.png 589 288]", "which of the two it is")
+	W:Set("bind", "LeftBracket")
+	is(string.match(box(), "^%[keys%-dark.png %d+ %d+%]$") ~= nil, true, `only for those: {box()}`)
+	set("uiToggleKey", "Ctrl+M")
+	is(string.find(hints(), "[keys-dark.png 397 288] + [keys-dark.png 599 96] Open / close", 1, true) ~= nil, true, `a combination in the bar: {hints()}`)
+	set("uiToggleKey", "M")
+	W:Set("bind", "KeypadSeven")
+	is(box(), "KeypadSeven", "a key without a picture")
+	W:Set("bind", "T")
+	set("uiKeyIcons", "Text")
+	is(`{box()} {table.remove(asked)}`, `T https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v{string.match(fs.readFile("src/Config.luau"), 'Version = "([%d.]+)"')}/icons/keys-dark.png`, "words again")
 
 	-- the gamepad's buttons
 	onPad()
@@ -117,6 +141,10 @@ h.test(function()
 	is(box(), "LB + X", "in the box too")
 	set("uiButtonIcons", "PlayStation 4")
 	is(`{string.find(hints(), "[playstation-4.png", 1, true) ~= nil} {#asked}`, "true 2", "another theme")
+
+	set("uiButtonIcons", "Switch")
+	input.held = {}
+	is(`{string.find(hints(), "[switch.png", 1, true) ~= nil} {table.remove(asked) ~= nil}`, "true true", "and one from the other pack")
 
 	-- a PlayStation gamepad
 	rawset(input, "GetStringForKeyCode", function() return "ButtonCross" end)
@@ -184,6 +212,16 @@ h.test(function()
 	is(string.find(hints(), "[D-pad Down.png 0 0] + [xbox-one.png", 1, true) ~= nil, true, "the rest from the gamepad's theme")
 	is(string.find(toast(), `"Q" isn't a button`, 1, true) ~= nil, true, "a name that isn't one")
 
+	listed["DrawerUI/icons/keys/Caps"] = { "DrawerUI/icons/keys/Caps/right click.png", "DrawerUI/icons/keys/Caps/Enter.png", "DrawerUI/icons/keys/Caps/5.png", "DrawerUI/icons/keys/Caps/Nope.png" }
+	for _, path in listed["DrawerUI/icons/keys/Caps"] do files[path] = png(64, 64) end
+	W:Close() W:Open() -- without the gamepad
+	set("uiKeyIcons", "Caps")
+	is(toast(), `Icon theme "Caps": "Nope" isn't a key. The README has their names.`, "keys of one's own")
+	for key, shows in { MouseButton2 = "[right click.png 0 0]", Return = "[Enter.png 0 0]", ["Ctrl+Five"] = "Ctrl + [5.png 0 0]", G = "G" } do
+		W:Set("bind", key)
+		is(box(), shows, key)
+	end
+
 	-- a saved theme has the tabs' icons, not the gamepad's
 	set("uiTabIcons", "Filled")
 	for _, object in settings:GetDescendants() do
@@ -194,7 +232,7 @@ h.test(function()
 	task.wait(0.05)
 	click(h.within(settings, "Saved themes", "Save"):find("Action"))
 	local stored = h.services.HttpService:JSONDecode(files["DrawerUI/storage.data.json"]).uiThemes.t
-	is(`{stored.TabIcons} {stored.ButtonIcons}`, "Filled nil", "saved with a theme")
+	is(`{stored.TabIcons} {stored.KeyIcons} {stored.ButtonIcons}`, "Filled Caps nil", "saved with a theme")
 
 	-- an executor that can't show files
 	W:Destroy()
