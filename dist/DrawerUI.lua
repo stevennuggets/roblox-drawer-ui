@@ -777,7 +777,7 @@ local Config = (function()
 local HttpService = game:GetService("HttpService")
 
 
-local Config = { Version = "1.57.0" }
+local Config = { Version = "1.58.0" }
 
 local function palette(hex: { [string]: string }): { [string]: Color3 }
 	local colors = {}
@@ -869,6 +869,7 @@ Config.Theme = {
 		ImageTile = 128, -- of a background image that repeats
 		Snap = 8, -- an overlay jumps to an edge from this close
 		DragStart = 5, -- a press that moves less than this is a click
+		PullStart = 24, -- the same for scrolling with VR's laser, as pulling the trigger shakes it
 	},
 	Space = { Tiny = 4, Small = 8, Page = 10, Row = 14 },
 	Radius = 2, -- controls; cards are 1.5 times as round
@@ -7690,7 +7691,7 @@ function BuiltinTabs.Settings(
 		})
 		add("AddToggle", "IgnoreSticks", {
 			Name = "Disable the sticks in this menu",
-			Info = "They don't move over the controls. Use the D-pad instead, or the laser in VR.",
+			Info = "They don't move over the controls. Use the D-pad instead. In VR, use the laser: hold the trigger and drag to scroll.",
 		})
 	end
 	add("AddToggle", "FloatInVR", {
@@ -8775,13 +8776,70 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		end)
 	end
 
+	-- The innermost list at a point that has more to show in that direction
+	local function listAt(parent: Instance, point: Vector3, axis: Vector2): ScrollingFrame?
+		local found: ScrollingFrame? = nil
+		for _, child in parent:GetChildren() do
+			if not child:IsA("GuiObject") or not child.Visible then
+				continue
+			elseif not child:IsA("ScrollingFrame") then
+				found = listAt(child, point, axis) or found
+			elseif Builder.Covers(child, point) then
+				local more = (child.AbsoluteCanvasSize - child.AbsoluteWindowSize):Dot(axis) > 0
+				found = listAt(child, point, axis) or (if more then child else found)
+			end
+		end
+		return found
+	end
+	-- In VR there is no wheel, and Roblox only scrolls with a finger: hold the trigger, and the page follows the laser
+	local pulledAt = 0
+	local function startPull(input: InputObject)
+		local from = at(input)
+		if not Builder.Covers(drawer, from) then
+			return -- the trigger is the game's
+		end
+		local list: ScrollingFrame? = nil
+		local axis, start = Vector2.yAxis, Vector2.zero
+		drag = {
+			input = input,
+			move = function(position: Vector3)
+				local by = Vector2.new(position.X - from.X, position.Y - from.Y)
+				if not list and by.Magnitude >= Theme.Size.PullStart then
+					axis = if math.abs(by.X) > math.abs(by.Y) then Vector2.xAxis else Vector2.yAxis
+					list = listAt(drawer, from, axis)
+					if list then
+						from, by, start = position, Vector2.zero, list.CanvasPosition
+						shell.Veil.Active = true -- what is let go on must not count as clicked
+						setScrolling(false) -- its bar may be under the laser
+						hideTip()
+					end
+				end
+				if list then
+					local to, most = start - by * axis, list.AbsoluteCanvasSize - list.AbsoluteWindowSize
+					list.CanvasPosition = Vector2.new(math.clamp(to.X, 0, math.max(0, most.X)), math.clamp(to.Y, 0, math.max(0, most.Y)))
+					pulledAt = os.clock()
+				end
+			end,
+			finish = function()
+				shell.Veil.Active = false
+				if list then
+					pulledAt = os.clock()
+				end
+			end,
+		}
+	end
+
 	-- Pressed with the mouse, a finger or a gamepad. after: see Gamepad.Add
 	local function onPress(button: TextButton, run: () -> (), adjust: ((by: number) -> ())?, after: GuiObject?)
 		local function press()
 			sounds.Play("Click") -- run may play something else instead
 			run()
 		end
-		button.Activated:Connect(press)
+		button.Activated:Connect(function()
+			if os.clock() - pulledAt > 0.25 then
+				press()
+			end
+		end)
 		if button:IsDescendantOf(drawer) then
 			pad.Add({ object = button, press = press, adjust = adjust }, after)
 		end
@@ -8903,7 +8961,9 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		end
 		local onPad = pad.Active() or VR.On() -- there is no keyboard in VR, also not while one uses the laser
 		if onPad then
-			if not (look.IgnoreSticks and VR.On()) then -- else nothing moves it: those controllers have no D-pad
+			if look.IgnoreSticks and VR.On() then -- nothing moves it: those controllers have no D-pad
+				hint("Trigger + drag", "Scroll", true)
+			else
 				hint("DPad", "Move", true)
 			end
 			hint("ButtonA", "Select", true)
@@ -9554,6 +9614,8 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		UserInputService.InputBegan:Connect(function(input)
 			if isCtrl(input) and isOpen and columns() then
 				setScrolling(false) -- Ctrl + wheel goes sideways, so the pane under the mouse must hold still
+			elseif isPress(input) and VR.On() and isOpen and not drag and not messages.Asking() then
+				startPull(input) -- a slider that is pressed too takes over
 			end
 		end),
 		UserInputService.InputChanged:Connect(function(input)

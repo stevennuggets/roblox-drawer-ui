@@ -973,7 +973,7 @@ function BuiltinTabs.Settings(
 		})
 		add("AddToggle", "IgnoreSticks", {
 			Name = "Disable the sticks in this menu",
-			Info = "They don't move over the controls. Use the D-pad instead, or the laser in VR.",
+			Info = "They don't move over the controls. Use the D-pad instead. In VR, use the laser: hold the trigger and drag to scroll.",
 		})
 	end
 	add("AddToggle", "FloatInVR", {

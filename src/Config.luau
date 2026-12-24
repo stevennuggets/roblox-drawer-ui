@@ -4,7 +4,7 @@ local HttpService = game:GetService("HttpService")
 
 local Shades = require("./Shades")
 
-local Config = { Version = "1.57.0" }
+local Config = { Version = "1.58.0" }
 
 local function palette(hex: { [string]: string }): { [string]: Color3 }
 	local colors = {}
@@ -96,6 +96,7 @@ Config.Theme = {
 		ImageTile = 128, -- of a background image that repeats
 		Snap = 8, -- an overlay jumps to an edge from this close
 		DragStart = 5, -- a press that moves less than this is a click
+		PullStart = 24, -- the same for scrolling with VR's laser, as pulling the trigger shakes it
 	},
 	Space = { Tiny = 4, Small = 8, Page = 10, Row = 14 },
 	Radius = 2, -- controls; cards are 1.5 times as round

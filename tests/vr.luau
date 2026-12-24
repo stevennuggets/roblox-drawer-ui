@@ -457,14 +457,73 @@ h.test(function()
 	W:Set("uiIgnoreSticks", true)
 	task.wait(0.05)
 	is(string.find(h.hintsIn(own:find("Hints")), "Left stick Move", 1, true), nil, "disabled in the menu: no hint that the stick moves something")
+	is(string.find(h.hintsIn(own:find("Hints")), "Trigger + drag Scroll", 1, true) ~= nil, true, "but how to go on without")
 	W:Set("uiIgnoreSticks", false)
 	task.wait(0.05)
 
-	-- off and on
+	-- the laser scrolls: the page follows it while the trigger is held
 	W:Open()
+	click(own:find("Tabs"):find("Main"))
+	frames(1)
+	local page = own:find("Scroll")
+	for _, at in { own:find("Drawer"), page } do at.fake.AbsolutePosition, at.fake.AbsoluteSize = V2.new(500, 0), V2.new(500, 700) end
+	page.fake.AbsoluteCanvasSize, page.fake.AbsoluteWindowSize = V2.new(500, 1700), V2.new(500, 700)
+	local PRESS = { UserInputType = Enum.UserInputType.MouseButton1, KeyCode = Key.None, Position = V3.zero }
+	local row, before = own:find("switch"):find("switch"), W:Get("switch")
+	local function y() return math.round(page.CanvasPosition.Y) end
+	local function scrolls(where, press, move)
+		page.CanvasPosition = V2.new(0, 100)
+		press(300)
+		move(290)
+		is(y(), 100, `{where}: a shaking hand doesn't scroll`)
+		move(250)
+		move(150)
+		is(y(), 200, `{where}: up brings what is further down`)
+		is(own:find("Veil").Active, true, `{where}: nothing under it is pressed`)
+		move(699)
+		is(y(), 0, `{where}: not past the start`)
+		input.InputEnded:Fire(PRESS)
+		row.Activated:Fire()
+		is(`{W:Get("switch") == before} {own:find("Veil").Active}`, "true false", `{where}: nor by letting go`)
+		task.wait(0.3)
+	end
+	local function point(to) -- the laser at x = 750 on the board, from far away so that it is almost straight
+		local on = board.CFrame * V3.new(-(750 / 1024 - 0.5) * 2.5, (0.5 - to / 768) * 1.875, 0)
+		local flat = camera.CFrame:Inverse() * on
+		vr.hands.RightHand = CF.new(flat + V3.new(0, 0, 1))
+		frames(1)
+	end
+	vr.GuiInputUserCFrame = Enum.UserCFrame.RightHand
+	scrolls("own board", function(to) point(to) input.InputBegan:Fire(PRESS, true) end, point)
+	point(300)
+	input.InputBegan:Fire(PRESS, true)
+	input.InputEnded:Fire(PRESS)
+	row.Activated:Fire()
+	task.wait(0.05)
+	is(W:Get("switch") ~= before, true, "a click is still one")
+	before = W:Get("switch")
+	local hit = own:find("Size on your hand"):find("Hit") -- any slider
+	for _, sliderFirst in { true, false } do
+		page.CanvasPosition = V2.new(0, 100)
+		point(300)
+		if sliderFirst then hit.InputBegan:Fire(PRESS) end
+		input.InputBegan:Fire(PRESS, true)
+		if not sliderFirst then hit.InputBegan:Fire(PRESS) end
+		point(150)
+		input.InputEnded:Fire(PRESS)
+		is(y(), 100, "a slider moves by itself, not the page")
+	end
+
+	-- off and on
 	click(setting:find("Separate from Roblox's menus"))
 	is(`{root:find("DrawerUI_v_VR")} {camera:find("DrawerUI_v_VR")} {screen:find("Drawer") ~= nil} {screen:find("Clock") ~= nil}`, "nil nil true true", "switched off: all is on Roblox's board")
 	is(W:IsOpen(), true, "still open")
+	own = screen
+	scrolls("Roblox's board", function(to)
+		input.InputBegan:Fire({ UserInputType = PRESS.UserInputType, KeyCode = Key.None, Position = V3.new(750, to, 0) }, true)
+	end, function(to)
+		input.InputChanged:Fire({ UserInputType = Enum.UserInputType.MouseMovement, KeyCode = Key.None, Position = V3.new(750, to, 0) })
+	end)
 	tap(Key.ButtonSelect)
 	is(taken(Key.ButtonA), false, "which the menu button hides")
 	W:Set("uiFloatInVR", true)
