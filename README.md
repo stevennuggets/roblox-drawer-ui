@@ -80,7 +80,7 @@ These are first-run values, which the user can change in the built-in tabs:
 | `ReduceMotion` | `false` |
 | `PadToggle` | `"DPadDown+ButtonR3"`; any gamepad buttons joined with `+`, or one the panel doesn't use, such as `"ButtonR3"` |
 | `PadFocus`, `PadTabs` | `"Fill"` or `"Outline"`; `false` |
-| `BlockSticks`, `IgnoreSticks` | `true`: the game doesn't get the sticks while the panel is open; `false`: with `true`, they don't move over the panel's controls |
+| `BlockSticks`, `IgnoreSticks` | `true`: the game doesn't get the sticks while the panel is open, but a script that [reads the controller itself](#rules) does; `false`: with `true`, they don't move over the panel's controls |
 | `Sounds`, `SoundVolume` | on, 50 (%): see [Sounds](#sounds) |
 
 | Style | Looks like |
@@ -359,7 +359,7 @@ First read https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/main
 - Follow every rule in its Rules list: its own Title, FileStore name and ToggleKey, a Flag on every setting, grey out what a switch turns off with Disabled, hide the options of a mode that isn't picked with Hidden, call apply() at startup and on change, clean up when the window is destroyed.
 - Put every option the script has in the panel, each with a sensible default. In a long tab, put what belongs together in an AddGroup.
 - Make every key the script uses an AddKeybind, and give each a gamepad button too with Pad, so I can play with either. VR controllers count as a gamepad without a D-pad.
-- The menu and the overlays already work in VR. Don't build a VR version of them, nor anything that blocks the sticks while the menu is open.
+- The menu and the overlays already work in VR. Don't build a VR version of them, nor anything that blocks the game's sticks while the menu is open. Only the script's own code that reads the sticks, for example to turn the camera, must do nothing while Window:IsOpen() is true.
 - If the script plays sounds, such as a hit sound, make each one an AddSound, so I can pick another one.
 - If there is something worth seeing while playing (a counter, a status), show it in an overlay.
 - If I give the script's link or file below, set AutoLoad in CreateWindow the way the README's "Auto load" section shows, else leave AutoLoad out.
@@ -382,7 +382,8 @@ First read https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/main
 - Don't lose my saved settings: keep the FileStore name, and every Flag and Default, as they are.
 - Don't combine separate minimum and maximum sliders into an AddRangeSlider, as that loses their saved values. List them at the end, so I can decide.
 - Add the built-in tabs it doesn't have yet, where the template has them: Favorites before the script's own tabs, then last Layout, Overlays, Logs, Profiles, Sounds, Settings.
-- If the script has its own controls for the panel's theme, rainbow, background image, icons, size, position or key, or for the look or place of an overlay, its own config or profile saving, or its own FPS counter, status window, menu sounds, VR menu or hand menu, or code that blocks the sticks while the menu is open, replace them with the built-in tabs and overlays. Tell me which saved values that loses, if any.
+- If the script has its own controls for the panel's theme, rainbow, background image, icons, size, position or key, or for the look or place of an overlay, its own config or profile saving, or its own FPS counter, status window, menu sounds, VR menu or hand menu, or code that blocks the game's sticks while the menu is open, replace them with the built-in tabs and overlays. Tell me which saved values that loses, if any.
+- If the script reads the sticks itself, for example to turn the camera, keep that, but make it do nothing while Window:IsOpen() is true.
 - Give every setting a Flag, or profiles and saving will skip it.
 - In a tab with more than about eight controls, put what belongs together in an AddGroup, with Open = true for what is needed often. Keep the names of groups it already has.
 - Where options only make sense for one mode or choice, hide them the rest of the time with Hidden. Keep Disabled for what a switch nearby turns off.
@@ -518,7 +519,7 @@ Mode:SetOptions({ "c", "d" }) -- change a dropdown's options later
 - Use one `AddRangeSlider` for a minimum and a maximum of the same thing, not two sliders. In a script that already uses this library, leave an existing pair as it is unless the user agrees: combining it loses both saved values.
 - Read the script's keys, mouse buttons and gamepad buttons only through `AddKeybind`, with `Pressed`, `Released` or `:IsHeld()`, so the user can change them. Don't read them from `UserInputService` or `ContextActionService`.
 - Give every `AddKeybind` a `Pad`, unique in the script. Games use most single buttons, and both would happen, so prefer two together, such as `"ButtonL1+ButtonX"`. For something held while aiming or moving, use one button that fits it, such as `"ButtonL2"`. Not `"DPadDown+ButtonR3"`, which opens the panel, nor `ButtonSelect` and `ButtonStart`, which are Roblox's. VR controllers have no D-pad, their triggers (`ButtonL2`, `ButtonR2`) click with the laser, and `"ButtonL3+ButtonR3"` opens the panel there. So don't use the D-pad where another button fits, and for a game that is played in VR, none of these.
-- VR needs nothing from the script: the panel, overlays and messages show there, and the panel keeps the sticks from the game while it is open. Don't draw a menu or HUD on a part or a hand, and don't block the sticks for the menu. Don't put anything of your own into `Window.Gui`: in VR, what shows isn't in it.
+- VR needs nothing from the script: the panel, overlays and messages show there, and the panel keeps the sticks from the game while it is open. Don't draw a menu or HUD on a part or a hand, and don't block the sticks for the menu. The one exception is a script that reads a stick itself, with `GetGamepadState` or `InputChanged`, for example to turn the camera: the panel can't keep that from it, so do nothing with the stick while `Window:IsOpen()`. Don't put anything of your own into `Window.Gui`: in VR, what shows isn't in it.
 - If a feature needs to know where the player looks, use `workspace.CurrentCamera:GetRenderCFrame()`. In VR, the camera's `CFrame` leaves out the head's movements.
 - Set `AutoLoad` only to a link or file the user gave you: don't make one up. With it, don't call `queue_on_teleport` yourself, or the script runs twice.
 - Leave `Sounds` and `SoundVolume` out of `CreateWindow` unless the user asks for other sounds: don't make up sound IDs.
@@ -553,7 +554,7 @@ Mode:SetOptions({ "c", "d" }) -- change a dropdown's options later
 | Input | `AddTextbox` |
 | Keybind | `AddKeybind`: its value is text like `"Ctrl+T"`, `"MouseButton2"` or `"MouseButton3"`, and `Pressed` runs once per press. |
 | Gamepad button | `Pad` of the same `AddKeybind` |
-| VR menu, hand menu, HUD on a part, blocking the sticks while the menu is open | nothing to do: the panel and `AddOverlay` do that in VR, and the user moves and resizes it there |
+| VR menu, hand menu, HUD on a part, blocking the game's sticks while the menu is open | nothing to do: the panel and `AddOverlay` do that in VR, and the user moves and resizes it there. If the script itself reads a stick, skip that while `Window:IsOpen()` |
 | Keybind in hold mode | the same, with `:IsHeld()` in the loop, or `Pressed` and `Released` |
 | Keybind in toggle mode, or a key that switches a feature | `AddKeybind` with `Pressed = function() Switch:Set(not Switch:Get()) end`. Only the key that opened the old menu is replaced by `ToggleKey`; if both used the same key, give `ToggleKey` another one. |
 | Color picker | `AddColorPicker`. There is no transparency: add a slider for it. |
