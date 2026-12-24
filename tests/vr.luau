@@ -14,15 +14,19 @@ h.test(function()
 	input.IsGamepadButtonDown = function() return false end
 	vr.VREnabled, vr.LaserPointer = true, Pointer.Disabled
 
-	local W = env.loadstring([[local DrawerUI = loadstring(game:HttpGet(""))()
-		local W = DrawerUI:CreateWindow({ Title = "v", Store = false, ButtonIcons = "Text", PadToggle = "DPadUp+ButtonR3" })
-		local T = W:AddTab({ Name = "Main" })
-		T:AddToggle({ Name = "switch", Flag = "switch" })
-		T:AddKeybind({ Name = "bind", Default = "T", Pad = "ButtonL1+ButtonX", Flag = "bind", Pressed = function() G.fired += 1 end })
-		W:AddTab({ Name = "Two" })
-		W:AddSettingsTab() return W]])()
-	task.wait(0.05)
-	local screen = root:find("DrawerUI_v")
+	local W, screen
+	local function start()
+		W = env.loadstring([[local DrawerUI = loadstring(game:HttpGet(""))()
+			local W = DrawerUI:CreateWindow({ Title = "v", Store = false, ButtonIcons = "Text", PadToggle = "DPadUp+ButtonR3" })
+			local T = W:AddTab({ Name = "Main" })
+			T:AddToggle({ Name = "switch", Flag = "switch" })
+			T:AddKeybind({ Name = "bind", Default = "T", Pad = "ButtonL1+ButtonX", Flag = "bind", Pressed = function() G.fired += 1 end })
+			W:AddTab({ Name = "Two" })
+			W:AddSettingsTab() return W]])()
+		task.wait(0.05)
+		screen = root:find("DrawerUI_v")
+	end
+	start()
 	local function send(state, code)
 		local event = { KeyCode = code, Position = env.Vector3.zero, UserInputType = Enum.UserInputType.Gamepad1 }
 		local result = PASS
@@ -84,6 +88,72 @@ h.test(function()
 	is(W:Get("bind.pad"), "ButtonR1+ButtonY", "and takes both that are held")
 	input.InputEnded:Fire({ KeyCode = Key.ButtonR1, UserInputType = Enum.UserInputType.Gamepad1 })
 	W:Set("bind.pad", "ButtonL1+ButtonX")
+
+	-- the menu button folds the board away: the panel can't be seen, so the game has its controls
+	local function taken(code)
+		local action = bound["DrawerUI/v/Panel"]
+		return action ~= nil and table.find(action.keys, code) ~= nil
+	end
+	local function state() return `{taken(Key.Thumbstick1)} {screen:find("Ring").Visible} {vr.LaserPointer.Name} {gui.GuiNavigationEnabled} {W:IsOpen()}` end
+	tap(Key.DPadDown) -- the gamepad is in use
+	is(state(), "true true Pointer false true", "taken while it is in sight")
+	tap(Key.ButtonSelect)
+	is(state(), "false false Disabled true true", "folded away: all is the game's, and the panel is still open")
+	tap(Key.ButtonA)
+	tap(Key.ButtonB)
+	is(`{W:Get("switch")} {W:IsOpen()}`, "true true", "no button does something to what can't be seen")
+	send("Begin", Key.ButtonL1)
+	send("Begin", Key.ButtonX)
+	is(h.genv.fired, 1, "the script's shortcuts go on")
+	send("End", Key.ButtonL1)
+	send("End", Key.ButtonX)
+	h.genv.fired = 0
+	tap(Key.ButtonSelect)
+	is(state(), "true true Pointer false true", "and back")
+	send("Begin", Key.ButtonSelect)
+	task.wait(1.1)
+	send("End", Key.ButtonSelect)
+	is(taken(Key.ButtonA), true, "a long press does something else")
+	tap(Key.ButtonSelect)
+	local function both() send("Begin", Key.ButtonL3) send("Begin", Key.ButtonR3) send("End", Key.ButtonL3) send("End", Key.ButtonR3) end
+	both()
+	is(`{gui.SelectedCoreObject ~= nil} {state()}`, "true true true Pointer false true", "what opens it brings the board back, and doesn't close it")
+	task.wait(0.15)
+	tap(Key.ButtonSelect)
+	tap(Key.ButtonStart)
+	is(taken(Key.ButtonA), true, "Roblox's own menu brings it back too")
+
+	-- where Roblox tells about the board, that counts
+	W:Destroy()
+	task.wait(0.05)
+	local rendering = h.signal()
+	root.fake.UserGuiRenderingChanged = rendering
+	start()
+	both()
+	task.wait(0.15)
+	rendering:Fire(true, nil)
+	is(state(), "false false Disabled true true", "hidden")
+	tap(Key.ButtonSelect)
+	is(taken(Key.ButtonA), false, "the menu button isn't counted twice")
+	both()
+	is(taken(Key.ButtonA), false, "not before it is really back")
+	rendering:Fire(true, screen)
+	is(taken(Key.ButtonA), true, "now it is")
+	input.GetFocusedTextBox = function() return screen end
+	rendering:Fire(true, nil)
+	is(taken(Key.ButtonA), true, "Roblox's keyboard instead of the board: still in use")
+	input.GetFocusedTextBox = function() return nil end
+	rendering:Fire(true, screen)
+	task.wait(0.15)
+
+	-- closed while folded, and opened again later
+	rendering:Fire(true, nil)
+	W:Close()
+	rendering:Fire(true, screen)
+	is(taken(Key.ButtonA), false, "a closed panel takes nothing when the board comes back")
+	both()
+	is(state(), "true true Pointer false true", "opened as always")
+	task.wait(0.15)
 
 	-- closing
 	tap(Key.ButtonB)

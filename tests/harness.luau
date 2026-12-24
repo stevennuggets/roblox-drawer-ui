@@ -272,5 +272,5 @@ end
 
 return {
 	env = env, services = services, root = root, bound = bound, input = input, gui = gui, frame = run_.RenderStepped, files = files, printed = printed,
-	loudness = loudness, played = played, chat = chat, vr = vr, genv = genv, run = run, key = key, click = click, open = open, within = within, hintsIn = hintsIn, is = is, test = test,
+	loudness = loudness, played = played, chat = chat, vr = vr, signal = signal, genv = genv, run = run, key = key, click = click, open = open, within = within, hintsIn = hintsIn, is = is, test = test,
 }

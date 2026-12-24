@@ -3,7 +3,7 @@
 A slide-in settings drawer for Roblox scripts, ported from [userscript-drawer-ui](https://github.com/stevennuggets/userscript-drawer-ui). One file, loaded with `loadstring`.
 
 ```lua
-local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.49.0/dist/DrawerUI.lua"))()
+local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.49.1/dist/DrawerUI.lua"))()
 
 local Window = DrawerUI:CreateWindow({ Title = "My menu", Store = DrawerUI.FileStore("my-menu") })
 local Main = Window:AddTab({ Name = "Main", Icon = "🏠" })
@@ -139,7 +139,7 @@ A floating window that was opened with the mouse leaves the gamepad to the game.
 
 ### VR
 
-Nothing to set up. Roblox shows the panel on the board that floats in front of the player, next to the game's own menus, and the laser works like a mouse. The controllers work like a gamepad: a press of both sticks at once opens and closes the panel, as they have no D-pad for the usual buttons. The left stick moves, A selects, B closes, and the grips switch tabs. If the board is folded away, opening the panel asks Roblox to bring it back. If a game hides the laser, it shows while the panel is open.
+Nothing to set up. Roblox shows the panel on the board that floats in front of the player, next to the game's own menus, and the laser works like a mouse. The controllers work like a gamepad: a press of both sticks at once opens and closes the panel, as they have no D-pad for the usual buttons. The left stick moves, A selects, B closes, and the grips switch tabs. While the board is folded away (the menu button), the game has all controls, also if the panel is open. Pressing both sticks then asks Roblox to bring the board back. If a game hides the laser, it shows while the panel is open.
 
 A `PadToggle` with a D-pad button in it also becomes both sticks in VR. The triggers click with the laser, so don't use them for a `Pad`.
 
@@ -407,7 +407,7 @@ My script:
 Every built-in tab, with one control as an example. Fill in the tabs in the middle.
 
 ```lua
-local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.49.0/dist/DrawerUI.lua"))()
+local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.49.1/dist/DrawerUI.lua"))()
 
 local Window = DrawerUI:CreateWindow({
 	Title = "My script", -- unique per script: running it again replaces the window with this title
@@ -546,6 +546,7 @@ Settings saved by the other library aren't read. The user sets them once more, o
 
 A script keeps the version in its loadstring line until you change that line. From 1.6 or older, that line has `main` in it and always loads the newest version: replace it with the template's. When you update, check these:
 
+- **1.49.1:** none. Fix: in VR, an open panel kept the controls from the game while the board with the menus was folded away.
 - **1.49:** none. New: works in [VR](#vr). Both sticks pressed at once open it there.
 - **1.48:** none. New: a name that is cut off (`…`) slides by after a second with the mouse or a gamepad on it.
 - **1.47:** none. The 🔊 button of a sound is next to its volume slider.

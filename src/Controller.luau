@@ -1502,12 +1502,40 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		handle.Visible = not isOpen and (options.Handle ~= false or look.ToggleKey == "None")
 	end
 	local holdCursor = Cursor.New()
+	-- In VR an open panel can be out of sight. The game has its controls then.
+	local holding = false
+	local padWasOn: GuiObject? = nil
+	local board: VR.Board
+	local function holdInputs()
+		local hold = isOpen and not board.Folded()
+		if hold ~= holding then
+			holding = hold
+			holdCursor(hold)
+			keys.Hold(hold)
+		end
+	end
+	board = VR.Board(function()
+		if destroyed or not isOpen then
+			return
+		elseif board.Folded() then
+			padWasOn = pad.Focused()
+			pad.Stop()
+		elseif padWasOn and not pad.Active() then
+			pad.Start()
+			pad.Focus(padWasOn.Parent)
+		end
+		holdInputs()
+	end)
 	local function show(open: boolean)
-		if destroyed or open == isOpen then
+		if destroyed then
+			return
+		elseif open == isOpen then
+			if open and board.Folded() then
+				board.Show(shell.Close)
+			end
 			return
 		end
 		isOpen = open
-		holdCursor(open)
 		saved.open = open
 		queueSave()
 		showHandle()
@@ -1519,12 +1547,12 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		local dimmed = if drawer.Visible then dim.BackgroundTransparency else 1
 		if open then
 			applyLayout() -- the screen may have changed size
-			VR.ShowBoard(shell.Close)
-			keys.Hold(true)
+			board.Show(shell.Close)
+			holdInputs()
 			setScrolling(true)
 		else
 			endDrag()
-			keys.Hold(false)
+			holdInputs()
 			hideTip()
 			messages.Cancel()
 			pad.Stop()
@@ -1571,7 +1599,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		pad = pad,
 		arrange = arrange,
 		isOpen = function()
-			return isOpen
+			return isOpen and not board.Folded()
 		end,
 		show = show,
 		floats = floats,
@@ -1742,6 +1770,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 	local connections = {
 		VRService:GetPropertyChangedSignal("VREnabled"):Connect(function()
 			applyLook() -- other buttons open it, with other names
+			holdInputs()
 		end),
 		UserInputService.InputBegan:Connect(function(input)
 			if isCtrl(input) and isOpen and columns() then
@@ -1799,6 +1828,9 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 			task.spawn(options.OnDestroy)
 		end
 		for _, connection in connections do
+			connection:Disconnect()
+		end
+		for _, connection in board.Connections do
 			connection:Disconnect()
 		end
 		pad.Stop()
