@@ -24,13 +24,17 @@ export type Picture = {
 type Theme = { [string]: Picture }
 -- says: what a gamepad calls its buttons, if not as on an Xbox one
 type Words = { [string]: string }
-type Sheet = { file: string, cell: number, tint: boolean, widths: { number }?, says: Words? }
+type Sheet = { file: string, cell: number, tint: boolean, widths: { number }?, says: Words?, vr: boolean? }
 type Kind = { folder: string, sheets: { [string]: Sheet }, names: { { string } } }
 
 local XBOX: Words = { ButtonL1 = "LB", ButtonR1 = "RB", ButtonL2 = "LT", ButtonR2 = "RT" }
 local PLAYSTATION: Words = { ButtonA = "Cross", ButtonB = "Circle", ButtonX = "Square", ButtonY = "Triangle" }
 local SWITCH: Words = { ButtonL1 = "L", ButtonR1 = "R", ButtonL2 = "ZL", ButtonR2 = "ZR" }
 local STEAM: Words = {} -- L1 and so on
+local VIVE: Words = {
+	ButtonL1 = "Left grip", ButtonR1 = "Right grip", ButtonL2 = "Left trigger", ButtonR2 = "Right trigger",
+	ButtonL3 = "Left pad press", ButtonR3 = "Right pad press", Thumbstick1 = "Left pad", Thumbstick2 = "Right pad", DPad = "Left pad",
+}
 
 local CELL = 48 -- how high the pictures in a sheet are, in rows of 8
 
@@ -74,6 +78,8 @@ local KINDS: { [string]: Kind } = {
 			["PlayStation 3"] = { file = "playstation-3", cell = 96, tint = false, widths = { 48, 48, 48, 48, 48, 48, 48, 48, 48, 68, 68, 56, 56, 48, 48, 48, 48 }, says = PLAYSTATION },
 			["Switch"] = { file = "switch", cell = 96, tint = false, widths = { 48, 48, 48, 48, 48, 48, 48, 48, 48, 50, 50, 54, 54, 48, 48, 48, 48 }, says = SWITCH },
 			["Steam Deck"] = { file = "steam-deck", cell = 96, tint = false, widths = { 48, 48, 48, 48, 48, 48, 48, 48, 48, 62, 62, 42, 42, 48, 48, 48, 48 }, says = STEAM },
+			["Quest"] = { file = "quest", cell = 96, tint = false, widths = { 48, 48, 48, 48, 0, 0, 0, 0, 48, 58, 58, 50, 50, 48, 48, 48, 48 }, says = VR.Names, vr = true },
+			["Vive"] = { file = "vive", cell = 96, tint = false, widths = { 0, 0, 0, 0, 48, 48, 48, 48, 48, 44, 44, 50, 50, 48, 48, 48, 48 }, says = VIVE, vr = true },
 			["Xbox One (Xelu)"] = { file = "xelu-xbox-one", cell = 96, tint = false, widths = { 48, 48, 48, 48, 48, 48, 48, 48, 48, 68, 68, 42, 42, 48, 48, 48, 48 } },
 			["Xbox 360 (Xelu)"] = { file = "xelu-xbox-360", cell = 96, tint = false, widths = { 48, 48, 48, 48, 48, 48, 48, 48, 48, 68, 68, 42, 42, 48, 48, 48, 48 } },
 			["PlayStation 4 (Xelu)"] = { file = "xelu-playstation-4", cell = 96, tint = false, widths = { 48, 48, 48, 48, 48, 48, 48, 48, 48, 66, 66, 44, 44, 48, 48, 48, 48 }, says = PLAYSTATION },
@@ -349,12 +355,9 @@ function Icons.New(context: Context): Icons
 
 	local function buttonTheme(): string -- one of the sheets, for Auto and for what a folder doesn't have
 		local picked = look.ButtonIcons
-		return if KINDS.Buttons.sheets[picked] then picked elseif isPlayStation() then "PlayStation 4" else "Xbox One"
+		return if KINDS.Buttons.sheets[picked] then picked elseif VR.On() then "Quest" elseif isPlayStation() then "PlayStation 4" else "Xbox One"
 	end
 	local function pictureOf(key: string): Picture?
-		if VR.Name(key) then
-			return nil
-		end
 		local button = MEANS.Buttons[key]
 		if not button then
 			local means = MEANS.Keys[key]
@@ -365,16 +368,21 @@ function Icons.New(context: Context): Icons
 		if picked == "Text" then
 			return nil
 		end
-		local own = if picked == "Auto" or KINDS.Buttons.sheets[picked] then nil else themeOf("Buttons", picked)
+		local sheet, name = KINDS.Buttons.sheets[picked], buttonTheme()
+		local named = VR.Name(button) ~= nil -- a gamepad's picture would say something else, such as LB for a grip
+		if named and not KINDS.Buttons.sheets[name].vr then
+			return nil
+		end
+		local own = if picked == "Auto" or sheet or named then nil else themeOf("Buttons", picked)
 		if own and own[button] then
 			return own[button]
 		end
-		local theme = themeOf("Buttons", buttonTheme(), picked == "Auto")
+		local theme = themeOf("Buttons", name, picked == "Auto")
 		return if theme then theme[button] else nil
 	end
 	local function sayOne(button: string): string
-		local special = KINDS.Buttons.sheets[buttonTheme()].says or XBOX
-		return VR.Name(button) or special[button] or WORDS[button] or (string.gsub(button, "^Button", ""))
+		local sheet = KINDS.Buttons.sheets[buttonTheme()]
+		return (not sheet.vr and VR.Name(button)) or (sheet.says or XBOX)[button] or WORDS[button] or (string.gsub(button, "^Button", ""))
 	end
 
 	return {

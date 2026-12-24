@@ -14,7 +14,7 @@ local Config = require("./Config")
 local VR = {}
 
 -- What they are on the controllers. A, B, X and Y have their names on them.
-local NAMES: { [string]: string } = {
+VR.Names = {
 	ButtonL1 = "Left grip",
 	ButtonR1 = "Right grip",
 	ButtonL2 = "Left trigger",
@@ -22,14 +22,14 @@ local NAMES: { [string]: string } = {
 	ButtonL3 = "Left stick press",
 	ButtonR3 = "Right stick press",
 	DPad = "Left stick", -- moves over the controls too
-}
+} :: { [string]: string }
 
 function VR.On(): boolean
 	return VRService.VREnabled
 end
 
 function VR.Name(button: string): string?
-	return if VR.On() then NAMES[button] else nil
+	return if VR.On() then VR.Names[button] else nil
 end
 
 -- The buttons that open the panel. The controllers have no D-pad.

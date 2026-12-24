@@ -155,6 +155,27 @@ h.test(function()
 	is(#asked, 2, "downloaded once")
 	input.GetStringForKeyCode = nil
 
+	-- in VR, the controllers of the headset
+	h.vr.VREnabled = true
+	set("uiButtonIcons", "Auto")
+	h.vr.changed:Fire() task.wait(0.1)
+	screen = root:find("DrawerUI_i_VR") -- a board of its own
+	is(box(), "[quest.png 115 48] + [quest.png 216 0]", "a grip and X, without choosing anything")
+	set("uiButtonIcons", "Vive")
+	is(box(), "[vive.png 122 48] + X", "a button that one doesn't have is a word")
+	set("uiButtonIcons", "Xbox One")
+	is(box(), "Left grip + [xbox-one.png 216 0]", "a gamepad's: it has no grips")
+	set("uiButtonIcons", "Text")
+	is(box(), "Left grip + X", "words")
+	h.vr.VREnabled = false
+	h.vr.changed:Fire() task.wait(0.1)
+	screen = root:find("DrawerUI_i")
+	onPad()
+	set("uiButtonIcons", "Vive")
+	is(string.find(hints(), "[vive.png 122 48] / [vive.png 218 48] Switch tab", 1, true) ~= nil, true, `also without a headset: {hints()}`)
+	set("uiButtonIcons", "Auto")
+	table.remove(asked) table.remove(asked)
+
 	-- tabs
 	set("uiTabIcons", "Outline")
 	is(`{tab("Main")} {tab("Favorites")} {tab("Settings")} {tab("PvP")} {tab("Own thing")} {tab("Zzz")}`, "[0 0] [48 0] [96 0] [336 48] [192 48] Z", "by name, or by the script's icon. Else it stays")

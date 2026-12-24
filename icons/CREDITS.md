@@ -64,9 +64,9 @@ From Wikimedia Commons. `xbox-one.png`, `xbox-360.png` and `playstation-4.png` a
 
 ### Also keys and the mouse
 
-`xbox-series.png`, `playstation-5.png`, `playstation-3.png`, `switch.png`, `steam-deck.png`, the ones starting with `xelu-`, `keys-dark.png` and `keys-light.png` are from [Xelu's Free Controller & Key Prompts](https://thoseawesomeguys.com/prompts/) by Nicolae (Xelu) Berbece and Paul Paun of Those Awesome Guys. They are in the public domain ([CC0](https://creativecommons.org/publicdomain/zero/1.0/)).
+`xbox-series.png`, `playstation-5.png`, `playstation-3.png`, `switch.png`, `steam-deck.png`, `quest.png`, `vive.png`, the ones starting with `xelu-`, `keys-dark.png` and `keys-light.png` are from [Xelu's Free Controller & Key Prompts](https://thoseawesomeguys.com/prompts/) by Nicolae (Xelu) Berbece and Paul Paun of Those Awesome Guys. They are in the public domain ([CC0](https://creativecommons.org/publicdomain/zero/1.0/)). The letters on the touchpads in `vive.png` were added; the pressed sticks in `quest.png` are the Xbox Series ones.
 
-The names of the consoles are trademarks of Microsoft, Sony, Nintendo and Valve, who have nothing to do with this library.
+The names of the consoles are trademarks of Microsoft, Sony, Nintendo, Valve, Meta and HTC, who have nothing to do with this library.
 
 ## Tabs
 

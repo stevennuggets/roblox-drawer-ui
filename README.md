@@ -3,7 +3,7 @@
 A slide-in settings drawer for Roblox scripts, ported from [userscript-drawer-ui](https://github.com/stevennuggets/userscript-drawer-ui). One file, loaded with `loadstring`.
 
 ```lua
-local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.63.1/dist/DrawerUI.lua"))()
+local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.64.0/dist/DrawerUI.lua"))()
 
 local Window = DrawerUI:CreateWindow({ Title = "My menu", Store = DrawerUI.FileStore("my-menu") })
 local Main = Window:AddTab({ Name = "Main", Icon = "🏠" })
@@ -220,7 +220,7 @@ In Settings, under Icons, the user picks pictures for three things:
 
 - **Tabs:** Emoji shows each tab's own `Icon`. Outline and Filled (from Phosphor), and Tabler outline and Tabler filled, are plain pictures in the color of the text. They go by the tab's name (Main, Player, Combat, Visuals, Teleport, Farm, Misc and other common ones), or else by its emoji. A tab they have no picture for keeps its emoji.
 - **Keyboard and mouse:** in the bar at the bottom, and on shortcuts. Text shows words, Dark and Light show pictures of the keys.
-- **Gamepad buttons:** in the bar at the bottom, on gamepad shortcuts, and while arranging overlays. `Text` shows words. `Auto` takes the PlayStation 4 ones for a PlayStation gamepad and the Xbox One ones for the rest. The others are `Xbox Series`, `Xbox One`, `Xbox 360`, `PlayStation 5`, `PlayStation 4`, `PlayStation 3`, `Switch` and `Steam Deck`, and a second set from another artist for three of them: `Xbox One (Xelu)`, `Xbox 360 (Xelu)` and `PlayStation 4 (Xelu)`.
+- **Gamepad buttons:** in the bar at the bottom, on gamepad shortcuts, and while arranging overlays. `Text` shows words. `Auto` takes the Quest ones in VR, the PlayStation 4 ones for a PlayStation gamepad and the Xbox One ones for the rest. The others are `Xbox Series`, `Xbox One`, `Xbox 360`, `PlayStation 5`, `PlayStation 4`, `PlayStation 3`, `Switch`, `Steam Deck`, `Quest` and `Vive`, and a second set from another artist for three of them: `Xbox One (Xelu)`, `Xbox 360 (Xelu)` and `PlayStation 4 (Xelu)`.
 
 The first time a theme is used, its pictures are downloaded from this repository to `DrawerUI/icons/built-in`.
 
@@ -441,7 +441,7 @@ My script:
 Every built-in tab, with one control as an example. Fill in the tabs in the middle.
 
 ```lua
-local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.63.1/dist/DrawerUI.lua"))()
+local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.64.0/dist/DrawerUI.lua"))()
 
 local Window = DrawerUI:CreateWindow({
 	Title = "My script", -- unique per script: running it again replaces the window with this title
@@ -583,6 +583,7 @@ Settings saved by the other library aren't read. The user sets them once more, o
 
 A script keeps the version in its loadstring line until you change that line. From 1.6 or older, that line has `main` in it and always loads the newest version: replace it with the template's. When you update, check these:
 
+- **1.64:** none. New: button pictures for the Quest and Vive controllers. In VR, `Auto` shows the Quest ones.
 - **1.63.1:** none. In VR, clicks land where the dot is, also in a game that moves its camera between two frames.
 - **1.63:** none. In VR, a panel separate from Roblox's menus opens and closes with an animation, and the laser stops at it.
 - **1.62.1:** none. In VR, only one dot shows where the laser points at, not Roblox's too.
