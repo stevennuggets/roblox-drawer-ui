@@ -4,7 +4,7 @@ local HttpService = game:GetService("HttpService")
 
 local Shades = require("./Shades")
 
-local Config = { Version = "1.56.0" }
+local Config = { Version = "1.57.0" }
 
 local function palette(hex: { [string]: string }): { [string]: Color3 }
 	local colors = {}
@@ -91,6 +91,7 @@ Config.Theme = {
 		Scrollbar = 4,
 		Handle = 32,
 		HandleMargin = 12,
+		BoxFrom = 0.88, -- of its size, a floating window opens from there
 		FloatTop = 56, -- where a floating window first appears
 		ImageTile = 128, -- of a background image that repeats
 		Snap = 8, -- an overlay jumps to an edge from this close
@@ -101,6 +102,9 @@ Config.Theme = {
 
 	Tween = {
 		Slide = TweenInfo.new(0.22, Enum.EasingStyle.Quart, Enum.EasingDirection.Out),
+		-- A floating window: first the box, then what is in it
+		Box = TweenInfo.new(0.25, Enum.EasingStyle.Quart, Enum.EasingDirection.Out),
+		Contents = TweenInfo.new(0.25, Enum.EasingStyle.Quad, Enum.EasingDirection.Out, 0, false, 0.2),
 		Fade = TweenInfo.new(0.2, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
 		Flash = TweenInfo.new(0.7, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
 		Hover = TweenInfo.new(0.12, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
@@ -147,6 +151,7 @@ export type Saved = {
 	vrOverlays: { [string]: string }, -- the VROverlays picked in each game, by its GameId. In others, the last one picked counts
 	sections: { [string]: boolean }, -- open or collapsed, by tab name, or "tab/group"
 	favorites: { [string]: boolean }, -- by "tab/control" or "tab/group/control"
+	worn: { [string]: { number } }, -- in VR, where the overlays are on a hand or arm, by VROverlays. See VR.Context
 	profile: string, -- the one in use
 	profiles: { [string]: { [string]: any } }, -- the values of the script's own controls, by flag
 }
@@ -322,6 +327,16 @@ function Config.CleanSaved(raw: any): Saved
 			vrOverlays[id] = way
 		end
 	end
+	local worn: { [string]: { number } } = {}
+	for way, numbers in if type(saved.worn) == "table" then saved.worn else {} do
+		local fits = type(way) == "string" and type(numbers) == "table"
+		for index = 1, if fits then 6 else 0 do
+			fits = fits and type(numbers[index]) == "number" and math.abs(numbers[index]) <= 10 -- studs or radians
+		end
+		if fits then
+			worn[way] = table.clone(numbers)
+		end
+	end
 	local profiles: { [string]: { [string]: any } } = {}
 	for name, values in if type(saved.profiles) == "table" then saved.profiles else {} do
 		if type(name) == "string" and type(values) == "table" then
@@ -344,6 +359,7 @@ function Config.CleanSaved(raw: any): Saved
 		overlays = overlays,
 		overlayLook = overlayLook,
 		vrOverlays = vrOverlays,
+		worn = worn,
 		sections = switches(saved.sections),
 		favorites = switches(saved.favorites),
 		profile = profile,

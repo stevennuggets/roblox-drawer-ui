@@ -39,6 +39,10 @@ export type Context = {
 	root: Frame, -- what is in it, and goes to the board of its own
 	solid: () -> boolean, -- there is something to click on that board
 	how: () -> string, -- one of VR.Ways: where it is while there is not
+	size: (key: string) -> number, -- HandSize or ArmSize, in percent of the board in front of the player
+	resize: (key: string, percent: number?) -> (), -- nil: as it was at first
+	worn: { [string]: { number } }, -- where the user put it, by way: position and orientation from the controller. Saved
+	save: () -> (),
 	dragging: () -> boolean,
 	drag: (to: Vector3) -> (),
 	changed: () -> (),
@@ -49,6 +53,11 @@ export type Board = {
 	Float: (on: boolean) -> (), -- in VR, use a board of its own
 	Floats: () -> boolean,
 	Front: () -> (), -- puts that one in front of the player
+	Arrange: (on: boolean) -> (), -- if it goes on a hand or arm, it is there now, though the panel is open
+	Grip: () -> string?, -- while it is there: the button of the other hand, which can grab it
+	Grab: (on: boolean) -> (),
+	Grow: (by: number) -> (), -- percent
+	Reset: () -> (), -- its place and size on that hand or arm
 	At: (input: InputObject) -> Vector3, -- where it is, as AbsolutePosition counts
 	Destroy: () -> (),
 }
@@ -64,22 +73,26 @@ local LAG = 1.6 -- how far from the middle of the view it may get before "Away" 
 local SETTLE = 0.25 -- seconds to get to the view or the hand
 -- On a hand: above the controller, and leaning back. On an arm: on the back of the wrist, readable with the arm held
 -- across the chest. A controller points along its -Z, with the thumb on its +Y, so the back of the left hand is its -X.
-type Worn = { hand: Enum.UserCFrame, size: number, at: CFrame }
-local ON_HAND = CFrame.new(0, 0.5, -0.1) * CFrame.Angles(math.rad(-30), 0, 0)
+-- stands: "at" is the middle of its lower edge, so that a larger one doesn't reach down over the hand
+type Worn = { hand: Enum.UserCFrame, other: Enum.UserCFrame, grip: string, size: string, stands: boolean, at: CFrame }
+local LEFT, RIGHT = Enum.UserCFrame.LeftHand, Enum.UserCFrame.RightHand
+local ON_HAND = CFrame.new(0, 0.175, 0.09) * CFrame.Angles(math.rad(-30), 0, 0)
+local ON_LEFT_ARM = CFrame.fromMatrix(Vector3.new(-0.2, 0, 0.45), -Vector3.zAxis, -Vector3.yAxis, -Vector3.xAxis)
+local ON_RIGHT_ARM = CFrame.fromMatrix(Vector3.new(0.2, 0, 0.45), Vector3.zAxis, -Vector3.yAxis, Vector3.xAxis)
 local WORN: { [string]: Worn } = {
-	LeftHand = { hand = Enum.UserCFrame.LeftHand, size = 0.4, at = ON_HAND },
-	RightHand = { hand = Enum.UserCFrame.RightHand, size = 0.4, at = ON_HAND },
-	LeftArm = {
-		hand = Enum.UserCFrame.LeftHand,
-		size = 0.3,
-		at = CFrame.fromMatrix(Vector3.new(-0.2, 0, 0.45), -Vector3.zAxis, -Vector3.yAxis, -Vector3.xAxis),
-	},
-	RightArm = {
-		hand = Enum.UserCFrame.RightHand,
-		size = 0.3,
-		at = CFrame.fromMatrix(Vector3.new(0.2, 0, 0.45), Vector3.zAxis, -Vector3.yAxis, Vector3.xAxis),
-	},
+	LeftHand = { hand = LEFT, other = RIGHT, grip = "ButtonR1", size = "HandSize", stands = true, at = ON_HAND },
+	RightHand = { hand = RIGHT, other = LEFT, grip = "ButtonL1", size = "HandSize", stands = true, at = ON_HAND },
+	LeftArm = { hand = LEFT, other = RIGHT, grip = "ButtonR1", size = "ArmSize", stands = false, at = ON_LEFT_ARM },
+	RightArm = { hand = RIGHT, other = LEFT, grip = "ButtonL1", size = "ArmSize", stands = false, at = ON_RIGHT_ARM },
 }
+VR.WornSize = { Min = 20, Max = 200, Increment = 5 } -- percent
+
+-- HandSize or ArmSize, for a way that has one
+function VR.SizeOf(way: string): string?
+	local worn = WORN[way]
+	return if worn then worn.size else nil
+end
+
 -- There, it only shows while one looks right at it, or it is mostly parallel to the view. As cosines of the angles.
 local LOOKED_AT = 0.9 -- 26 degrees: a glance at the hand takes in the wrist
 local PARALLEL = 0.8 -- 37 degrees
@@ -110,6 +123,9 @@ function VR.Board(context: Context): Board
 	local fixed = 0 -- 0 to 1: how far it is on its way to the view or the hand
 	local spot: CFrame? = nil -- where it stays in the game
 	local seen = false -- on a hand or arm: it is looked at
+	local arranging = false
+	local grabbed: CFrame? = nil -- where it is, from the hand that holds it
+	local growing: number? = nil -- its size without rounding, while that changes
 	local pointed = Vector3.zero
 	local step = `{context.gui.Name}/Board`
 
@@ -153,6 +169,22 @@ function VR.Board(context: Context): Board
 		return pointed
 	end
 
+	-- nil if it isn't for a hand or arm, or that controller is off
+	local function wornNow(): Worn?
+		local worn: Worn? = WORN[context.how()]
+		return if surface and worn and VRService:GetUserCFrameEnabled(worn.hand) then worn else nil
+	end
+	-- From "at" to the middle of the board
+	local function middle(worn: Worn): CFrame
+		return CFrame.new(0, if worn.stands then SIZE.Y * context.size(worn.size) / 200 else 0, 0)
+	end
+	local function letGo()
+		if grabbed then
+			grabbed = nil
+			context.save()
+		end
+	end
+
 	local function update(passed: number)
 		local camera, gui = workspace.CurrentCamera, surface
 		if not camera or not gui then
@@ -161,10 +193,11 @@ function VR.Board(context: Context): Board
 		gui.Parent = context.gui.Parent
 		local head = VRService:GetUserCFrame(Enum.UserCFrame.Head)
 		local solid = context.solid()
-		local how = if solid then "Away" else context.how()
-		local worn: Worn? = WORN[how]
-		if worn and not VRService:GetUserCFrameEnabled(worn.hand) then
-			how, worn = "View", nil -- that controller is off
+		local how, worn = context.how(), wornNow()
+		if solid and not (arranging and worn) then
+			how, worn = "Away", nil
+		elseif WORN[how] and not worn then
+			how = "View"
 		end
 		if how == "Away" or how == "Front" or how == "World" then -- upright, whichever way the head is tilted
 			local _, turn = head:ToOrientation()
@@ -181,16 +214,30 @@ function VR.Board(context: Context): Board
 				at = at:Lerp(ahead, 1 - math.exp(-8 * passed))
 			end
 		end
-		if worn or how == "View" then
+		if worn and grabbed then
+			at = VRService:GetUserCFrame(worn.other) * grabbed
+			local offset = VRService:GetUserCFrame(worn.hand):ToObjectSpace(at) * middle(worn):Inverse()
+			context.worn[how] = { offset.X, offset.Y, offset.Z, offset:ToOrientation() }
+			fixed = 1
+		elseif worn or how == "View" then
 			fixed = math.min(1, fixed + passed / SETTLE)
-			at = at:Lerp(if worn then VRService:GetUserCFrame(worn.hand) * worn.at else ahead, fixed)
+			local to = ahead
+			if worn then
+				local kept = context.worn[how]
+				local offset = if kept
+					then CFrame.new(kept[1], kept[2], kept[3]) * CFrame.fromOrientation(kept[4], kept[5], kept[6])
+					else worn.at
+				to = VRService:GetUserCFrame(worn.hand) * offset * middle(worn)
+			end
+			at = at:Lerp(to, fixed)
 		else
 			fixed = 0
 		end
 		place = at
 		if worn then
 			local look, slack = head.LookVector, if seen then SLACK else 0
-			seen = (at.Position - head.Position).Unit:Dot(look) > LOOKED_AT - slack
+			seen = arranging
+				or (at.Position - head.Position).Unit:Dot(look) > LOOKED_AT - slack
 				or at.LookVector:Dot(look) > PARALLEL - slack
 		end
 		gui.Enabled = context.gui.Enabled and (not worn or seen)
@@ -210,9 +257,9 @@ function VR.Board(context: Context): Board
 		assert(board)
 		local typing = UserInputService:GetFocusedTextBox() ~= nil
 		-- The laser goes by what can be found by a ray, and so may the game's weapons
-		board.CanQuery = solid and not typing
+		board.CanQuery = solid and not worn and not typing
 		local scale = camera.HeadScale
-		local size = SIZE * scale * (if worn then 1 + (worn.size - 1) * fixed else 1)
+		local size = SIZE * scale * (if worn then 1 + (context.size(worn.size) / 100 - 1) * fixed else 1)
 		board.Size = Vector3.new(size.X, size.Y, THICK)
 		local origin = camera.CFrame
 		if not camera.HeadLocked then -- the game adds the head's movements itself
@@ -299,6 +346,43 @@ function VR.Board(context: Context): Board
 		end,
 		Front = function()
 			place = nil
+		end,
+		Arrange = function(on)
+			arranging = on
+			letGo()
+			if not on then
+				place = nil -- the panel is back, in front of the player
+			end
+		end,
+		Grip = function()
+			local worn = wornNow()
+			return if worn then worn.grip else nil
+		end,
+		Grab = function(on)
+			local worn = wornNow()
+			letGo()
+			growing = nil
+			if on and place and worn and VRService:GetUserCFrameEnabled(worn.other) then
+				grabbed = VRService:GetUserCFrame(worn.other):ToObjectSpace(place)
+			end
+		end,
+		Grow = function(by)
+			local worn = wornNow()
+			if worn then
+				local limit = VR.WornSize
+				local new = math.clamp((growing or context.size(worn.size)) + by, limit.Min, limit.Max)
+				growing = new
+				context.resize(worn.size, new)
+			end
+		end,
+		Reset = function()
+			local worn = wornNow()
+			if worn then
+				grabbed, growing = nil, nil
+				context.worn[context.how()] = nil
+				context.resize(worn.size, nil)
+				context.save()
+			end
 		end,
 		At = function(input)
 			return if surface then point() else input.Position

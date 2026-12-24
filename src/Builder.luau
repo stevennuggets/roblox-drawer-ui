@@ -151,6 +151,7 @@ export type Shell = {
 	Scroll: ScrollingFrame,
 	List: UIListLayout,
 	Cover: Frame,
+	Veil: Frame, -- over all that is in the drawer
 }
 
 local function scroller(name: string, children: { Instance }): ScrollingFrame
@@ -382,6 +383,7 @@ function Builder.Shell(title: string, showHints: boolean, showSearch: boolean): 
 	ringStroke.Thickness = Size.Ring
 	local ring = frame({ Name = "Ring", BackgroundColor3 = "Accent", Visible = false, ZIndex = 6 }, { corner(), ringStroke })
 
+	local veil = frame({ Name = "Veil", Size = UDim2.fromScale(1, 1), BackgroundColor3 = "Background", ZIndex = 7 })
 	local image = build(Instance.new("ImageLabel"), {
 		Name = "Image",
 		Size = UDim2.fromScale(1, 1),
@@ -408,6 +410,7 @@ function Builder.Shell(title: string, showHints: boolean, showSearch: boolean): 
 		hints,
 		grip,
 		resizeCorner,
+		veil,
 		ring,
 	})
 	-- Holds the drawer only while fading is on, because a CanvasGroup can blur text on low graphics settings
@@ -509,6 +512,7 @@ function Builder.Shell(title: string, showHints: boolean, showSearch: boolean): 
 		Scroll = scroll,
 		List = pageList,
 		Cover = cover,
+		Veil = veil,
 	}
 end
 

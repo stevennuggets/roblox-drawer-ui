@@ -315,6 +315,8 @@ export type WindowOptions = {
 	SnapOverlays: boolean?, -- default true
 	FloatInVR: boolean?, -- default true: with a headset, all of it is on a board of its own, not on the one with Roblox's menus
 	VROverlays: string?, -- there, while the panel is closed: one of VR.Ways, default "View"
+	HandSize: number?, -- there, on a hand: in percent of the panel's board, 20 to 200
+	ArmSize: number?,
 	TabIcons: string?, -- "Emoji" (default) | "Outline" | "Filled" | "Tabler outline" | "Tabler filled", or a folder in DrawerUI/icons/tabs
 	ButtonIcons: string?, -- "Auto" (default) | "Text" | a theme in Icons.luau, or a folder in DrawerUI/icons/buttons
 	KeyIcons: string?, -- "Text" (default) | "Dark" | "Light", or a folder in DrawerUI/icons/keys
@@ -469,6 +471,8 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		SnapOverlays = true,
 		FloatInVR = true,
 		VROverlays = "View",
+		HandSize = 65,
+		ArmSize = 50,
 		TabIcons = "Emoji",
 		ButtonIcons = "Auto",
 		KeyIcons = "Text",
@@ -1280,6 +1284,10 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		overlays = overlays,
 		pad = pad,
 		look = look,
+		gamepad = gamepad,
+		board = function()
+			return board
+		end,
 		setAside = setAside,
 		skin = skin,
 		icons = icons,
@@ -1554,6 +1562,17 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		how = function()
 			return look.VROverlays
 		end,
+		size = function(key)
+			return (look :: any)[key]
+		end,
+		resize = function(key, percent)
+			local record = records[`ui{key}`]
+			if record then
+				record.set(percent or record.default)
+			end
+		end,
+		worn = saved.worn,
+		save = queueSave,
 		dragging = function()
 			return drag ~= nil
 		end,
@@ -1618,9 +1637,13 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		if layout.Mode == "Floating" then
 			drawer.Visible = open
 			if open then
-				local full = shell.Scale.Scale
-				shell.Scale.Scale = full * 0.98
-				slide = tween(shell.Scale, Theme.Tween.Slide, { Scale = full })
+				local full, from = shell.Scale.Scale, Theme.Size.BoxFrom
+				shell.Scale.Scale = full * from
+				drawer.AnchorPoint = Vector2.one * (from - 1) / (2 * from) -- it grows from its middle
+				tween(drawer, Theme.Tween.Box, { AnchorPoint = restingAnchor() })
+				slide = tween(shell.Scale, Theme.Tween.Box, { Scale = full })
+				shell.Veil.BackgroundTransparency = 0
+				tween(shell.Veil, Theme.Tween.Contents, { BackgroundTransparency = 1 })
 			end
 			return
 		end
@@ -3334,7 +3357,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 	end
 	window.AddOverlaysTab = function()
 		local tab = addTab(nil, { Name = "Overlays", Icon = "📊" })
-		local add = BuiltinTabs.Overlays(tab, look, defaultLook, overlays, pad.Active, arrange.Start, function()
+		local add = BuiltinTabs.Overlays(tab, look, defaultLook, overlays, pad.Active, arrange, function()
 			saved.vrOverlays[tostring(game.GameId)] = look.VROverlays
 			queueSave()
 		end, messages.Toast)
@@ -3475,6 +3498,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 						record.set(record.default)
 					end
 				end)
+				table.clear(saved.worn)
 				table.clear(saved.vrOverlays) -- in all games. After its control, which adds this one
 				overlays.Reset()
 				queueSave()

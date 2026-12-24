@@ -40,6 +40,10 @@ type Context = {
 	root: Frame, -- what is in it, and goes to the board of its own
 	solid: () -> boolean, -- there is something to click on that board
 	how: () -> string, -- one of VR.Ways: where it is while there is not
+	size: (key: string) -> number, -- HandSize or ArmSize, in percent of the board in front of the player
+	resize: (key: string, percent: number?) -> (), -- nil: as it was at first
+	worn: { [string]: { number } }, -- where the user put it, by way: position and orientation from the controller. Saved
+	save: () -> (),
 	dragging: () -> boolean,
 	drag: (to: Vector3) -> (),
 	changed: () -> (),
@@ -50,6 +54,11 @@ type Board = {
 	Float: (on: boolean) -> (), -- in VR, use a board of its own
 	Floats: () -> boolean,
 	Front: () -> (), -- puts that one in front of the player
+	Arrange: (on: boolean) -> (), -- if it goes on a hand or arm, it is there now, though the panel is open
+	Grip: () -> string?, -- while it is there: the button of the other hand, which can grab it
+	Grab: (on: boolean) -> (),
+	Grow: (by: number) -> (), -- percent
+	Reset: () -> (), -- its place and size on that hand or arm
 	At: (input: InputObject) -> Vector3, -- where it is, as AbsolutePosition counts
 	Destroy: () -> (),
 }
@@ -65,22 +74,26 @@ local LAG = 1.6 -- how far from the middle of the view it may get before "Away" 
 local SETTLE = 0.25 -- seconds to get to the view or the hand
 -- On a hand: above the controller, and leaning back. On an arm: on the back of the wrist, readable with the arm held
 -- across the chest. A controller points along its -Z, with the thumb on its +Y, so the back of the left hand is its -X.
-type Worn = { hand: Enum.UserCFrame, size: number, at: CFrame }
-local ON_HAND = CFrame.new(0, 0.5, -0.1) * CFrame.Angles(math.rad(-30), 0, 0)
+-- stands: "at" is the middle of its lower edge, so that a larger one doesn't reach down over the hand
+type Worn = { hand: Enum.UserCFrame, other: Enum.UserCFrame, grip: string, size: string, stands: boolean, at: CFrame }
+local LEFT, RIGHT = Enum.UserCFrame.LeftHand, Enum.UserCFrame.RightHand
+local ON_HAND = CFrame.new(0, 0.175, 0.09) * CFrame.Angles(math.rad(-30), 0, 0)
+local ON_LEFT_ARM = CFrame.fromMatrix(Vector3.new(-0.2, 0, 0.45), -Vector3.zAxis, -Vector3.yAxis, -Vector3.xAxis)
+local ON_RIGHT_ARM = CFrame.fromMatrix(Vector3.new(0.2, 0, 0.45), Vector3.zAxis, -Vector3.yAxis, Vector3.xAxis)
 local WORN: { [string]: Worn } = {
-	LeftHand = { hand = Enum.UserCFrame.LeftHand, size = 0.4, at = ON_HAND },
-	RightHand = { hand = Enum.UserCFrame.RightHand, size = 0.4, at = ON_HAND },
-	LeftArm = {
-		hand = Enum.UserCFrame.LeftHand,
-		size = 0.3,
-		at = CFrame.fromMatrix(Vector3.new(-0.2, 0, 0.45), -Vector3.zAxis, -Vector3.yAxis, -Vector3.xAxis),
-	},
-	RightArm = {
-		hand = Enum.UserCFrame.RightHand,
-		size = 0.3,
-		at = CFrame.fromMatrix(Vector3.new(0.2, 0, 0.45), Vector3.zAxis, -Vector3.yAxis, Vector3.xAxis),
-	},
+	LeftHand = { hand = LEFT, other = RIGHT, grip = "ButtonR1", size = "HandSize", stands = true, at = ON_HAND },
+	RightHand = { hand = RIGHT, other = LEFT, grip = "ButtonL1", size = "HandSize", stands = true, at = ON_HAND },
+	LeftArm = { hand = LEFT, other = RIGHT, grip = "ButtonR1", size = "ArmSize", stands = false, at = ON_LEFT_ARM },
+	RightArm = { hand = RIGHT, other = LEFT, grip = "ButtonL1", size = "ArmSize", stands = false, at = ON_RIGHT_ARM },
 }
+VR.WornSize = { Min = 20, Max = 200, Increment = 5 } -- percent
+
+-- HandSize or ArmSize, for a way that has one
+function VR.SizeOf(way: string): string?
+	local worn = WORN[way]
+	return if worn then worn.size else nil
+end
+
 -- There, it only shows while one looks right at it, or it is mostly parallel to the view. As cosines of the angles.
 local LOOKED_AT = 0.9 -- 26 degrees: a glance at the hand takes in the wrist
 local PARALLEL = 0.8 -- 37 degrees
@@ -111,6 +124,9 @@ function VR.Board(context: Context): Board
 	local fixed = 0 -- 0 to 1: how far it is on its way to the view or the hand
 	local spot: CFrame? = nil -- where it stays in the game
 	local seen = false -- on a hand or arm: it is looked at
+	local arranging = false
+	local grabbed: CFrame? = nil -- where it is, from the hand that holds it
+	local growing: number? = nil -- its size without rounding, while that changes
 	local pointed = Vector3.zero
 	local step = `{context.gui.Name}/Board`
 
@@ -154,6 +170,22 @@ function VR.Board(context: Context): Board
 		return pointed
 	end
 
+	-- nil if it isn't for a hand or arm, or that controller is off
+	local function wornNow(): Worn?
+		local worn: Worn? = WORN[context.how()]
+		return if surface and worn and VRService:GetUserCFrameEnabled(worn.hand) then worn else nil
+	end
+	-- From "at" to the middle of the board
+	local function middle(worn: Worn): CFrame
+		return CFrame.new(0, if worn.stands then SIZE.Y * context.size(worn.size) / 200 else 0, 0)
+	end
+	local function letGo()
+		if grabbed then
+			grabbed = nil
+			context.save()
+		end
+	end
+
 	local function update(passed: number)
 		local camera, gui = workspace.CurrentCamera, surface
 		if not camera or not gui then
@@ -162,10 +194,11 @@ function VR.Board(context: Context): Board
 		gui.Parent = context.gui.Parent
 		local head = VRService:GetUserCFrame(Enum.UserCFrame.Head)
 		local solid = context.solid()
-		local how = if solid then "Away" else context.how()
-		local worn: Worn? = WORN[how]
-		if worn and not VRService:GetUserCFrameEnabled(worn.hand) then
-			how, worn = "View", nil -- that controller is off
+		local how, worn = context.how(), wornNow()
+		if solid and not (arranging and worn) then
+			how, worn = "Away", nil
+		elseif WORN[how] and not worn then
+			how = "View"
 		end
 		if how == "Away" or how == "Front" or how == "World" then -- upright, whichever way the head is tilted
 			local _, turn = head:ToOrientation()
@@ -182,16 +215,30 @@ function VR.Board(context: Context): Board
 				at = at:Lerp(ahead, 1 - math.exp(-8 * passed))
 			end
 		end
-		if worn or how == "View" then
+		if worn and grabbed then
+			at = VRService:GetUserCFrame(worn.other) * grabbed
+			local offset = VRService:GetUserCFrame(worn.hand):ToObjectSpace(at) * middle(worn):Inverse()
+			context.worn[how] = { offset.X, offset.Y, offset.Z, offset:ToOrientation() }
+			fixed = 1
+		elseif worn or how == "View" then
 			fixed = math.min(1, fixed + passed / SETTLE)
-			at = at:Lerp(if worn then VRService:GetUserCFrame(worn.hand) * worn.at else ahead, fixed)
+			local to = ahead
+			if worn then
+				local kept = context.worn[how]
+				local offset = if kept
+					then CFrame.new(kept[1], kept[2], kept[3]) * CFrame.fromOrientation(kept[4], kept[5], kept[6])
+					else worn.at
+				to = VRService:GetUserCFrame(worn.hand) * offset * middle(worn)
+			end
+			at = at:Lerp(to, fixed)
 		else
 			fixed = 0
 		end
 		place = at
 		if worn then
 			local look, slack = head.LookVector, if seen then SLACK else 0
-			seen = (at.Position - head.Position).Unit:Dot(look) > LOOKED_AT - slack
+			seen = arranging
+				or (at.Position - head.Position).Unit:Dot(look) > LOOKED_AT - slack
 				or at.LookVector:Dot(look) > PARALLEL - slack
 		end
 		gui.Enabled = context.gui.Enabled and (not worn or seen)
@@ -211,9 +258,9 @@ function VR.Board(context: Context): Board
 		assert(board)
 		local typing = UserInputService:GetFocusedTextBox() ~= nil
 		-- The laser goes by what can be found by a ray, and so may the game's weapons
-		board.CanQuery = solid and not typing
+		board.CanQuery = solid and not worn and not typing
 		local scale = camera.HeadScale
-		local size = SIZE * scale * (if worn then 1 + (worn.size - 1) * fixed else 1)
+		local size = SIZE * scale * (if worn then 1 + (context.size(worn.size) / 100 - 1) * fixed else 1)
 		board.Size = Vector3.new(size.X, size.Y, THICK)
 		local origin = camera.CFrame
 		if not camera.HeadLocked then -- the game adds the head's movements itself
@@ -300,6 +347,43 @@ function VR.Board(context: Context): Board
 		end,
 		Front = function()
 			place = nil
+		end,
+		Arrange = function(on)
+			arranging = on
+			letGo()
+			if not on then
+				place = nil -- the panel is back, in front of the player
+			end
+		end,
+		Grip = function()
+			local worn = wornNow()
+			return if worn then worn.grip else nil
+		end,
+		Grab = function(on)
+			local worn = wornNow()
+			letGo()
+			growing = nil
+			if on and place and worn and VRService:GetUserCFrameEnabled(worn.other) then
+				grabbed = VRService:GetUserCFrame(worn.other):ToObjectSpace(place)
+			end
+		end,
+		Grow = function(by)
+			local worn = wornNow()
+			if worn then
+				local limit = VR.WornSize
+				local new = math.clamp((growing or context.size(worn.size)) + by, limit.Min, limit.Max)
+				growing = new
+				context.resize(worn.size, new)
+			end
+		end,
+		Reset = function()
+			local worn = wornNow()
+			if worn then
+				grabbed, growing = nil, nil
+				context.worn[context.how()] = nil
+				context.resize(worn.size, nil)
+				context.save()
+			end
 		end,
 		At = function(input)
 			return if surface then point() else input.Position
@@ -693,7 +777,7 @@ local Config = (function()
 local HttpService = game:GetService("HttpService")
 
 
-local Config = { Version = "1.56.0" }
+local Config = { Version = "1.57.0" }
 
 local function palette(hex: { [string]: string }): { [string]: Color3 }
 	local colors = {}
@@ -780,6 +864,7 @@ Config.Theme = {
 		Scrollbar = 4,
 		Handle = 32,
 		HandleMargin = 12,
+		BoxFrom = 0.88, -- of its size, a floating window opens from there
 		FloatTop = 56, -- where a floating window first appears
 		ImageTile = 128, -- of a background image that repeats
 		Snap = 8, -- an overlay jumps to an edge from this close
@@ -790,6 +875,9 @@ Config.Theme = {
 
 	Tween = {
 		Slide = TweenInfo.new(0.22, Enum.EasingStyle.Quart, Enum.EasingDirection.Out),
+		-- A floating window: first the box, then what is in it
+		Box = TweenInfo.new(0.25, Enum.EasingStyle.Quart, Enum.EasingDirection.Out),
+		Contents = TweenInfo.new(0.25, Enum.EasingStyle.Quad, Enum.EasingDirection.Out, 0, false, 0.2),
 		Fade = TweenInfo.new(0.2, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
 		Flash = TweenInfo.new(0.7, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
 		Hover = TweenInfo.new(0.12, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
@@ -836,6 +924,7 @@ type Saved = {
 	vrOverlays: { [string]: string }, -- the VROverlays picked in each game, by its GameId. In others, the last one picked counts
 	sections: { [string]: boolean }, -- open or collapsed, by tab name, or "tab/group"
 	favorites: { [string]: boolean }, -- by "tab/control" or "tab/group/control"
+	worn: { [string]: { number } }, -- in VR, where the overlays are on a hand or arm, by VROverlays. See VR.Context
 	profile: string, -- the one in use
 	profiles: { [string]: { [string]: any } }, -- the values of the script's own controls, by flag
 }
@@ -1011,6 +1100,16 @@ function Config.CleanSaved(raw: any): Saved
 			vrOverlays[id] = way
 		end
 	end
+	local worn: { [string]: { number } } = {}
+	for way, numbers in if type(saved.worn) == "table" then saved.worn else {} do
+		local fits = type(way) == "string" and type(numbers) == "table"
+		for index = 1, if fits then 6 else 0 do
+			fits = fits and type(numbers[index]) == "number" and math.abs(numbers[index]) <= 10 -- studs or radians
+		end
+		if fits then
+			worn[way] = table.clone(numbers)
+		end
+	end
 	local profiles: { [string]: { [string]: any } } = {}
 	for name, values in if type(saved.profiles) == "table" then saved.profiles else {} do
 		if type(name) == "string" and type(values) == "table" then
@@ -1033,6 +1132,7 @@ function Config.CleanSaved(raw: any): Saved
 		overlays = overlays,
 		overlayLook = overlayLook,
 		vrOverlays = vrOverlays,
+		worn = worn,
 		sections = switches(saved.sections),
 		favorites = switches(saved.favorites),
 		profile = profile,
@@ -2071,6 +2171,7 @@ type Shell = {
 	Scroll: ScrollingFrame,
 	List: UIListLayout,
 	Cover: Frame,
+	Veil: Frame, -- over all that is in the drawer
 }
 
 local function scroller(name: string, children: { Instance }): ScrollingFrame
@@ -2302,6 +2403,7 @@ function Builder.Shell(title: string, showHints: boolean, showSearch: boolean): 
 	ringStroke.Thickness = Size.Ring
 	local ring = frame({ Name = "Ring", BackgroundColor3 = "Accent", Visible = false, ZIndex = 6 }, { corner(), ringStroke })
 
+	local veil = frame({ Name = "Veil", Size = UDim2.fromScale(1, 1), BackgroundColor3 = "Background", ZIndex = 7 })
 	local image = build(Instance.new("ImageLabel"), {
 		Name = "Image",
 		Size = UDim2.fromScale(1, 1),
@@ -2328,6 +2430,7 @@ function Builder.Shell(title: string, showHints: boolean, showSearch: boolean): 
 		hints,
 		grip,
 		resizeCorner,
+		veil,
 		ring,
 	})
 	-- Holds the drawer only while fading is on, because a CanvasGroup can blur text on low graphics settings
@@ -2429,6 +2532,7 @@ function Builder.Shell(title: string, showHints: boolean, showSearch: boolean): 
 		Scroll = scroll,
 		List = pageList,
 		Cover = cover,
+		Veil = veil,
 	}
 end
 
@@ -5880,6 +5984,8 @@ type Context = {
 	overlays: Overlays.Overlays,
 	pad: Gamepad.Gamepad,
 	look: { Scale: number },
+	gamepad: boolean, -- the script allows one
+	board: () -> VR.Board,
 	setAside: (on: boolean) -> (), -- moves the panel out of the way
 	skin: (root: Instance) -> (),
 	icons: Icons.Icons,
@@ -5887,6 +5993,7 @@ type Context = {
 }
 type Arrange = {
 	Active: () -> boolean,
+	Ready: () -> boolean, -- there is something to arrange, and something to do it with
 	Start: () -> (),
 	Stop: () -> (),
 	Input: (key: Enum.KeyCode, held: boolean, position: Vector3) -> (),
@@ -5911,6 +6018,7 @@ function Arrange.New(context: Context): Arrange
 	-- Where it would be without snapping, and its size without rounding, while a stick is pushed
 	local spot: Vector2? = nil
 	local size: Vector2? = nil
+	local holding = false -- all of it, on the player's hand or arm in VR, with the other hand
 
 	local function picked(): Overlays.Entry
 		return overlays.Entries[at]
@@ -5921,16 +6029,27 @@ function Arrange.New(context: Context): Arrange
 		if not bar then
 			return
 		end
-		local entry = picked()
-		local shown, pinned = entry.overlay.get("show"), entry.overlay.get("pin")
-		local state = if not shown then "Hidden" elseif pinned then "Pinned" else "Shows with the menu"
-		bar.Title.Text = `{entry.overlay.name}  ·  {at} of {#overlays.Entries}  ·  {state}`
 		local hints: { Icons.Hint } = {}
 		local function hint(keys: string, does: string)
 			table.insert(hints, { keys = keys, does = does })
 		end
+		local grip = context.board().Grip()
+		if holding then
+			bar.Title.Text = "Move your hand, then let go"
+			hint("Thumbstick2", "Larger / smaller")
+			hint("ButtonY", "Reset place and size")
+			drawHints(hints)
+			return
+		end
+		local entry = picked()
+		local shown, pinned = entry.overlay.get("show"), entry.overlay.get("pin")
+		local state = if not shown then "Hidden" elseif pinned then "Pinned" else "Shows with the menu"
+		bar.Title.Text = `{entry.overlay.name}  ·  {at} of {#overlays.Entries}  ·  {state}`
+		if grip then
+			hint(grip, "Hold to move all of it")
+		end
 		if #overlays.Entries > 1 then
-			hint("ButtonL1 / ButtonR1", "Next overlay")
+			hint(if not grip then "ButtonL1 / ButtonR1" elseif grip == "ButtonL1" then "ButtonR1" else "ButtonL1", "Next overlay")
 		end
 		hint("Thumbstick1", "Move")
 		if not VR.On() then
@@ -5971,7 +6090,11 @@ function Arrange.New(context: Context): Arrange
 			return
 		end
 		local entry = picked()
-		local move = pushed(Enum.KeyCode.Thumbstick1, seconds)
+		local growAll = if holding then pushed(Enum.KeyCode.Thumbstick2, seconds) else nil
+		if growAll then
+			context.board().Grow(-growAll.Y / 10) -- 70% a second
+		end
+		local move = if holding then nil else pushed(Enum.KeyCode.Thumbstick1, seconds)
 		if move then
 			local new = clamp((spot or entry.where()) + move)
 			spot = new
@@ -5981,7 +6104,7 @@ function Arrange.New(context: Context): Arrange
 			overlays.HideGuides()
 		end
 
-		local grow = pushed(Enum.KeyCode.Thumbstick2, seconds)
+		local grow = if holding then nil else pushed(Enum.KeyCode.Thumbstick2, seconds)
 		if grow then
 			local taller = math.abs(grow.Y) > math.abs(grow.X) / 2 -- else its height goes on fitting the text
 			local new = (size or entry.frame.AbsoluteSize) + Vector2.new(if math.abs(grow.X) > math.abs(grow.Y) / 2 then grow.X else 0, if taller then grow.Y else 0)
@@ -6018,20 +6141,29 @@ function Arrange.New(context: Context): Arrange
 		end
 		overlays.HideGuides()
 		overlays.Peek(nil)
+		holding = false
+		context.board().Arrange(false)
 		context.setAside(false)
 		pad.SetModal(nil) -- before the bar goes: the panel's highlight is in it
 		bar.Bar:Destroy()
 		bar.Ring:Destroy()
 	end
 
+	-- In VR, the laser can start it: the controllers are there anyway
+	local function ready(): boolean
+		return #overlays.Entries > 0 and (pad.Active() or (VR.On() and context.gamepad))
+	end
+
 	return {
 		Active = function()
 			return ui ~= nil
 		end,
+		Ready = ready,
 		Start = function()
-			if ui or #overlays.Entries == 0 or not pad.Active() then
+			if ui or not ready() then
 				return
 			end
+			pad.Start()
 			local bar = Builder.Arrange()
 			ui = bar
 			drawHints = context.icons.Row(bar.Hints, Theme.Size.HintPicture)
@@ -6041,6 +6173,7 @@ function Arrange.New(context: Context): Arrange
 			bar.Bar.Parent, bar.Ring.Parent = context.gui, context.gui
 			table.clear(sticks)
 			context.setAside(true)
+			context.board().Arrange(true)
 			pad.SetModal(bar.Bar) -- nothing in it can be reached, so the panel's highlight waits
 			local first = math.max(at, 1)
 			for index, entry in if at == 0 then overlays.Entries else {} do
@@ -6057,6 +6190,16 @@ function Arrange.New(context: Context): Arrange
 		Input = function(key, held, position)
 			if key == Enum.KeyCode.Thumbstick1 or key == Enum.KeyCode.Thumbstick2 then
 				sticks[key] = Vector2.new(position.X, -position.Y)
+				return
+			elseif holding or (held and key.Name == context.board().Grip()) then
+				if held and key == Enum.KeyCode.ButtonY then
+					context.playSound("Click")
+					context.board().Reset()
+				elseif key.Name == "ButtonL1" or key.Name == "ButtonR1" then
+					holding = held
+					context.board().Grab(held)
+				end
+				draw()
 				return
 			elseif not held then
 				if way == key then
@@ -6650,6 +6793,8 @@ type Look = {
 	SnapOverlays: boolean,
 	FloatInVR: boolean,
 	VROverlays: string,
+	HandSize: number,
+	ArmSize: number,
 	TabIcons: string, -- "Emoji", or an icon theme
 	ButtonIcons: string, -- "Auto" | "Text", or one
 	KeyIcons: string, -- "Text", or one
@@ -6942,7 +7087,7 @@ function BuiltinTabs.Overlays(
 	defaults: Look,
 	overlays: Overlays.Overlays,
 	onPad: () -> boolean, -- a gamepad is used
-	arrange: () -> (), -- moves the overlays with it
+	arrange: Arrange.Arrange, -- moves the overlays with it
 	pickedInVR: () -> (), -- look.VROverlays changed
 	toast: (message: string, level: string?, seconds: number?) -> ()
 ): (overlay: Overlays.Look) -> ()
@@ -6982,9 +7127,17 @@ function BuiltinTabs.Overlays(
 		Name = "Arrange with the gamepad",
 		Info = "Move, resize, pin and hide the overlays right on the screen",
 		Hidden = function()
-			return not onPad() or #overlays.Entries == 0
+			return VR.On() or not arrange.Ready()
 		end,
-		Callback = arrange,
+		Callback = arrange.Start,
+	})
+	tab:AddButton({
+		Name = "Arrange with the VR controllers",
+		Info = "Move, resize, pin and hide the overlays. If they go on a hand or arm, they are there meanwhile: hold the grip of your other hand to move and turn all of it.",
+		Hidden = function()
+			return not VR.On() or not arrange.Ready()
+		end,
+		Callback = arrange.Start,
 	})
 	local list = tab:AddGroup({ Name = "Show and pin", Open = true })
 	tab:AddDropdown(field(look, defaults, "VROverlays", pickedInVR, {
@@ -6995,6 +7148,20 @@ function BuiltinTabs.Overlays(
 			return not VR.On() or not look.FloatInVR
 		end,
 	}))
+	for _, size in { { "HandSize", "hand" }, { "ArmSize", "arm" } } do -- only one of them shows
+		local key, where = size[1], size[2]
+		tab:AddSlider(field(look, defaults, key, function() end, { -- read all the time
+			Name = `Size on your {where}`,
+			Info = "100% is as large as this menu",
+			Min = VR.WornSize.Min,
+			Max = VR.WornSize.Max,
+			Increment = VR.WornSize.Increment,
+			Suffix = "%",
+			Hidden = function()
+				return not VR.On() or not look.FloatInVR or VR.SizeOf(look.VROverlays) ~= key
+			end,
+		}))
+	end
 	tab:AddToggle(field(look, defaults, "SnapOverlays", function() end, { -- read while one is dragged
 		Name = "Snap into place",
 		Info = "An overlay you drag jumps to the edges and the middle of the screen, and lines up with the other overlays. A line shows what it is lined up with.",
@@ -7852,6 +8019,8 @@ type WindowOptions = {
 	SnapOverlays: boolean?, -- default true
 	FloatInVR: boolean?, -- default true: with a headset, all of it is on a board of its own, not on the one with Roblox's menus
 	VROverlays: string?, -- there, while the panel is closed: one of VR.Ways, default "View"
+	HandSize: number?, -- there, on a hand: in percent of the panel's board, 20 to 200
+	ArmSize: number?,
 	TabIcons: string?, -- "Emoji" (default) | "Outline" | "Filled" | "Tabler outline" | "Tabler filled", or a folder in DrawerUI/icons/tabs
 	ButtonIcons: string?, -- "Auto" (default) | "Text" | a theme in Icons.luau, or a folder in DrawerUI/icons/buttons
 	KeyIcons: string?, -- "Text" (default) | "Dark" | "Light", or a folder in DrawerUI/icons/keys
@@ -8006,6 +8175,8 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		SnapOverlays = true,
 		FloatInVR = true,
 		VROverlays = "View",
+		HandSize = 65,
+		ArmSize = 50,
 		TabIcons = "Emoji",
 		ButtonIcons = "Auto",
 		KeyIcons = "Text",
@@ -8817,6 +8988,10 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		overlays = overlays,
 		pad = pad,
 		look = look,
+		gamepad = gamepad,
+		board = function()
+			return board
+		end,
 		setAside = setAside,
 		skin = skin,
 		icons = icons,
@@ -9091,6 +9266,17 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		how = function()
 			return look.VROverlays
 		end,
+		size = function(key)
+			return (look :: any)[key]
+		end,
+		resize = function(key, percent)
+			local record = records[`ui{key}`]
+			if record then
+				record.set(percent or record.default)
+			end
+		end,
+		worn = saved.worn,
+		save = queueSave,
 		dragging = function()
 			return drag ~= nil
 		end,
@@ -9155,9 +9341,13 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		if layout.Mode == "Floating" then
 			drawer.Visible = open
 			if open then
-				local full = shell.Scale.Scale
-				shell.Scale.Scale = full * 0.98
-				slide = tween(shell.Scale, Theme.Tween.Slide, { Scale = full })
+				local full, from = shell.Scale.Scale, Theme.Size.BoxFrom
+				shell.Scale.Scale = full * from
+				drawer.AnchorPoint = Vector2.one * (from - 1) / (2 * from) -- it grows from its middle
+				tween(drawer, Theme.Tween.Box, { AnchorPoint = restingAnchor() })
+				slide = tween(shell.Scale, Theme.Tween.Box, { Scale = full })
+				shell.Veil.BackgroundTransparency = 0
+				tween(shell.Veil, Theme.Tween.Contents, { BackgroundTransparency = 1 })
 			end
 			return
 		end
@@ -10871,7 +11061,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 	end
 	window.AddOverlaysTab = function()
 		local tab = addTab(nil, { Name = "Overlays", Icon = "📊" })
-		local add = BuiltinTabs.Overlays(tab, look, defaultLook, overlays, pad.Active, arrange.Start, function()
+		local add = BuiltinTabs.Overlays(tab, look, defaultLook, overlays, pad.Active, arrange, function()
 			saved.vrOverlays[tostring(game.GameId)] = look.VROverlays
 			queueSave()
 		end, messages.Toast)
@@ -11012,6 +11202,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 						record.set(record.default)
 					end
 				end)
+				table.clear(saved.worn)
 				table.clear(saved.vrOverlays) -- in all games. After its control, which adds this one
 				overlays.Reset()
 				queueSave()

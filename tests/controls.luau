@@ -298,6 +298,35 @@ h.test(function()
 	input.InputChanged:Fire(at("MouseMovement", 10))
 	is(genv.asked, 2, "for the changed sliders, and the new layout")
 	is(`{other:find("Drawer").Size.X.Offset} {other:find("Width"):find("Value").Text}`, "350 350px", "both follow")
+
+	-- a floating window opens as a box, and then what is in it fades in
+	env.loadstring([[local W = loadstring(game:HttpGet(""))():CreateWindow({ Title = "box", Mode = "Floating" })
+		W:AddTab({ Name = "t" }) W:AddSettingsTab() getgenv().box = W]])()
+	task.wait(0.05)
+	local tweens, create = {}, services.TweenService.Create
+	services.TweenService.Create = function(self, target, info, goal)
+		if target.Name == "Veil" or target.Name == "Drawer" or goal.Scale then
+			local now = if goal.Scale then target.Scale elseif goal.AnchorPoint then target.AnchorPoint.X else target.BackgroundTransparency
+			tweens[if goal.Scale then "Scale" else target.Name] = { now = now, time = info[1], delay = info[6], goal = goal }
+		end
+		return create(self, target, info, goal)
+	end
+	local box = root:find("DrawerUI_box"):find("Drawer")
+	genv.box:Open()
+	is(`{math.round(tweens.Scale.now * 100)} {tweens.Scale.goal.Scale} {tweens.Drawer.goal.AnchorPoint}`, "88 1 0, 0", "the box grows")
+	-- its left edge is at -AnchorPoint * scale of its width: as far in as its right edge
+	is(math.abs(-tweens.Drawer.now * 0.88 - 0.06) < 0.0001, true, "from its middle")
+	is(`{tweens.Veil.now} {tweens.Veil.goal.BackgroundTransparency}`, "0 1", "with everything in it covered, and then not")
+	is(tweens.Veil.delay >= tweens.Scale.time * 0.8, true, "once the box is there")
+	is(`{box:find("Veil").BackgroundTransparency} {box:find("Veil").ClassName}`, "1 Frame", "it doesn't stay, and lets clicks through")
+	genv.box:Close()
+	genv.box:Set("uiReduceMotion", true)
+	genv.box:Open()
+	is(`{tweens.Scale.time} {tweens.Veil.time} {tweens.Veil.delay}`, "0 0 nil", "at once with reduced motion")
+	genv.box:Set("uiReduceMotion", false)
+	services.TweenService.Create = create
+	genv.box:Destroy()
+
 	-- picking from a dropdown with a gamepad. The options are made last, after the controls below them
 	env.loadstring([[local W = loadstring(game:HttpGet(""))():CreateWindow({ Title = "picks", Open = true })
 		local T = W:AddTab({ Name = "Main" })

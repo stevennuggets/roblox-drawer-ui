@@ -2,6 +2,7 @@
 -- The Layout, Overlays, Profiles, Sounds and Settings tabs. They use the same controls a script does; the controller applies what they change.
 local HttpService = game:GetService("HttpService")
 
+local Arrange = require("./Arrange")
 local AutoLoad = require("./AutoLoad")
 local Config = require("./Config")
 local Icons = require("./Icons")
@@ -75,6 +76,8 @@ export type Look = {
 	SnapOverlays: boolean,
 	FloatInVR: boolean,
 	VROverlays: string,
+	HandSize: number,
+	ArmSize: number,
 	TabIcons: string, -- "Emoji", or an icon theme
 	ButtonIcons: string, -- "Auto" | "Text", or one
 	KeyIcons: string, -- "Text", or one
@@ -367,7 +370,7 @@ function BuiltinTabs.Overlays(
 	defaults: Look,
 	overlays: Overlays.Overlays,
 	onPad: () -> boolean, -- a gamepad is used
-	arrange: () -> (), -- moves the overlays with it
+	arrange: Arrange.Arrange, -- moves the overlays with it
 	pickedInVR: () -> (), -- look.VROverlays changed
 	toast: (message: string, level: string?, seconds: number?) -> ()
 ): (overlay: Overlays.Look) -> ()
@@ -407,9 +410,17 @@ function BuiltinTabs.Overlays(
 		Name = "Arrange with the gamepad",
 		Info = "Move, resize, pin and hide the overlays right on the screen",
 		Hidden = function()
-			return not onPad() or #overlays.Entries == 0
+			return VR.On() or not arrange.Ready()
 		end,
-		Callback = arrange,
+		Callback = arrange.Start,
+	})
+	tab:AddButton({
+		Name = "Arrange with the VR controllers",
+		Info = "Move, resize, pin and hide the overlays. If they go on a hand or arm, they are there meanwhile: hold the grip of your other hand to move and turn all of it.",
+		Hidden = function()
+			return not VR.On() or not arrange.Ready()
+		end,
+		Callback = arrange.Start,
 	})
 	local list = tab:AddGroup({ Name = "Show and pin", Open = true })
 	tab:AddDropdown(field(look, defaults, "VROverlays", pickedInVR, {
@@ -420,6 +431,20 @@ function BuiltinTabs.Overlays(
 			return not VR.On() or not look.FloatInVR
 		end,
 	}))
+	for _, size in { { "HandSize", "hand" }, { "ArmSize", "arm" } } do -- only one of them shows
+		local key, where = size[1], size[2]
+		tab:AddSlider(field(look, defaults, key, function() end, { -- read all the time
+			Name = `Size on your {where}`,
+			Info = "100% is as large as this menu",
+			Min = VR.WornSize.Min,
+			Max = VR.WornSize.Max,
+			Increment = VR.WornSize.Increment,
+			Suffix = "%",
+			Hidden = function()
+				return not VR.On() or not look.FloatInVR or VR.SizeOf(look.VROverlays) ~= key
+			end,
+		}))
+	end
 	tab:AddToggle(field(look, defaults, "SnapOverlays", function() end, { -- read while one is dragged
 		Name = "Snap into place",
 		Info = "An overlay you drag jumps to the edges and the middle of the screen, and lines up with the other overlays. A line shows what it is lined up with.",
