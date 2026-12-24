@@ -3,7 +3,7 @@
 A slide-in settings drawer for Roblox scripts, ported from [userscript-drawer-ui](https://github.com/stevennuggets/userscript-drawer-ui). One file, loaded with `loadstring`.
 
 ```lua
-local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.55.0/dist/DrawerUI.lua"))()
+local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.56.0/dist/DrawerUI.lua"))()
 
 local Window = DrawerUI:CreateWindow({ Title = "My menu", Store = DrawerUI.FileStore("my-menu") })
 local Main = Window:AddTab({ Name = "Main", Icon = "🏠" })
@@ -71,7 +71,7 @@ These are first-run values, which the user can change in the built-in tabs:
 | `BackgroundImageFit` | `"Fill"`, `"Fit"`, `"Stretch"`, `"Tile"` |
 | `SnapOverlays` | `true` |
 | `FloatInVR` | `true`; `false`: on the board with Roblox's menus, see [VR](#vr) |
-| `VROverlays` | `"View"`, `"Smooth"`, `"Away"`, `"Front"`, `"World"`, `"LeftHand"`, `"RightHand"`, see [VR](#vr) |
+| `VROverlays` | `"View"`, `"Smooth"`, `"Away"`, `"Front"`, `"World"`, `"LeftHand"`, `"RightHand"`, `"LeftArm"`, `"RightArm"`, see [VR](#vr) |
 | `TabIcons` | `"Emoji"` (each tab's own `Icon`), `"Outline"`, `"Filled"`, `"Tabler outline"`, `"Tabler filled"`, or the name of a folder, see [Icons](#icons) |
 | `KeyIcons` | `"Text"`, `"Dark"`, `"Light"`, or the name of a folder |
 | `ButtonIcons` | `"Auto"`, `"Text"`, another one from [the list](#icons), or the name of a folder |
@@ -153,7 +153,10 @@ While the panel is closed, pinned overlays and messages are where the user picks
 | `"Away"` | holding still, until one looks away |
 | `"Front"` | in front of the player, not following the head |
 | `"World"` | at one spot in the game. Opening and closing the panel moves them |
-| `"LeftHand"`, `"RightHand"` | small, above that controller; in the view while it is off |
+| `"LeftHand"`, `"RightHand"` | small, above that controller |
+| `"LeftArm"`, `"RightArm"` | smaller, on the back of that wrist, like a watch |
+
+On a hand or an arm, they only show while one looks right at it, or it is turned to face the eyes. While that controller is off, they are in the view.
 
 This is remembered for each game. A game where nothing was picked yet starts with the last one picked in another.
 
@@ -429,7 +432,7 @@ My script:
 Every built-in tab, with one control as an example. Fill in the tabs in the middle.
 
 ```lua
-local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.55.0/dist/DrawerUI.lua"))()
+local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.56.0/dist/DrawerUI.lua"))()
 
 local Window = DrawerUI:CreateWindow({
 	Title = "My script", -- unique per script: running it again replaces the window with this title
@@ -571,6 +574,7 @@ Settings saved by the other library aren't read. The user sets them once more, o
 
 A script keeps the version in its loadstring line until you change that line. From 1.6 or older, that line has `main` in it and always loads the newest version: replace it with the template's. When you update, check these:
 
+- **1.56:** none. In VR, overlays on a hand only show while one looks at it. New: on an arm, like a watch.
 - **1.55:** none. Each game remembers its own place for pinned overlays in VR.
 - **1.54:** none. New: a choice in the Overlays tab for where pinned overlays are in VR, and the option `VROverlays`.
 - **1.53:** none. In VR, pinned overlays are fixed to the view while the panel is closed.

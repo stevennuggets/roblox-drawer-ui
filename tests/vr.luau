@@ -315,6 +315,53 @@ h.test(function()
 	vr.hands.LeftHand = CF.new(-1, 3, -1)
 	frames(1)
 	is((board.Position - V3.new(-1, 3.5, -1.1)).Magnitude < 0.05, true, "goes with it")
+	-- only while it is looked at
+	is(own.Enabled, true, "faces the eyes: shows")
+	local function turn(degrees) -- its face, up from the view; it is off to the side
+		vr.hands.LeftHand = CF.new(-3, 4, -1) * CF.Angles(math.rad(30 + degrees), 0, 0)
+		frames(1)
+		return own.Enabled
+	end
+	is(`{turn(0)} {turn(30)} {turn(39)} {turn(50)}`, "true true true false", "turned away: gone")
+	is(`{turn(39)} {turn(30)}`, "false true", "and no flicker at the edge")
+	turn(90)
+	local held = vr.hands.LeftHand
+	vr.hands.Head = CF.lookAt(straight.Position, (held * CF.new(0, 0.5, -0.1)).Position)
+	frames(1)
+	is(own.Enabled, true, "looked right at: shows at any angle")
+	vr.hands.Head = straight * CF.Angles(0, -2, 0)
+	frames(1)
+	is(own.Enabled, false, "looked away from: gone")
+	W:Open()
+	frames(1)
+	is(own.Enabled, true, "the panel always shows")
+	W:Close()
+	frames(40)
+	is(own.Enabled, false, "closed: it doesn't")
+	W:Set("uiVROverlays", "View")
+	frames(1)
+	is(own.Enabled, true, "and so do overlays elsewhere")
+
+	-- a watch: the arm across the chest, the back of the hand up, and the eyes on it
+	for _, side in { { "Left", 1 }, { "Right", -1 } } do
+		local right = V3.new(side[2], 0, 0) -- where that hand points
+		pick(`{side[1]}Arm`)
+		vr.hands[`{side[1]}Hand`] = CF.fromMatrix(V3.new(0, 4, -1), V3.new(0, -side[2], 0), V3.zAxis, -right)
+		vr.hands.Head = CF.lookAt(straight.Position, V3.new(0, 4, -1))
+		frames(40)
+		local face = board.CFrame
+		is(near(face.LookVector, V3.yAxis), true, "it faces up")
+		is(near(-face.RightVector, V3.xAxis), true, "its text runs to the right")
+		is(near(face.UpVector, -V3.zAxis), true, "and its top is away from the chest")
+		is((board.Position - V3.new(-0.45 * side[2], 4.2, -1)).Magnitude < 0.05, true, "on top of the wrist, behind the hand")
+		is(`{math.round(board.Size.X * 100)} {own.Enabled}`, "75 true", "small, and showing")
+		vr.hands.Head = straight
+		frames(1)
+		is(own.Enabled, false, "gone when one looks up")
+	end
+	vr.hands.RightHand = nil
+	vr.hands.LeftHand = CF.new(-1, 3, -1)
+	pick("LeftHand")
 	W:Open()
 	frames(1)
 	is(`{math.round(board.Size.X * 100)} {near(board.Position, ahead)}`, "250 true", "the panel is large and in front")

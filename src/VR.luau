@@ -62,9 +62,28 @@ local PIXELS = Vector2.new(1024, 768)
 local THICK = 0.05
 local LAG = 1.6 -- how far from the middle of the view it may get before "Away" follows: about 40 degrees
 local SETTLE = 0.25 -- seconds to get to the view or the hand
--- On a hand: that much smaller, above the controller, and leaning back
-local HAND = 0.4
+-- On a hand: above the controller, and leaning back. On an arm: on the back of the wrist, readable with the arm held
+-- across the chest. A controller points along its -Z, with the thumb on its +Y, so the back of the left hand is its -X.
+type Worn = { hand: Enum.UserCFrame, size: number, at: CFrame }
 local ON_HAND = CFrame.new(0, 0.5, -0.1) * CFrame.Angles(math.rad(-30), 0, 0)
+local WORN: { [string]: Worn } = {
+	LeftHand = { hand = Enum.UserCFrame.LeftHand, size = 0.4, at = ON_HAND },
+	RightHand = { hand = Enum.UserCFrame.RightHand, size = 0.4, at = ON_HAND },
+	LeftArm = {
+		hand = Enum.UserCFrame.LeftHand,
+		size = 0.3,
+		at = CFrame.fromMatrix(Vector3.new(-0.2, 0, 0.45), -Vector3.zAxis, -Vector3.yAxis, -Vector3.xAxis),
+	},
+	RightArm = {
+		hand = Enum.UserCFrame.RightHand,
+		size = 0.3,
+		at = CFrame.fromMatrix(Vector3.new(0.2, 0, 0.45), Vector3.zAxis, -Vector3.yAxis, Vector3.xAxis),
+	},
+}
+-- There, it only shows while one looks right at it, or it is mostly parallel to the view. As cosines of the angles.
+local LOOKED_AT = 0.9 -- 26 degrees: a glance at the hand takes in the wrist
+local PARALLEL = 0.8 -- 37 degrees
+local SLACK = 0.05 -- that much more to go away again, or it would flicker at the edge
 
 -- While there is something to point at, it is always "Away"
 VR.Ways = {
@@ -75,6 +94,8 @@ VR.Ways = {
 	{ "World", "Stay at one spot in the game" },
 	{ "LeftHand", "On your left hand" },
 	{ "RightHand", "On your right hand" },
+	{ "LeftArm", "On your left arm, like a watch" },
+	{ "RightArm", "On your right arm, like a watch" },
 }
 
 function VR.Board(context: Context): Board
@@ -88,6 +109,7 @@ function VR.Board(context: Context): Board
 	local following = false
 	local fixed = 0 -- 0 to 1: how far it is on its way to the view or the hand
 	local spot: CFrame? = nil -- where it stays in the game
+	local seen = false -- on a hand or arm: it is looked at
 	local pointed = Vector3.zero
 	local step = `{context.gui.Name}/Board`
 
@@ -136,13 +158,13 @@ function VR.Board(context: Context): Board
 		if not camera or not gui then
 			return
 		end
-		gui.Parent, gui.Enabled = context.gui.Parent, context.gui.Enabled
+		gui.Parent = context.gui.Parent
 		local head = VRService:GetUserCFrame(Enum.UserCFrame.Head)
 		local solid = context.solid()
 		local how = if solid then "Away" else context.how()
-		local hand = if how == "LeftHand" or how == "RightHand" then (Enum.UserCFrame :: any)[how] else nil
-		if hand and not VRService:GetUserCFrameEnabled(hand) then
-			how, hand = "View", nil -- that controller is off
+		local worn: Worn? = WORN[how]
+		if worn and not VRService:GetUserCFrameEnabled(worn.hand) then
+			how, worn = "View", nil -- that controller is off
 		end
 		if how == "Away" or how == "Front" or how == "World" then -- upright, whichever way the head is tilted
 			local _, turn = head:ToOrientation()
@@ -159,13 +181,19 @@ function VR.Board(context: Context): Board
 				at = at:Lerp(ahead, 1 - math.exp(-8 * passed))
 			end
 		end
-		if hand or how == "View" then
+		if worn or how == "View" then
 			fixed = math.min(1, fixed + passed / SETTLE)
-			at = at:Lerp(if hand then VRService:GetUserCFrame(hand) * ON_HAND else ahead, fixed)
+			at = at:Lerp(if worn then VRService:GetUserCFrame(worn.hand) * worn.at else ahead, fixed)
 		else
 			fixed = 0
 		end
 		place = at
+		if worn then
+			local look, slack = head.LookVector, if seen then SLACK else 0
+			seen = (at.Position - head.Position).Unit:Dot(look) > LOOKED_AT - slack
+				or at.LookVector:Dot(look) > PARALLEL - slack
+		end
+		gui.Enabled = context.gui.Enabled and (not worn or seen)
 
 		local board = part
 		if not board or board.Parent ~= camera then -- the game may replace its camera, or clear it
@@ -184,7 +212,7 @@ function VR.Board(context: Context): Board
 		-- The laser goes by what can be found by a ray, and so may the game's weapons
 		board.CanQuery = solid and not typing
 		local scale = camera.HeadScale
-		local size = SIZE * scale * (if hand then 1 + (HAND - 1) * fixed else 1)
+		local size = SIZE * scale * (if worn then 1 + (worn.size - 1) * fixed else 1)
 		board.Size = Vector3.new(size.X, size.Y, THICK)
 		local origin = camera.CFrame
 		if not camera.HeadLocked then -- the game adds the head's movements itself
