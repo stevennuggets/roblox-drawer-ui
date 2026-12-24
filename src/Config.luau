@@ -4,7 +4,7 @@ local HttpService = game:GetService("HttpService")
 
 local Shades = require("./Shades")
 
-local Config = { Version = "1.62.1" }
+local Config = { Version = "1.63.0" }
 
 local function palette(hex: { [string]: string }): { [string]: Color3 }
 	local colors = {}
@@ -104,6 +104,8 @@ Config.Theme = {
 	Space = { Tiny = 4, Small = 8, Page = 10, Row = 14 },
 	Radius = 2, -- controls; cards are 1.5 times as round
 
+	BoardOpens = 0.45, -- seconds, in VR
+	BoardCloses = 0.25,
 	Tween = {
 		Slide = TweenInfo.new(0.22, Enum.EasingStyle.Quart, Enum.EasingDirection.Out),
 		-- A floating window: first the box, then what is in it

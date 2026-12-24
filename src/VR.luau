@@ -54,11 +54,19 @@ export type Context = {
 	drag: (to: Vector3) -> (),
 	changed: () -> (),
 }
+-- The panel opens or closes. at: from 0, closed, to 1
+export type Motion = {
+	seconds: number,
+	run: (at: number) -> number?, -- draws it that far, and returns how large the board is then, if it grows too
+	middle: () -> Vector2, -- where it grows from, in pixels
+	done: () -> (),
+}
 export type Board = {
 	Folded: () -> boolean, -- Roblox's is, and all of it is on there
 	Show: (object: GuiObject) -> (), -- brings Roblox's back. object: any on it
 	Float: (on: boolean) -> (), -- in VR, use a board of its own
 	Floats: () -> boolean,
+	Animate: (open: boolean, motion: Motion) -> (), -- only with a board of its own
 	Front: () -> (), -- puts that one in front of the player
 	-- For the overlays that go one of VR.Ways. nil without boards of its own: they are with the panel then
 	Layer: (way: string) -> Frame?,
@@ -76,6 +84,7 @@ export type Board = {
 	Destroy: () -> (),
 }
 
+local AWAY = 0.35 -- studs; a window comes from that much farther away
 local LONG_PRESS = 1 -- seconds; that one does something else
 
 -- The board of its own, in studs as the player's own size makes them. Roblox's is 2.66 x 2, at 2.5: this is just in front.
@@ -175,6 +184,8 @@ function VR.Board(context: Context): Board
 	local pushes: { [Enum.KeyCode]: Vector3 } = {}
 	local growing: number? = nil -- a size without rounding, while that changes
 	local pointed = Vector3.zero
+	local motion: Motion? = nil
+	local moved, opens = 0, false -- how far that is, and which way
 	local step = `{context.gui.Name}/Board`
 
 	local function set(value: boolean)
@@ -293,7 +304,7 @@ function VR.Board(context: Context): Board
 		gui.Parent = context.gui.Parent
 		local isPanel = layer == panel
 		local real = VRService:GetUserCFrame(Enum.UserCFrame.Head)
-		local solid = isPanel and context.solid()
+		local solid = isPanel and (context.solid() or motion ~= nil) -- it closes where it is
 		local how = layer.way or context.how()
 		local worn = wornOf(how)
 		if solid then
@@ -342,7 +353,7 @@ function VR.Board(context: Context): Board
 			layer.fixed, layer.spot = 1, nil
 		elseif how == "Smooth" then
 			at = at:Lerp(home, 1 - math.exp(-6 * passed))
-		elseif how == "Away" and not (solid and kept) then
+		elseif how == "Away" and not (solid and kept) and not (isPanel and motion) then
 			local off = (at.Position - home.Position).Magnitude
 			layer.following = off > LAG or (layer.following and off > 0.05)
 			if layer.following and not (isPanel and context.dragging()) then
@@ -384,10 +395,20 @@ function VR.Board(context: Context): Board
 		assert(board)
 		local typing = UserInputService:GetFocusedTextBox() ~= nil
 		-- The laser goes by what can be found by a ray, and so may the game's weapons
-		board.CanQuery = (if isPanel then solid and not arranging else arranging) and not typing
-		local size = SIZE * scale * layer.size
+		board.CanQuery = (if isPanel then context.solid() and not arranging else arranging) and not typing
+		local shown, large = at, layer.size
+		if isPanel and motion then
+			local part = motion.run(moved)
+			if part then
+				local from = motion.middle() / PIXELS
+				local off = Vector3.new((from.X - 0.5) * SIZE.X, (0.5 - from.Y) * SIZE.Y, 0)
+				shown *= CFrame.new(off * (1 - part)) * CFrame.new(0, 0, -AWAY * (1 - part))
+				large *= math.max(part, 0.01)
+			end
+		end
+		local size = SIZE * scale * large
 		board.Size = Vector3.new(size.X, size.Y, THICK)
-		local now = origin * (at.Rotation + at.Position * scale)
+		local now = origin * (shown.Rotation + shown.Position * scale)
 		if how == "World" then
 			layer.spot = now
 		end
@@ -396,10 +417,18 @@ function VR.Board(context: Context): Board
 			* CFrame.new(0, if typing then -1e4 else 0, -THICK / 2)
 			* CFrame.Angles(0, math.pi, 0)
 	end
-	-- Roblox's dot hangs somewhere behind the board, and shows through it. In a folder of its own under the camera.
+	-- Roblox measures its laser at another time of the frame, when the camera can be somewhere else. Then it goes through
+	-- the board, and its dot hangs somewhere behind, and shows through it. far: where the board is, in studs
 	local hiddenDot: SurfaceGui? = nil
-	local function hideRobloxDot(hide: boolean)
+	local function stopLaser(far: number?)
+		local hide = far ~= nil
 		pcall(function() -- not every executor may
+			local laser = if far then CoreGui:FindFirstChild("LaserPointerParabola") :: any else nil
+			if laser and laser.Range > far then
+				laser.Range = far
+			end
+		end)
+		pcall(function()
 			local camera = workspace.CurrentCamera
 			local parts = if camera and hide then camera:FindFirstChild("VRCoreEffectParts") else nil
 			local cursor = if parts then parts:FindFirstChild("Cursor") else nil
@@ -414,10 +443,27 @@ function VR.Board(context: Context): Board
 		end)
 	end
 
+	local function endMotion()
+		local ended = motion
+		if ended then
+			motion = nil
+			ended.run(if opens then 1 else 0)
+			ended.done()
+		end
+	end
+
 	local function update(passed: number)
 		local camera, main = workspace.CurrentCamera, panel
 		if not camera or not main then
 			return
+		end
+		if motion then
+			-- Not by the clock: opening it can take longer than a frame, and that would skip most of it
+			local by = math.min(passed, 1 / 30) / motion.seconds
+			moved = math.clamp(moved + (if opens then by else -by), 0, 1)
+			if moved == (if opens then 1 else 0) then
+				endMotion()
+			end
 		end
 		draw(main, camera, passed)
 		for _, layer in layers do
@@ -441,7 +487,7 @@ function VR.Board(context: Context): Board
 		for layer, far in hits do
 			layer.dot.Visible = far < nearest + BEHIND
 		end
-		hideRobloxDot(next(hits) ~= nil)
+		stopLaser(if nearest < math.huge then nearest * camera.HeadScale else nil)
 		if context.dragging() then
 			local before = pointed
 			if point() ~= before then
@@ -457,6 +503,7 @@ function VR.Board(context: Context): Board
 		new.SizingMode = Enum.SurfaceGuiSizingMode.FixedSize
 		new.CanvasSize = PIXELS
 		new.AlwaysOnTop = true
+		new.ClipsDescendants = true -- the drawer slides in from its edge, not from next to it
 		new.ToolPunchThroughDistance = 1000 -- a click on it doesn't also use the tool in the player's hand
 		new.Parent = context.gui.Parent
 		root.Parent = new
@@ -501,11 +548,12 @@ function VR.Board(context: Context): Board
 		end
 		if on then
 			panel = newLayer(context.root, nil)
-			-- After everything that moves the camera, or it would shake
-			RunService:BindToRenderStep(step, Enum.RenderPriority.Last.Value + 1, update)
+			-- After everything that moves the camera, or it would shake, and after Roblox's laser: it was done at 5000
+			RunService:BindToRenderStep(step, 5000, update)
 		else
 			RunService:UnbindFromRenderStep(step)
-			hideRobloxDot(false)
+			stopLaser(nil)
+			endMotion()
 			context.root.Parent = context.gui
 			for way, layer in layers do
 				for _, child in layer.root:GetChildren() do
@@ -547,6 +595,13 @@ function VR.Board(context: Context): Board
 		Float = float,
 		Floats = function()
 			return panel ~= nil
+		end,
+		Animate = function(open, new)
+			if not motion then
+				moved = if open then 0 else 1 -- else it turns around where it is
+			end
+			motion, opens = new, open
+			new.run(moved)
 		end,
 		Front = function()
 			if panel then

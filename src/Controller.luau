@@ -1801,7 +1801,41 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		end
 		sounds.Play(if open then "Open" else "Close") -- after Cancel, which plays one too
 
-		if layout.Mode == "Floating" then
+		local floating, edge = layout.Mode == "Floating", EDGES[layout.Edge]
+		if board.Floats() and not (look.ReduceMotion or GuiService.ReducedMotionEnabled) then
+			local function ease(at: number): number
+				return 1 - (1 - math.clamp(at, 0, 1)) ^ 3
+			end
+			if slide then
+				slide:Cancel() -- it would move it too
+			end
+			drawer.AnchorPoint = restingAnchor()
+			drawer.Visible = true
+			shell.Mover.Visible = open and floating -- it would wait below an empty place for the drawer
+			board.Animate(open, {
+				seconds = if open then Theme.BoardOpens else Theme.BoardCloses,
+				run = function(at)
+					if floating then -- first the window, then what is in it
+						shell.Veil.BackgroundTransparency = math.clamp(at * 2 - 1, 0, 1)
+						return ease(at / 0.6)
+					elseif not aside then
+						drawer.AnchorPoint = edge.closed:Lerp(edge.open, ease(at))
+					end
+					return nil
+				end,
+				middle = function()
+					local at, size = drawer.Position, drawer.Size
+					return Vector2.new(at.X.Offset, at.Y.Offset) + Vector2.new(size.X.Offset, size.Y.Offset) * look.Scale / 200
+				end,
+				done = function()
+					shell.Veil.BackgroundTransparency = 1
+					drawer.Visible = isOpen
+					showMover()
+				end,
+			})
+			return
+		end
+		if floating then
 			drawer.Visible = open
 			if open then
 				local full, from = shell.Scale.Scale, Theme.Size.BoxFrom
@@ -1814,7 +1848,6 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 			end
 			return
 		end
-		local edge = EDGES[layout.Edge]
 		if open then
 			drawer.AnchorPoint = midway or edge.closed
 			dim.BackgroundTransparency = dimmed

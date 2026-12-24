@@ -13,6 +13,7 @@ h.test(function()
 	input.GetConnectedGamepads = function() return {} end
 	input.IsGamepadButtonDown = function() return false end
 	vr.VREnabled, vr.LaserPointer = true, Pointer.Disabled
+	gui.ReducedMotionEnabled = true -- without animations at first
 
 	local W, screen
 	h.genv.float = false -- on Roblox's board first
@@ -553,12 +554,24 @@ h.test(function()
 	local folder, cursor, theirs = env.Instance.new("Folder"), env.Instance.new("Part"), env.Instance.new("SurfaceGui")
 	folder.Name, cursor.Name, theirs.Enabled = "VRCoreEffectParts", "Cursor", true
 	folder.Parent, cursor.Parent, theirs.Parent = camera, folder, cursor
+	local beam = env.Instance.new("ParabolaAdornment")
+	beam.Name, beam.Range, beam.Parent = "LaserPointerParabola", 50, root
 	point(300)
 	is(theirs.Enabled, false, "Roblox's own dot is gone meanwhile")
+	local far = beam.Range
+	is(far > 0.9 and far < 1.1, true, "and its laser ends at the board")
+	beam.Range = 0.5
+	frames(1)
+	is(beam.Range, 0.5, "but it doesn't get longer")
+	camera.HeadScale, beam.Range = 2, 50
+	frames(1)
+	is(math.abs(beam.Range - far * 2) < 0.01, true, "also for a player of another size")
+	camera.HeadScale, beam.Range = 1, 50
 	is(`{dot.Visible} {math.round(dot.Position.X.Offset)} {math.round(dot.Position.Y.Offset)}`, "true 750 300", "a dot where the laser points at")
 	vr.hands.RightHand = CF.new(1, 5, 0) * CF.Angles(0, math.pi, 0)
 	frames(1)
-	is(`{dot.Visible} {theirs.Enabled}`, "false true", "not while it points away: Roblox's is back")
+	is(`{dot.Visible} {theirs.Enabled} {beam.Range}`, "false true 50", "not while it points away: Roblox's is back")
+	beam:Destroy()
 	point(300)
 	W:Close()
 	frames(1)
@@ -1056,6 +1069,58 @@ h.test(function()
 	end
 	is(own:find("Drawer").Position.Y.Offset, -36, "which is above it at the bottom")
 	W:Set("uiEdge", "Right")
+
+	-- opening and closing
+	gui.ReducedMotionEnabled = false
+	local moving, there = own:find("Drawer"), board.Position
+	local out = moving.AnchorPoint.X
+	W:Close()
+	frames(3)
+	local part = moving.AnchorPoint.X
+	is(`{moving.Visible} {mover.Visible} {part < out} {part > out - 1}`, "true false true true", "the drawer slides out")
+	W:Open()
+	is(math.abs(moving.AnchorPoint.X - part) < 0.01, true, "opened meanwhile: it turns around there")
+	is(mover.Visible, false, "the bar waits for it")
+	frames(30)
+	is(`{moving.Visible} {moving.AnchorPoint.X == out} {mover.Visible}`, "true true true", "it is in")
+	W:Close()
+	vr.hands.Head = CF.new(0, 5, 0) * CF.Angles(0, 1, 0)
+	frames(5)
+	is(`{moving.Visible} {near(board.Position, there)}`, "true true", "looking away meanwhile: it closes where it is")
+	vr.hands.Head = CF.new(0, 5, 0)
+	frames(30)
+	is(moving.Visible, false, "and out")
+	W:Set("uiMode", "Floating")
+	local veil = own:find("Veil")
+	W:Open()
+	h.frame:Fire(2) -- a slow one
+	is(`{board.Size.X < 1.5} {veil.BackgroundTransparency}`, "true 0", "a window starts small and empty, even if that took long")
+	local function centre() -- of the window, seen from the player
+		local at, size = moving.Position, moving.Size
+		local wide, x, y = board.Size, (at.X.Offset + size.X.Offset / 2) / 1024 - 0.5, 0.5 - (at.Y.Offset + size.Y.Offset / 2) / 768
+		return middle() * V3.new(x * wide.X, y * wide.Y, 0)
+	end
+	local early = centre()
+	frames(12)
+	is(`{board.Size.X > 2.4} {veil.BackgroundTransparency < 0.5}`, "true true", "then it is large, and what is in it fades in")
+	frames(20)
+	is(`{board.Size.X} {veil.BackgroundTransparency}`, "2.5 1", "all there")
+	local late = centre()
+	is(math.abs(early.X - late.X) < 0.01 and math.abs(early.Y - late.Y) < 0.01 and early.Z < late.Z - 0.1, true, "it came from behind its own middle")
+	is(near(board.Position, there), true, "where it always is")
+	W:Close()
+	frames(8)
+	is(`{moving.Visible} {board.Size.X < 2.5}`, "true true", "it empties, then shrinks")
+	W:Set("uiFloatInVR", false)
+	is(`{moving.Visible} {veil.BackgroundTransparency}`, "false 1", "without its board meanwhile: closed at once")
+	W:Set("uiFloatInVR", true)
+	gui.ReducedMotionEnabled = true
+	W:Set("uiMode", "Drawer")
+	W:Open()
+	frames(1)
+	own = root:find("DrawerUI_m_VR")
+	mover, board = own:find("Mover"), camera:find("DrawerUI_m_VR")
+	is(`{board.Size.X} {below()}`, "2.5 true 854 732 340x732", "at once with reduced motion")
 	local start = middle()
 	local function push(key, x, y)
 		bound["DrawerUI/m/Panel"].fn("", Enum.UserInputState.Change, { KeyCode = key, Position = V3.new(x, y, 0), UserInputType = Enum.UserInputType.Gamepad1 })
