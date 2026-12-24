@@ -665,7 +665,7 @@ local Config = (function()
 local HttpService = game:GetService("HttpService")
 
 
-local Config = { Version = "1.54.0" }
+local Config = { Version = "1.55.0" }
 
 local function palette(hex: { [string]: string }): { [string]: Color3 }
 	local colors = {}
@@ -805,6 +805,7 @@ type Saved = {
 	fade: boolean,
 	overlays: { [string]: OverlayState }, -- by name
 	overlayLook: OverlayState, -- of all of them
+	vrOverlays: { [string]: string }, -- the VROverlays picked in each game, by its GameId. In others, the last one picked counts
 	sections: { [string]: boolean }, -- open or collapsed, by tab name, or "tab/group"
 	favorites: { [string]: boolean }, -- by "tab/control" or "tab/group/control"
 	profile: string, -- the one in use
@@ -976,6 +977,12 @@ function Config.CleanSaved(raw: any): Saved
 		end
 		return clean
 	end
+	local vrOverlays: { [string]: string } = {}
+	for id, way in if type(saved.vrOverlays) == "table" then saved.vrOverlays else {} do
+		if type(id) == "string" and type(way) == "string" then
+			vrOverlays[id] = way
+		end
+	end
 	local profiles: { [string]: { [string]: any } } = {}
 	for name, values in if type(saved.profiles) == "table" then saved.profiles else {} do
 		if type(name) == "string" and type(values) == "table" then
@@ -997,6 +1004,7 @@ function Config.CleanSaved(raw: any): Saved
 		fade = saved.fade == true,
 		overlays = overlays,
 		overlayLook = overlayLook,
+		vrOverlays = vrOverlays,
 		sections = switches(saved.sections),
 		favorites = switches(saved.favorites),
 		profile = profile,
@@ -6907,6 +6915,7 @@ function BuiltinTabs.Overlays(
 	overlays: Overlays.Overlays,
 	onPad: () -> boolean, -- a gamepad is used
 	arrange: () -> (), -- moves the overlays with it
+	pickedInVR: () -> (), -- look.VROverlays changed
 	toast: (message: string, level: string?, seconds: number?) -> ()
 ): (overlay: Overlays.Look) -> ()
 	local all = overlays.All
@@ -6950,9 +6959,9 @@ function BuiltinTabs.Overlays(
 		Callback = arrange,
 	})
 	local list = tab:AddGroup({ Name = "Show and pin", Open = true })
-	tab:AddDropdown(field(look, defaults, "VROverlays", function() end, { -- read all the time
+	tab:AddDropdown(field(look, defaults, "VROverlays", pickedInVR, {
 		Name = "In VR, pinned overlays",
-		Info = "Where they are while this menu is closed. \"Stay\" ones are where the menu was: open and close it to move them.",
+		Info = "Where they are while this menu is closed. Each game remembers its own. \"Stay\" ones are where the menu was: open and close it to move them.",
 		Options = VR.Ways,
 		Hidden = function()
 			return not VR.On() or not look.FloatInVR
@@ -8093,6 +8102,13 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		local kept = saved.values[`ui{key}`]
 		if type(kept) == type(value) then
 			soundSettings[key] = kept
+		end
+	end
+	do -- each game has its own
+		local values = saved.values
+		values.uiVROverlays = saved.vrOverlays[tostring(game.GameId)] or values.uiVROverlays
+		if table.find(ways, values.uiVROverlays) then
+			look.VROverlays = values.uiVROverlays -- before its control does, which would count as picking it here
 		end
 	end
 	local destroyed = false
@@ -10827,7 +10843,10 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 	end
 	window.AddOverlaysTab = function()
 		local tab = addTab(nil, { Name = "Overlays", Icon = "📊" })
-		local add = BuiltinTabs.Overlays(tab, look, defaultLook, overlays, pad.Active, arrange.Start, messages.Toast)
+		local add = BuiltinTabs.Overlays(tab, look, defaultLook, overlays, pad.Active, arrange.Start, function()
+			saved.vrOverlays[tostring(game.GameId)] = look.VROverlays
+			queueSave()
+		end, messages.Toast)
 		for _, overlay in overlayList do
 			add(overlay)
 		end
@@ -10965,6 +10984,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 						record.set(record.default)
 					end
 				end)
+				table.clear(saved.vrOverlays) -- in all games. After its control, which adds this one
 				overlays.Reset()
 				queueSave()
 				applyLook()

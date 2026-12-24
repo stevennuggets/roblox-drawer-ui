@@ -4,7 +4,7 @@ local HttpService = game:GetService("HttpService")
 
 local Shades = require("./Shades")
 
-local Config = { Version = "1.54.0" }
+local Config = { Version = "1.55.0" }
 
 local function palette(hex: { [string]: string }): { [string]: Color3 }
 	local colors = {}
@@ -144,6 +144,7 @@ export type Saved = {
 	fade: boolean,
 	overlays: { [string]: OverlayState }, -- by name
 	overlayLook: OverlayState, -- of all of them
+	vrOverlays: { [string]: string }, -- the VROverlays picked in each game, by its GameId. In others, the last one picked counts
 	sections: { [string]: boolean }, -- open or collapsed, by tab name, or "tab/group"
 	favorites: { [string]: boolean }, -- by "tab/control" or "tab/group/control"
 	profile: string, -- the one in use
@@ -315,6 +316,12 @@ function Config.CleanSaved(raw: any): Saved
 		end
 		return clean
 	end
+	local vrOverlays: { [string]: string } = {}
+	for id, way in if type(saved.vrOverlays) == "table" then saved.vrOverlays else {} do
+		if type(id) == "string" and type(way) == "string" then
+			vrOverlays[id] = way
+		end
+	end
 	local profiles: { [string]: { [string]: any } } = {}
 	for name, values in if type(saved.profiles) == "table" then saved.profiles else {} do
 		if type(name) == "string" and type(values) == "table" then
@@ -336,6 +343,7 @@ function Config.CleanSaved(raw: any): Saved
 		fade = saved.fade == true,
 		overlays = overlays,
 		overlayLook = overlayLook,
+		vrOverlays = vrOverlays,
 		sections = switches(saved.sections),
 		favorites = switches(saved.favorites),
 		profile = profile,

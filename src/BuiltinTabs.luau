@@ -368,6 +368,7 @@ function BuiltinTabs.Overlays(
 	overlays: Overlays.Overlays,
 	onPad: () -> boolean, -- a gamepad is used
 	arrange: () -> (), -- moves the overlays with it
+	pickedInVR: () -> (), -- look.VROverlays changed
 	toast: (message: string, level: string?, seconds: number?) -> ()
 ): (overlay: Overlays.Look) -> ()
 	local all = overlays.All
@@ -411,9 +412,9 @@ function BuiltinTabs.Overlays(
 		Callback = arrange,
 	})
 	local list = tab:AddGroup({ Name = "Show and pin", Open = true })
-	tab:AddDropdown(field(look, defaults, "VROverlays", function() end, { -- read all the time
+	tab:AddDropdown(field(look, defaults, "VROverlays", pickedInVR, {
 		Name = "In VR, pinned overlays",
-		Info = "Where they are while this menu is closed. \"Stay\" ones are where the menu was: open and close it to move them.",
+		Info = "Where they are while this menu is closed. Each game remembers its own. \"Stay\" ones are where the menu was: open and close it to move them.",
 		Options = VR.Ways,
 		Hidden = function()
 			return not VR.On() or not look.FloatInVR

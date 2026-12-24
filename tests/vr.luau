@@ -416,4 +416,34 @@ h.test(function()
 	W:Destroy()
 	task.wait(0.05)
 	is(`{#root.children} {#camera.children} {next(h.steps)}`, "0 0 nil", "nothing is left behind")
+
+	-- each game remembers where its overlays are
+	local function join(id)
+		if W then W:Destroy() end
+		env.game.GameId = id
+		W = env.loadstring([[local DrawerUI = loadstring(game:HttpGet(""))()
+			local W = DrawerUI:CreateWindow({ Title = "g", Store = DrawerUI.FileStore("g") }) W:AddOverlaysTab() W:AddSettingsTab() return W]])()
+		task.wait(0.05)
+		return W:Get("uiVROverlays")
+	end
+	local function choose(way) W:Set("uiVROverlays", way) task.wait(0.05) end
+	W = nil
+	is(join(1), "View", "the default")
+	choose("LeftHand")
+	is(join(2), "LeftHand", "another game starts with the last one picked")
+	is(join(1), "LeftHand", "and the first one keeps it")
+	choose("World")
+	is(join(2), "World", "also when it was only visited, nothing picked")
+	choose("Smooth")
+	is(`{join(1)} {join(2)} {join(3)}`, "World Smooth Smooth", "each its own")
+	W:Set("uiScale", 125)
+	is(`{join(1)} {join(3)} {W:Get("uiScale")}`, "World Smooth 125", "and the other settings are the same everywhere")
+	join(2)
+	choose("View")
+	is(`{join(1)} {join(2)}`, "World View", "back to the default counts too")
+	W:Open()
+	click(root:find("Reset everything to defaults"):find("Action"))
+	click(root:find("Dialog"):find("OK"))
+	is(`{join(1)} {join(2)} {join(3)}`, "View View View", "reset everywhere")
+	W:Destroy()
 end)

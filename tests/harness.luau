@@ -206,6 +206,7 @@ local library = fs.readFile("dist/DrawerUI.lua")
 local env
 env = {
 	game = {
+		GameId = 1,
 		GetService = function(_, name) return assert(services[name], name) end,
 		HttpGet = function() return library end,
 	},

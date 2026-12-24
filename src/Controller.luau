@@ -595,6 +595,13 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 			soundSettings[key] = kept
 		end
 	end
+	do -- each game has its own
+		local values = saved.values
+		values.uiVROverlays = saved.vrOverlays[tostring(game.GameId)] or values.uiVROverlays
+		if table.find(ways, values.uiVROverlays) then
+			look.VROverlays = values.uiVROverlays -- before its control does, which would count as picking it here
+		end
+	end
 	local destroyed = false
 	local saving: thread? = nil
 	local profiles: Profiles.Profiles
@@ -3327,7 +3334,10 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 	end
 	window.AddOverlaysTab = function()
 		local tab = addTab(nil, { Name = "Overlays", Icon = "📊" })
-		local add = BuiltinTabs.Overlays(tab, look, defaultLook, overlays, pad.Active, arrange.Start, messages.Toast)
+		local add = BuiltinTabs.Overlays(tab, look, defaultLook, overlays, pad.Active, arrange.Start, function()
+			saved.vrOverlays[tostring(game.GameId)] = look.VROverlays
+			queueSave()
+		end, messages.Toast)
 		for _, overlay in overlayList do
 			add(overlay)
 		end
@@ -3465,6 +3475,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 						record.set(record.default)
 					end
 				end)
+				table.clear(saved.vrOverlays) -- in all games. After its control, which adds this one
 				overlays.Reset()
 				queueSave()
 				applyLook()

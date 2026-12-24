@@ -3,7 +3,7 @@
 A slide-in settings drawer for Roblox scripts, ported from [userscript-drawer-ui](https://github.com/stevennuggets/userscript-drawer-ui). One file, loaded with `loadstring`.
 
 ```lua
-local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.54.0/dist/DrawerUI.lua"))()
+local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.55.0/dist/DrawerUI.lua"))()
 
 local Window = DrawerUI:CreateWindow({ Title = "My menu", Store = DrawerUI.FileStore("my-menu") })
 local Main = Window:AddTab({ Name = "Main", Icon = "🏠" })
@@ -154,6 +154,8 @@ While the panel is closed, pinned overlays and messages are where the user picks
 | `"Front"` | in front of the player, not following the head |
 | `"World"` | at one spot in the game. Opening and closing the panel moves them |
 | `"LeftHand"`, `"RightHand"` | small, above that controller; in the view while it is off |
+
+This is remembered for each game. A game where nothing was picked yet starts with the last one picked in another.
 
 The setting "Separate from Roblox's menus" switches that off, for all of it at once. Then it is on the board with Roblox's and the game's menus, and goes away with them.
 
@@ -425,7 +427,7 @@ My script:
 Every built-in tab, with one control as an example. Fill in the tabs in the middle.
 
 ```lua
-local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.54.0/dist/DrawerUI.lua"))()
+local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.55.0/dist/DrawerUI.lua"))()
 
 local Window = DrawerUI:CreateWindow({
 	Title = "My script", -- unique per script: running it again replaces the window with this title
@@ -564,6 +566,7 @@ Settings saved by the other library aren't read. The user sets them once more, o
 
 A script keeps the version in its loadstring line until you change that line. From 1.6 or older, that line has `main` in it and always loads the newest version: replace it with the template's. When you update, check these:
 
+- **1.55:** none. Each game remembers its own place for pinned overlays in VR.
 - **1.54:** none. New: a choice in the Overlays tab for where pinned overlays are in VR, and the option `VROverlays`.
 - **1.53:** none. In VR, pinned overlays are fixed to the view while the panel is closed.
 - **1.52:** `BlockSticks = false` alone no longer keeps the left stick from moving over the panel's controls: add `IgnoreSticks = true` for that. It has a setting too.
