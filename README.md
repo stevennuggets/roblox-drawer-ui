@@ -3,7 +3,7 @@
 A slide-in settings drawer for Roblox scripts, ported from [userscript-drawer-ui](https://github.com/stevennuggets/userscript-drawer-ui). One file, loaded with `loadstring`.
 
 ```lua
-local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.59.0/dist/DrawerUI.lua"))()
+local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.60.0/dist/DrawerUI.lua"))()
 
 local Window = DrawerUI:CreateWindow({ Title = "My menu", Store = DrawerUI.FileStore("my-menu") })
 local Main = Window:AddTab({ Name = "Main", Icon = "🏠" })
@@ -145,6 +145,8 @@ A floating window that was opened with the mouse leaves the gamepad's buttons to
 ### VR
 
 Nothing to set up. The panel, the overlays and the messages float together on a board of their own in front of the player. While the panel is open, the board holds still to be pointed at: it goes along when the player walks, and follows the head only when one looks away from it. The menu button hides Roblox's menus and not this. The laser works on it like a mouse. The button that opens the panel doesn't show there, unless `PadToggle` is off.
+
+The open panel can be moved and tilted like a headset's own windows. Point the laser at the bar below it, hold the trigger and move the hand: the panel goes and turns with it. Meanwhile, the left stick tilts and turns it, and the right stick moves it nearer or farther. After that it stays there and doesn't follow any more, and the next time it opens in front of the player, as high, as far away and tilted the same. Pressing the bar twice, or "Reset position" in the Layout tab, puts it back in front, following again. What else is on the board, such as overlays, goes along while the panel is open.
 
 While the panel is closed, pinned overlays and messages are where the user picks in the Overlays tab, or `VROverlays` says:
 
@@ -437,7 +439,7 @@ My script:
 Every built-in tab, with one control as an example. Fill in the tabs in the middle.
 
 ```lua
-local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.59.0/dist/DrawerUI.lua"))()
+local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.60.0/dist/DrawerUI.lua"))()
 
 local Window = DrawerUI:CreateWindow({
 	Title = "My script", -- unique per script: running it again replaces the window with this title
@@ -579,6 +581,7 @@ Settings saved by the other library aren't read. The user sets them once more, o
 
 A script keeps the version in its loadstring line until you change that line. From 1.6 or older, that line has `main` in it and always loads the newest version: replace it with the template's. When you update, check these:
 
+- **1.60:** none. New: in VR, a bar below the panel to move and tilt it with the laser.
 - **1.59:** none. New: "Hide unless looked at" (`LookToShow`) for overlays on a hand or arm. In VR, nothing hangs over the edge of the board any more, and what is moved there stays where it was on the screen.
 - **1.58:** none. New: in VR, holding the trigger and dragging scrolls the page.
 - **1.57:** none. New: in VR, the size of overlays on a hand or arm (`HandSize`, `ArmSize`; they start larger than before), and moving them there with the other hand. A floating window opens with an animation.

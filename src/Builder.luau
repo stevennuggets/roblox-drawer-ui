@@ -142,6 +142,8 @@ export type Shell = {
 	Fader: CanvasGroup,
 	Grip: TextButton,
 	GripLine: Frame,
+	Mover: TextButton,
+	MoverLine: Frame,
 	Corner: TextButton,
 	Tabs: ScrollingFrame,
 	TabList: UIListLayout,
@@ -377,6 +379,23 @@ function Builder.Shell(title: string, showHints: boolean, showSearch: boolean): 
 	local gripLine = frame({ Name = "Line", BackgroundColor3 = "Accent" })
 	local grip = button({ Name = "Grip", Selectable = false, ZIndex = 5 }, { gripLine })
 	local resizeCorner = cornerGrip("Corner")
+	-- Below the panel in VR, to move all of it with the laser
+	local moverLine = frame({
+		Name = "Line",
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 0.5),
+		Size = UDim2.fromOffset(Size.MoverLine.X, Size.MoverLine.Y),
+		BackgroundTransparency = 0,
+		BackgroundColor3 = "Muted",
+	}, { build(Instance.new("UICorner"), { CornerRadius = UDim.new(1, 0) }) })
+	local mover = button({
+		Name = "Mover",
+		AnchorPoint = Vector2.new(0.5, 0),
+		Size = UDim2.fromOffset(Size.MoverLine.X + Size.Mover, Size.Mover),
+		Selectable = false,
+		Visible = false,
+		ZIndex = 3,
+	}, { moverLine })
 
 	-- Lies over the control a gamepad is on
 	local ringStroke = border()
@@ -464,7 +483,7 @@ function Builder.Shell(title: string, showHints: boolean, showSearch: boolean): 
 		build(Instance.new("UISizeConstraint"), { MaxSize = Vector2.new(Size.Tip, math.huge) }),
 	})
 
-	local root = frame({ Name = "Root", Size = UDim2.fromScale(1, 1) }, { dim, overlays, handle, fader, drawer, guideX, guideY, toasts, tip })
+	local root = frame({ Name = "Root", Size = UDim2.fromScale(1, 1) }, { dim, overlays, handle, fader, drawer, mover, guideX, guideY, toasts, tip })
 	local gui = build(Instance.new("ScreenGui"), {
 		Name = `DrawerUI_{title}`,
 		ResetOnSpawn = false,
@@ -503,6 +522,8 @@ function Builder.Shell(title: string, showHints: boolean, showSearch: boolean): 
 		Fader = fader,
 		Grip = grip,
 		GripLine = gripLine,
+		Mover = mover,
+		MoverLine = moverLine,
 		Corner = resizeCorner,
 		Tabs = tabs,
 		TabList = tabList,

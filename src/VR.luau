@@ -8,6 +8,8 @@ local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
 local VRService = game:GetService("VRService")
 
+local Config = require("./Config")
+
 local VR = {}
 
 -- What they are on the controllers. A, B, X and Y have their names on them.
@@ -42,7 +44,10 @@ export type Context = {
 	size: (key: string) -> number, -- HandSize or ArmSize, in percent of the board in front of the player
 	resize: (key: string, percent: number?) -> (), -- nil: as it was at first
 	hides: () -> boolean, -- on a hand or arm, it only shows while it is looked at
-	worn: { [string]: { number } }, -- where the user put it, by way: position and orientation from the controller. Saved
+	open: () -> boolean, -- the panel is
+	-- Where the user put it, by way: position and orientation from the controller. "Panel": where the open panel is, from
+	-- a player who looks straight at it. Saved
+	worn: { [string]: { number } },
 	save: () -> (),
 	dragging: () -> boolean,
 	drag: (to: Vector3) -> (),
@@ -59,6 +64,10 @@ export type Board = {
 	Grab: (on: boolean) -> (),
 	Grow: (by: number) -> (), -- percent
 	Reset: () -> (), -- its place and size on that hand or arm
+	Hold: (on: boolean) -> (), -- the laser holds all of it, to move it. Then it stays there
+	Held: () -> boolean,
+	Push: (stick: Enum.KeyCode, by: Vector3) -> (), -- while it does
+	Home: () -> (), -- in front of the player again, and following when they look away
 	At: (input: InputObject) -> Vector3, -- where it is, as AbsolutePosition counts
 	Destroy: () -> (),
 }
@@ -99,7 +108,25 @@ local LOOKED_AT = 0.9 -- 26 degrees: a glance at the hand takes in the wrist
 local PARALLEL = 0.8 -- 37 degrees
 local SLACK = 0.05 -- that much more to go away again, or it would flicker at the edge
 
--- While there is something to point at, it is always "Away"
+-- Held by the laser it is as if on a stick: it turns with the hand. The sticks do the rest.
+local NEAR, FAR = 0.8, 6 -- studs from the hand
+local REACH = 2 -- studs a second
+local LEAN = math.rad(70) -- a second
+local LEVEL = math.rad(10) -- turned to its side less than this, it is upright
+local STEEP = 0.25 -- as the cosine: 75 degrees from the player. Its back shows nothing
+local MOVED = 0.05 -- studs; less was a click
+
+local function facing(at: CFrame, eyes: Vector3): number
+	return (at.Position - eyes).Unit:Dot(at.LookVector)
+end
+local function numbersOf(at: CFrame): { number }
+	return { at.X, at.Y, at.Z, at:ToOrientation() }
+end
+local function placeOf(numbers: { number }): CFrame
+	return CFrame.new(numbers[1], numbers[2], numbers[3]) * CFrame.fromOrientation(numbers[4], numbers[5], numbers[6])
+end
+
+-- While there is something to point at, it is always "Away", or where the user put the panel
 VR.Ways = {
 	{ "View", "Fixed to your view" },
 	{ "Smooth", "Glide after your view" },
@@ -126,6 +153,9 @@ function VR.Board(context: Context): Board
 	local seen = false -- on a hand or arm: it is looked at
 	local arranging = false
 	local grabbed: CFrame? = nil -- where it is, from the hand that holds it
+	local held: CFrame? = nil -- where it is, from the hand with the laser
+	local heldFrom = CFrame.identity -- where it was when that began
+	local pushes: { [Enum.KeyCode]: Vector3 } = {}
 	local growing: number? = nil -- its size without rounding, while that changes
 	local pointed = Vector3.zero
 	local step = `{context.gui.Name}/Board`
@@ -186,6 +216,40 @@ function VR.Board(context: Context): Board
 		end
 	end
 
+	-- In front of a player who looks at it from there
+	local function before(head: CFrame, at: Vector3): CFrame
+		local by = at - head.Position
+		local _, turn = head:ToOrientation()
+		if Vector2.new(by.X, by.Z).Magnitude > 0.1 then -- else it is right above or below
+			turn = math.atan2(-by.X, -by.Z)
+		end
+		return CFrame.new(head.Position) * CFrame.Angles(0, turn, 0)
+	end
+	-- Goes along with the laser. passed: seconds
+	local function carry(from: CFrame, at: CFrame, head: CFrame, passed: number): CFrame
+		local function pushed(stick: Enum.KeyCode): Vector3
+			local push = pushes[stick] or Vector3.zero
+			return if push.Magnitude < Config.Theme.PadDrift then Vector3.zero else push * passed
+		end
+		local hand = VRService:GetUserCFrame(VRService.GuiInputUserCFrame)
+		local lean = pushed(Enum.KeyCode.Thumbstick1) * LEAN
+		local leaned = from * CFrame.Angles(-lean.Y, lean.X, 0)
+		local faces = facing(hand * leaned, head.Position)
+		if faces > STEEP or faces > facing(hand * from, head.Position) then
+			from = leaned
+		end
+		local away = from.Position
+		local reach = math.clamp(away.Magnitude + pushed(Enum.KeyCode.Thumbstick2).Y * REACH, NEAR, FAR)
+		from = from.Rotation + away.Unit * reach
+		held = from
+		local to = hand * from
+		local up, turn, side = to:ToOrientation()
+		if math.abs(side) < LEVEL then
+			to = CFrame.new(to.Position) * CFrame.fromOrientation(up, turn, 0)
+		end
+		return at:Lerp(to, 1 - math.exp(-20 * passed)) -- a hand shakes
+	end
+
 	local function update(passed: number)
 		local camera, gui = workspace.CurrentCamera, surface
 		if not camera or not gui then
@@ -205,10 +269,13 @@ function VR.Board(context: Context): Board
 			head = CFrame.new(head.Position) * CFrame.Angles(0, turn, 0)
 		end
 		local ahead = head * CFrame.new(0, 0, -DISTANCE)
-		local at = place or ahead
-		if how == "Smooth" then
+		local kept = if how == "Away" and context.open() then context.worn.Panel else nil
+		local at = place or (if kept then head * placeOf(kept) else ahead)
+		if held then
+			at = carry(held, at, head, passed)
+		elseif how == "Smooth" then
 			at = at:Lerp(ahead, 1 - math.exp(-6 * passed))
-		elseif how == "Away" then
+		elseif how == "Away" and not kept then
 			local off = (at.Position - ahead.Position).Magnitude
 			following = off > LAG or (following and off > 0.05)
 			if following and not context.dragging() then
@@ -218,16 +285,13 @@ function VR.Board(context: Context): Board
 		if worn and grabbed then
 			at = VRService:GetUserCFrame(worn.other) * grabbed
 			local offset = VRService:GetUserCFrame(worn.hand):ToObjectSpace(at) * middle(worn):Inverse()
-			context.worn[how] = { offset.X, offset.Y, offset.Z, offset:ToOrientation() }
+			context.worn[how] = numbersOf(offset)
 			fixed = 1
 		elseif worn or how == "View" then
 			fixed = math.min(1, fixed + passed / SETTLE)
 			local to = ahead
 			if worn then
-				local kept = context.worn[how]
-				local offset = if kept
-					then CFrame.new(kept[1], kept[2], kept[3]) * CFrame.fromOrientation(kept[4], kept[5], kept[6])
-					else worn.at
+				local offset = if context.worn[how] then placeOf(context.worn[how]) else worn.at
 				to = VRService:GetUserCFrame(worn.hand) * offset * middle(worn)
 			end
 			at = at:Lerp(to, fixed)
@@ -384,6 +448,32 @@ function VR.Board(context: Context): Board
 				context.resize(worn.size, nil)
 				context.save()
 			end
+		end,
+		Hold = function(on)
+			local at = place
+			if on and at then
+				table.clear(pushes)
+				held, heldFrom = VRService:GetUserCFrame(VRService.GuiInputUserCFrame):ToObjectSpace(at), at
+			elseif held then
+				held = nil
+				if at and ((at.Position - heldFrom.Position).Magnitude > MOVED or at.LookVector:Dot(heldFrom.LookVector) < 0.999) then
+					context.worn.Panel = numbersOf(before(VRService:GetUserCFrame(Enum.UserCFrame.Head), at.Position):ToObjectSpace(at))
+					context.save()
+				else
+					place = heldFrom
+				end
+			end
+		end,
+		Held = function()
+			return held ~= nil
+		end,
+		Push = function(stick, by)
+			pushes[stick] = by
+		end,
+		Home = function()
+			context.worn.Panel = nil
+			held, place = nil, nil
+			context.save()
 		end,
 		At = function(input)
 			return if surface then point() else input.Position

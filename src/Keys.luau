@@ -34,6 +34,8 @@ export type Context = {
 	tabKeys: boolean,
 	pad: Gamepad.Gamepad,
 	arrange: Arrange.Arrange,
+	moving: () -> boolean, -- the laser holds the panel in VR: the sticks tilt it
+	push: (stick: Enum.KeyCode, by: Vector3) -> (),
 	isOpen: () -> boolean,
 	show: (open: boolean) -> (),
 	floats: () -> boolean, -- it is a window over the game, which goes on being played
@@ -298,14 +300,14 @@ function Keys.New(context: Context): Keys
 			return Enum.ContextActionResult.Sink -- the game must not act on these too
 		end
 
-		local arranging = context.arrange.Active()
+		local arranging, moving = context.arrange.Active(), context.moving()
 		local ofStick = isStick or key == Enum.KeyCode.ButtonL3 or key == Enum.KeyCode.ButtonR3
 		-- Arranging and questions need the stick, whatever the settings
 		local ignored = look.IgnoreSticks and not arranging and not context.asking()
 		if key == Enum.KeyCode.Thumbstick1 then
 			pad.Input(key, false, Vector3.zero) -- until it counts, below: it would go on if a setting changes while it is held
 		end
-		if ofStick and not look.BlockSticks and not arranging and not context.asking() then
+		if ofStick and not look.BlockSticks and not arranging and not moving and not context.asking() then
 			if isStick then
 				rested[key] = input.Position.Magnitude < STICK_REST -- if the setting changes now, the game hears that it is let go
 			end
@@ -342,6 +344,10 @@ function Keys.New(context: Context): Keys
 				pad.Input(key, begin, input.Position) -- moves nothing now, but must know what is held when the panel is back
 			end
 			context.arrange.Input(key, begin, input.Position)
+			return Enum.ContextActionResult.Sink
+		end
+		if moving and isStick then
+			context.push(key, input.Position)
 			return Enum.ContextActionResult.Sink
 		end
 		if recording or (ofStick and (ignored or key ~= Enum.KeyCode.Thumbstick1)) then

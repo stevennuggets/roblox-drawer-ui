@@ -973,9 +973,22 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 	local function spots(): { window: Config.Point?, handle: Config.Point? }
 		return if VR.On() then saved.vrSpots else saved :: any
 	end
+	-- The part of the screen the panel can take up. In VR, the bar that moves it is below it.
+	local function room(): Vector2
+		return gui.AbsoluteSize - Vector2.new(0, if board.Floats() then Theme.Size.Mover else 0)
+	end
+	local function placeMover()
+		local size, at, screen = drawer.Size, drawer.Position, gui.AbsoluteSize
+		local wide, high = size.X.Offset * look.Scale / 100, size.Y.Offset * look.Scale / 100
+		local anchor = if layout.Mode == "Floating" then Vector2.zero else EDGES[layout.Edge].open
+		shell.Mover.Position = UDim2.fromOffset(
+			at.X.Scale * screen.X + at.X.Offset + (0.5 - anchor.X) * wide,
+			at.Y.Scale * screen.Y + at.Y.Offset + (1 - anchor.Y) * high
+		)
+	end
 	-- Puts the top left corner at a point, kept on screen
 	local function place(object: GuiObject, point: Config.Point)
-		local screen = gui.AbsoluteSize
+		local screen = if object == drawer then room() else gui.AbsoluteSize
 		-- AbsoluteSize may not have caught up with a Size that was just set
 		local set = object.Size.X.Offset -- 0: as wide as what is in it
 		local width = if object == drawer then set * shell.Scale.Scale elseif set > 0 then set else object.AbsoluteSize.X
@@ -990,6 +1003,9 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 			math.clamp(point.x, 0, math.max(0, screen.X - width)),
 			math.clamp(point.y, 0, math.max(0, screen.Y - inSight))
 		)
+		if object == drawer then
+			placeMover()
+		end
 	end
 
 	-- A tooltip after resting on an object: below it, or above it near the bottom of the screen
@@ -1025,7 +1041,11 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 	local function restingAnchor(): Vector2
 		if layout.Mode ~= "Floating" then
 			local edge = EDGES[layout.Edge]
-			return if isOpen and not aside then edge.open else edge.closed
+			if isOpen and not aside then
+				return edge.open
+			end
+			local below = edge.at.Y.Scale * (gui.AbsoluteSize.Y - room().Y) -- the room for the mover, to go past it too
+			return edge.closed - Vector2.new(0, below / math.max(1, drawer.Size.Y.Offset * look.Scale / 100))
 		elseif not aside then
 			return Vector2.zero
 		end
@@ -1033,11 +1053,15 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		local right = gui.AbsoluteSize.X - left
 		return Vector2.new(if left + width / 2 < gui.AbsoluteSize.X / 2 then (left + width) / width else -right / width, 0)
 	end
+	local function showMover()
+		shell.Mover.Visible = isOpen and not aside and board.Floats()
+	end
 	local function setAside(on: boolean)
 		if aside == on then
 			return
 		end
 		aside = on
+		showMover()
 		slide = tween(drawer, Theme.Tween.Slide, { AnchorPoint = restingAnchor() })
 		tween(dim, Theme.Tween.Fade, { BackgroundTransparency = if on then 1 else Theme.DimTransparency })
 	end
@@ -1268,6 +1292,14 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 			table.insert(hints, { keys = keys, does = does, faint = aim and not aimed() and not pad.Active() })
 		end
 		local onPad = pad.Active() or VR.On() -- there is no keyboard in VR, also not while one uses the laser
+		if board.Held() then
+			if gamepad then
+				hint("Thumbstick1", "Tilt / turn", false)
+				hint("Thumbstick2", "Nearer / farther", false)
+			end
+			drawBar(hints)
+			return
+		end
 		if onPad then
 			if look.IgnoreSticks and VR.On() then -- nothing moves it: those controllers have no D-pad
 				hint("Trigger + drag", "Scroll", true)
@@ -1411,7 +1443,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		local across = edge.grow.X == 0
 
 		-- the drawer, sized before scaling so that the scaled one fits the screen
-		local scale, screen = look.Scale / 100, gui.AbsoluteSize
+		local scale, screen = look.Scale / 100, room()
 		local width, height = screen.X / scale, screen.Y / scale
 		if not full and (floating or not across) then
 			width = math.min(width, layout.Width)
@@ -1431,8 +1463,10 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		if floating then
 			place(drawer, if full then { x = 0, y = 0 } else spots().window or saved.window or { x = screen.X, y = size.FloatTop })
 		else
-			drawer.Position = edge.at
+			drawer.Position = edge.at - UDim2.fromOffset(0, edge.at.Y.Scale * (gui.AbsoluteSize.Y - screen.Y))
+			placeMover()
 		end
+		showMover()
 		drawer.AnchorPoint = restingAnchor()
 		drawer.Visible = isOpen
 		dim.Visible = isOpen and not floating and not board.Floats() -- not a dark board in the middle of the world
@@ -1647,6 +1681,9 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		hides = function()
 			return look.LookToShow
 		end,
+		open = function()
+			return isOpen
+		end,
 		worn = saved.worn,
 		save = queueSave,
 		dragging = function()
@@ -1687,6 +1724,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		saved.open = open
 		queueSave()
 		showHandle()
+		showMover()
 		if options.OnToggle then
 			task.defer(call, "OnToggle", options.OnToggle, open) -- a window that reopens does so before CreateWindow has returned it
 		end
@@ -1751,6 +1789,8 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		tabKeys = options.TabKeys ~= false,
 		pad = pad,
 		arrange = arrange,
+		moving = board.Held,
+		push = board.Push,
 		isOpen = function()
 			return isOpen and not board.Folded()
 		end,
@@ -1873,6 +1913,27 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 			applyLayout()
 		end)
 	end
+	onHover(shell.Mover, function(hot)
+		put(shell.MoverLine, "BackgroundColor3", if hot then "Accent" else "Muted", Theme.Tween.Hover)
+	end)
+	local moverAt = -math.huge
+	shell.Mover.InputBegan:Connect(function(input)
+		if not isPress(input) then
+			return
+		elseif os.clock() - moverAt < Theme.DoubleClick then
+			moverAt = -math.huge
+			board.Home()
+			return
+		end
+		moverAt = os.clock()
+		board.Hold(true)
+		startDrag(input, function() end, function()
+			board.Hold(false)
+			drawHints()
+		end)
+		drawHints()
+	end)
+	tip(shell.Mover, "Hold the trigger to move and tilt it. Press twice to put it back in front of you.")
 	tip(shell.Minimize, "Minimize")
 	tip(shell.Fade, "Fade while the mouse is elsewhere")
 	tip(shell.Full, "Fullscreen")
@@ -3547,6 +3608,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 	local function resetPosition()
 		saved.window, saved.handle, saved.full = nil, nil, false
 		table.clear(saved.vrSpots :: any)
+		board.Home()
 		setSize("Width", defaultLayout.Width)
 		setSize("Height", defaultLayout.Height)
 		overlays.All.resetPosition()
