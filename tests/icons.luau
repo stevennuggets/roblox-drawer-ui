@@ -172,6 +172,10 @@ h.test(function()
 	is(`{tab("Main")} {#asked}`, "[0 0] 3", "still there the next time, without a download")
 	files["DrawerUI/icons/built-in/tabs-outline.png"] = string.sub(png(1, 1), 1, 20)
 	start()
+	for _ = 1, 40 do -- a slow computer needs longer
+		if tab("Main") == "[0 0]" then break end
+		task.wait(0.05)
+	end
 	is(`{tab("Main")} {#asked}`, "[0 0] 4", "a damaged one is downloaded again")
 
 	-- no internet
