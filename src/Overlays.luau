@@ -55,6 +55,8 @@ export type Context = {
 	saved: { [string]: Config.OverlayState },
 	look: Config.OverlayState, -- of all of them
 	isOpen: () -> boolean,
+	way: (name: string) -> string, -- one of VR.Ways: where it is in VR
+	layer: (way: string) -> Frame, -- what it is on there. gui, if it isn't separate from the panel
 	place: (object: GuiObject, point: Config.Point) -> (),
 	draggable: (
 		grip: GuiObject,
@@ -91,9 +93,12 @@ export type Look = {
 export type Entry = {
 	overlay: Look,
 	frame: Frame,
+	way: () -> string,
+	layer: () -> Frame, -- see Context
 	layout: () -> (),
 	update: () -> (),
 	visible: () -> boolean,
+	free: () -> boolean, -- on a board of its own, where nobody moved it yet
 	where: () -> Vector2, -- its top left corner
 	move: (to: Vector2, snap: boolean) -> (),
 	-- height: nil to leave it. corner: stays there, also where it would grow the other way
@@ -260,10 +265,30 @@ function Overlays.New(context: Context): Overlays
 		context.guideX.Visible, context.guideY.Visible = false, false
 	end
 
+	-- On boards of their own in VR, those that nobody moved go below each other here. A list on each board would not do:
+	-- the boards that aren't on a hand can be in the same place. Those that stay when the panel closes come first.
+	-- One that was moved keeps its row, so that the others don't jump.
+	local function lineUp()
+		local margin, rows = Config.Theme.Size.HandleMargin, {} :: { [string]: number }
+		for _, pinned in { true, false } do
+			for _, entry in entries do
+				if entry.visible() and entry.overlay.get("pin") == pinned then
+					local board = if VR.SizeOf(entry.way()) then entry.way() else ""
+					local y = rows[board] or margin
+					if entry.free() then
+						context.place(entry.frame, { x = margin, y = y })
+					end
+					rows[board] = y + entry.frame.AbsoluteSize.Y + Config.Theme.Space.Small
+				end
+			end
+		end
+	end
+
 	local function layoutAll()
 		for _, entry in entries do
 			entry.layout()
 		end
+		lineUp()
 		run()
 		update()
 	end
@@ -435,6 +460,12 @@ function Overlays.New(context: Context): Overlays
 		end, function()
 			set("show", false)
 		end)
+		local function layer(): Frame
+			return context.layer(context.way(name))
+		end
+		local function separate(): boolean
+			return layer() ~= context.gui
+		end
 		local function snapped(point: Config.Point): Config.Point
 			if not context.snaps() then
 				return point -- the setting can't change during a drag, so no line shows
@@ -442,7 +473,7 @@ function Overlays.New(context: Context): Overlays
 			local size, screen, origin = ui.Frame.AbsoluteSize, context.gui.AbsoluteSize, context.gui.AbsolutePosition
 			local across: { { number } }, down: { { number } } = {}, {}
 			for _, other in entries do
-				if other.frame ~= ui.Frame and other.visible() then
+				if other.frame ~= ui.Frame and other.visible() and other.layer() == layer() then
 					local at, otherSize = other.frame.AbsolutePosition - origin, other.frame.AbsoluteSize
 					table.insert(across, { at.X, otherSize.X })
 					table.insert(down, { at.Y, otherSize.Y })
@@ -450,13 +481,15 @@ function Overlays.New(context: Context): Overlays
 			end
 			local x, lineX = Overlays.Snap(point.x, size.X, screen.X, screen.X / 2, across)
 			local y, lineY = Overlays.Snap(point.y, size.Y, screen.Y, middleOf(screen.Y), down)
+			context.guideX.Parent, context.guideY.Parent = layer(), layer()
 			context.guideX.Visible, context.guideY.Visible = lineX ~= nil, lineY ~= nil
 			context.guideX.Position = UDim2.fromOffset(math.min(lineX or 0, screen.X - 1), 0)
 			context.guideY.Position = UDim2.fromOffset(0, math.min(lineY or 0, screen.Y - 1))
 			return { x = x, y = y }
 		end
 		context.draggable(ui.Frame, ui.Frame, function(at)
-			return context.isOpen() and not (ui.Resize.Visible and Builder.Covers(ui.Resize, at))
+			-- On a board of its own, Arrange does it: Roblox may not tell what the laser is on
+			return context.isOpen() and not separate() and not (ui.Resize.Visible and Builder.Covers(ui.Resize, at))
 		end, function(point)
 			keepSpot(state, point.x, point.y)
 		end, snapped, function(on)
@@ -467,7 +500,7 @@ function Overlays.New(context: Context): Overlays
 		end)
 		local function resize(width: number, height: number?, corner: Vector2?)
 			local grows = list.HorizontalAlignment == Enum.HorizontalAlignment.Left and list.VerticalAlignment == Enum.VerticalAlignment.Top
-			if corner and not grows and not spotOf(state) then
+			if corner and not grows and not separate() and not spotOf(state) then
 				-- Lined up from the right or the bottom, it would grow away from the mouse
 				keepSpot(state, corner.X, corner.Y)
 			end
@@ -478,7 +511,7 @@ function Overlays.New(context: Context): Overlays
 		end
 		local pressedAt = -math.huge
 		ui.Resize.InputBegan:Connect(function(input)
-			if not context.isPress(input) then
+			if not context.isPress(input) or separate() then
 				return
 			elseif os.clock() - pressedAt < Config.Theme.DoubleClick then
 				state.Width, state.Height = nil, nil
@@ -502,11 +535,15 @@ function Overlays.New(context: Context): Overlays
 			hot = value
 			paintControls()
 		end)
-		context.tip(ui.Frame, name, context.isOpen)
+		context.tip(ui.Frame, name, function()
+			return context.isOpen() and not separate()
+		end)
 		ui.Frame:GetPropertyChangedSignal("AbsoluteSize"):Connect(function()
 			local spot = spotOf(state)
 			if spot then
 				context.place(ui.Frame, spot) -- it grew or shrank with its text: still all in sight
+			elseif separate() then
+				lineUp()
 			end
 		end)
 		context.skin(ui.Frame)
@@ -515,7 +552,14 @@ function Overlays.New(context: Context): Overlays
 		entry = {
 			overlay = overlay,
 			frame = ui.Frame,
+			way = function()
+				return context.way(name)
+			end,
+			layer = layer,
 			visible = visible,
+			free = function()
+				return separate() and spotOf(state) == nil
+			end,
 			where = function()
 				if ui.Frame.Parent == context.container then
 					return ui.Frame.AbsolutePosition - context.gui.AbsolutePosition
@@ -564,10 +608,13 @@ function Overlays.New(context: Context): Overlays
 				ui.Text.Font = if get("Bold") then Config.Theme.FontBold else Config.Theme.Font
 				ui.Text.TextXAlignment = (Enum.TextXAlignment :: any)[get("Align")]
 				local spot = spotOf(state)
-				if spot then
-					context.place(ui.Frame, spot)
+				if spot or separate() then
+					ui.Frame.Parent = layer()
 				else
 					ui.Frame.Parent = context.container
+				end
+				if spot then
+					context.place(ui.Frame, spot)
 				end
 			end,
 			update = function()
@@ -622,7 +669,7 @@ function Overlays.New(context: Context): Overlays
 		end,
 		Covers = function(point)
 			for _, entry in entries do
-				if entry.visible() and Builder.Covers(entry.frame, point) then
+				if entry.visible() and entry.layer() == context.gui and Builder.Covers(entry.frame, point) then
 					return true
 				end
 			end

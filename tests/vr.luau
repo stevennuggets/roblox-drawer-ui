@@ -203,7 +203,7 @@ h.test(function()
 	task.wait(0.05)
 	local own, board = root:find("DrawerUI_v_VR"), camera:find("DrawerUI_v_VR")
 	is(`{own.ClassName} {own.Parent == screen.Parent} {own.Adornee == board} {own.AlwaysOnTop}`, "SurfaceGui true true true", "with one, there is a board")
-	is(`{own:find("Drawer") ~= nil} {own:find("Clock").Visible} {own:find("Toasts") ~= nil} {#screen.children}`, "true true true 0", "with all of it, overlays and messages too")
+	is(`{own:find("Drawer") ~= nil} {root:find("DrawerUI_v_VR_View"):find("Clock").Visible} {own:find("Toasts") ~= nil} {#screen.children}`, "true true true 0", "with all of it, messages too, and one for the overlays")
 	is(setting.Visible, true, "and one setting for that")
 	is(`{own:find("Handle").Visible} {board.CanQuery} {board.CanCollide}`, "false false false", "nothing on it is in the way while the panel is closed")
 	is(near(board.Position, V3.new(0, 5, -2.325)), true, "in front of the eyes")
@@ -262,7 +262,7 @@ h.test(function()
 	is(inView(), true, "until it is")
 
 	-- other places for it, while the panel is closed
-	local ways = own:find("In VR, pinned overlays")
+	local ways = own:find("In VR, show overlays")
 	is(ways.Visible, true, "a choice in the Overlays tab")
 	local straight = CF.new(0, 5, 0)
 	local function pick(way)
@@ -523,7 +523,7 @@ h.test(function()
 
 	-- off and on
 	click(setting:find("Separate from Roblox's menus"))
-	is(`{root:find("DrawerUI_v_VR")} {camera:find("DrawerUI_v_VR")} {screen:find("Drawer") ~= nil} {screen:find("Clock") ~= nil}`, "nil nil true true", "switched off: all is on Roblox's board")
+	is(`{root:find("DrawerUI_v_VR")} {root:find("DrawerUI_v_VR_View")} {camera:find("DrawerUI_v_VR_View")} {camera:find("DrawerUI_v_VR")} {screen:find("Drawer") ~= nil} {screen:find("Clock") ~= nil}`, "nil nil nil nil true true", "switched off: all is on Roblox's board")
 	is(W:IsOpen(), true, "still open")
 	own = screen
 	tap(Key.DPadDown)
@@ -595,6 +595,7 @@ h.test(function()
 		frames(1)
 		board = camera:find("DrawerUI_v_VR")
 	end
+	local function hand() board = camera:find("DrawerUI_v_VR_LeftHand") return root:find("DrawerUI_v_VR_LeftHand") end
 	W = nil
 	again()
 	W:Set("uiVROverlays", "LeftHand")
@@ -605,14 +606,15 @@ h.test(function()
 	is(`{button.Visible} {own:find("Arrange with the gamepad").Visible}`, "true false", "for the laser too, before a button was pressed")
 	click(button:find("Action"))
 	frames(30)
+	hand()
 	local function bar() local object = own:find("ArrangeBar") return if object then `{object:find("Title").Text} | {h.hintsIn(object:find("Hints"))}` else nil end
-	is(bar(), "A  ·  1 of 2  ·  Pinned | Right grip Hold to move all of it    Left grip Next overlay    Left stick Move    Right stick Resize    A Unpin    X Hide    Y Reset place and size    B Done", "what each button does")
+	is(bar(), "A  ·  1 of 2  ·  Pinned | Trigger + drag Move, or resize at the corner    Right grip Hold to move and tilt all that is there    Left grip Next overlay    Left stick Move    Right stick Resize    A Unpin    X Hide    Y Reset place and size    B Done", "what each button does")
 	local function middle() return board.CFrame * CF.Angles(0, math.pi, 0) * CF.new(0, 0, 0.025) end -- it looks away from the player
 	local first = middle()
-	is(`{math.round(board.Size.X * 1000)} {board.CanQuery} {(first.Position - V3.new(-1, 4.703, -1.215)).Magnitude < 0.01}`, "1625 false true", "it is on the hand meanwhile, though the panel is open")
+	is(`{math.round(board.Size.X * 1000)} {board.CanQuery} {(first.Position - V3.new(-1, 4.703, -1.215)).Magnitude < 0.01}`, "1625 true true", "it is on the hand, though the panel is open")
 	vr.hands.Head = straight * CF.Angles(0, 3, 0)
 	frames(1)
-	is(own.Enabled, true, "and shows from any side")
+	is(root:find("DrawerUI_v_VR_LeftHand").Enabled, true, "and shows from any side")
 	vr.hands.Head = straight
 	local function stick(code, x, y)
 		bound["DrawerUI/v/Panel"].fn("", Enum.UserInputState.Change, { KeyCode = code, Position = V3.new(x, y, 0), UserInputType = Enum.UserInputType.Gamepad1 })
@@ -630,7 +632,7 @@ h.test(function()
 	frames(1)
 	local wanted = vr.hands.RightHand * turned
 	is(near(middle().Position, wanted.Position) and near(middle().UpVector, wanted.UpVector) and near(middle().LookVector, wanted.LookVector), true, "both: it goes and turns with that hand")
-	local a = own:find("A")
+	local a = root:find("DrawerUI_v_VR_LeftHand"):find("A")
 	local where = a.Position
 	stick(Key.Thumbstick1, 1, 0)
 	stick(Key.Thumbstick2, 0, 1)
@@ -655,7 +657,9 @@ h.test(function()
 	send("Begin", Key.ButtonB)
 	send("End", Key.ButtonB)
 	frames(1)
-	is(`{bar()} {W:IsOpen()} {board.CanQuery} {math.round(board.Size.X * 100)} {near(board.Position, ahead)}`, "nil true true 250 true", "done: the panel is back in front")
+	is(board.CanQuery, false, "the laser goes through the overlays again")
+	board = camera:find("DrawerUI_v_VR")
+	is(`{bar()} {W:IsOpen()} {board.CanQuery} {math.round(board.Size.X * 100)} {(board.Position - ahead).Magnitude < 0.1}`, "nil true true 250 true", "done: the panel is back in front")
 
 	local function reset()
 		click(own:find("Reset everything to defaults"):find("Action"))
@@ -674,6 +678,7 @@ h.test(function()
 		frames(1)
 		vr.hands.LeftHand, vr.hands.RightHand = CF.new(-1, 4, -1), CF.new(0, 4, -1)
 		click(own:find("Arrange with the VR controllers"):find("Action"))
+		hand()
 		frames(30)
 	end
 	begin()
@@ -702,7 +707,7 @@ h.test(function()
 	frames(1)
 	click(own:find("Arrange with the VR controllers"):find("Action"))
 	frames(1)
-	is(string.find(bar(), "Left grip / Right grip Next overlay", 1, true) ~= nil and string.find(bar(), "Hold", 1, true) == nil, true, "not on a hand: nothing to grab")
+	is(string.find(bar(), "Right grip Hold", 1, true) ~= nil and string.find(bar(), "Left grip Next overlay", 1, true) ~= nil, true, "not on a hand: the right one grabs it")
 	task.wait(0.6)
 	local name = "DrawerUI/a.json"
 	for _, bad in { '"x"', "[1,2,3]", '[1,2,3,4,5,"6"]', "[1,2,3,4,5,1e9]" } do
@@ -726,8 +731,178 @@ h.test(function()
 	h.genv.gamepad = false
 	again()
 	W:Open()
-	is(own:find("Arrange with the VR controllers").Visible, false, "not without the controllers' buttons")
+	click(own:find("Arrange with the VR controllers"):find("Action"))
+	frames(1)
+	is(bar(), "A  ·  1 of 2  ·  Pinned | Trigger + drag Move, or resize at the corner    Trigger Here: done", "with the laser alone, where the script allows no gamepad")
+	own:find("ArrangeBar").fake.AbsolutePosition = V2.new(400, 740)
+	vr.GuiInputUserCFrame = Enum.UserCFrame.RightHand
+	aim(500, 750)
+	input.InputBegan:Fire(PRESS, true)
+	input.InputEnded:Fire(PRESS)
+	task.wait(0.05)
+	frames(2)
+	is(`{bar()} {own:find("Ring").Visible}`, "nil false", "a click on the bar ends it")
 	W:Destroy()
+
+	-- the overlays apart from the panel, and from each other
+	h.genv.gamepad = true
+	h.files["DrawerUI/a.json"] = nil
+	env.game.GameId = 5
+	W = nil
+	again()
+	vr.GuiInputUserCFrame = Enum.UserCFrame.RightHand
+	local function on(way) return root:find(`DrawerUI_v_VR_{way}`) end
+	local function boardOf(way) board = camera:find(`DrawerUI_v_VR_{way}`) return middle() end
+	local view = V3.new(0, 5, -2.35)
+	frames(40)
+	is(`{on("View"):find("A").Position.Y.Offset} {on("View"):find("B").Position.Y.Offset} {near(boardOf("View").Position, view)}`, "12 40 true", "below each other, in the view")
+	W:Open()
+	frames(1)
+	vr.hands.Head = straight * CF.Angles(0.3, 0.6, 0)
+	frames(1)
+	is(near(boardOf("View").Position, (vr.hands.Head * CF.new(0, 0, -2.35)).Position), true, "also while the panel is open")
+	board = camera:find("DrawerUI_v_VR")
+	is(near(middle().Position, V3.new(0, 5, -2.3)), true, "which stays where it is")
+	is(`{camera:find("DrawerUI_v_VR_View").CanQuery}`, "false", "and gets the laser")
+	vr.hands.Head = straight
+	local group = own:find("In VR, one by one")
+	is(group.Visible, true, "a list to choose for each")
+	local function menuOf(name) -- the dropdown in that list, not the switch to show it
+		for _, object in own:GetDescendants() do
+			if object.Name == name and object:FindFirstChild("Menu", true) then return object end
+		end
+	end
+	click(h.open(menuOf("A")):find("On your left hand"))
+	task.wait(0.7)
+	is(`{on("LeftHand"):find("A") ~= nil} {on("View"):find("A")} {on("View"):find("B") ~= nil} {W:Get("uiVROverlays")}`, "true nil true View", "one is put on the hand, the other stays")
+	env.game.GameId = 6
+	again()
+	is(on("LeftHand"):find("A") ~= nil, true, "another game starts with the last one picked")
+	W:Open()
+	click(h.open(menuOf("A")):find("Like the others"))
+	is(on("View"):find("A") ~= nil, true, "back with the others")
+	task.wait(0.7)
+	env.game.GameId = 5
+	again()
+	is(on("LeftHand"):find("A") ~= nil, true, "but not in the first game")
+	W:Destroy()
+	W = nil
+	h.files["DrawerUI/a.json"] = [[{"vrOverlays":{"5":"Front","5/A":"LeftHand","/B":"World","5/C":"nowhere"}}]]
+	again()
+	vr.hands.LeftHand, vr.hands.RightHand = CF.new(-1, 4, -1), CF.new(0, 5, 0)
+	W:AddOverlay({ Name = "C", Text = "c", Pinned = true })
+	W:Open()
+	frames(40)
+	is(`{on("LeftHand"):find("A") ~= nil} {on("World"):find("B") ~= nil} {on("Front"):find("C") ~= nil}`, "true true true", "each where it was put, the rest where all are")
+	is(`{on("LeftHand"):find("A").Position.Y.Offset} {on("World"):find("B").Position.Y.Offset} {on("Front"):find("C").Position.Y.Offset}`, "12 12 40", "the boards ahead can be at one place, so they don't cover each other")
+	is(own:find("Size on your hand").Visible and own:find("Hide unless looked at").Visible, true, "the settings for a hand, as one of them is there")
+	is(near(boardOf("LeftHand").Position, V3.new(-1, 4.703, -1.215)), true, "on the hand")
+	camera.CFrame = CF.new(3, 0, 0)
+	frames(20)
+	is(`{near(boardOf("World").Position, view)} {near(boardOf("Front").Position, view + V3.new(3, 0, 0))}`, "true true", "one stays in the game, one goes along")
+	W:Close()
+	W:Open()
+	frames(1)
+	is(near(boardOf("World").Position, view), true, "opening the panel doesn't move it")
+	camera.CFrame = CF.new(30, 0, 0)
+	W:Close()
+	frames(1)
+	is(near(boardOf("World").Position, view), true, "nor walking away")
+	W:Open()
+	frames(1)
+	is(near(boardOf("World").Position, view + V3.new(30, 0, 0)), true, "but opening it far away does")
+	camera.CFrame = CF.new()
+	W:Close()
+	W:Open()
+	frames(1)
+	W:Set("uiTheme", "Light")
+	task.wait(0.05)
+	local light, corner = on("Front"):find("C").BackgroundColor3, on("Front"):find("C"):find("Resize").BackgroundColor3
+	W:Set("uiTheme", "Dark")
+	task.wait(0.05)
+	is(`{on("Front"):find("C").BackgroundColor3 ~= light} {on("Front"):find("C"):find("Resize").BackgroundColor3 ~= corner}`, "true true", "they follow the theme")
+
+	-- the laser drags them, on any board
+	for _, name in { "A", "B", "C" } do
+		local way = if name == "A" then "LeftHand" elseif name == "B" then "World" else "Front"
+		on(way):find(name).fake.AbsolutePosition = V2.new(100, if name == "C" then 300 else 100) -- B and C are ahead, at the same place
+	end
+	local function at(way, x, y) -- the laser points at a pixel of that board
+		local face, wide = boardOf(way), board.Size
+		local to = face * V3.new((x / 1024 - 0.5) * wide.X, (0.5 - y / 768) * wide.Y, 0)
+		vr.hands.RightHand = CF.new(face * V3.new((x / 1024 - 0.5) * wide.X, (0.5 - y / 768) * wide.Y, 0.3), to)
+		frames(1)
+	end
+	click(own:find("Arrange with the VR controllers"):find("Action"))
+	frames(30)
+	is(string.sub(bar(), 1, 1), "A", "the first one")
+	local LASER = { UserInputType = Enum.UserInputType.MouseButton1, KeyCode = Key.None, Position = V3.zero }
+	local TRIGGER = { UserInputType = Enum.UserInputType.Gamepad1, KeyCode = Key.ButtonR2, Position = V3.zero }
+	for _, drag in { { "B", "World", LASER }, { "C", "Front", LASER }, { "A", "LeftHand", LASER }, { "B", "World", TRIGGER } } do
+		local name, way, press = drag[1], drag[2], drag[3]
+		W:Set("uiSnapOverlays", false)
+		local object = on(way):find(name)
+		local y = object.AbsolutePosition.Y
+		at(way, 150, y + 10)
+		local before = object.Position
+		input.InputBegan:Fire(press, true)
+		is(string.sub(bar() or "closed", 1, 1), name, `{name}: the trigger picks it, and arranging goes on`)
+		at(way, 153, y + 13)
+		is(object.Position == before, true, `{name}: a shaking hand moves nothing`)
+		at(way, 250, y + 60)
+		is(`{math.round(object.Position.X.Offset - before.X.Offset)} {math.round(object.Position.Y.Offset - before.Y.Offset)}`, "100 50", `{name}: it goes with the laser`)
+		is(own:find("ArrangeRing"), nil, "the ring isn't on the panel's board")
+		is(on(way):find("ArrangeRing") ~= nil, true, `{name}: but on its own`)
+		input.InputEnded:Fire(press)
+		at(way, 400, 400)
+		is(math.round(object.Position.X.Offset - before.X.Offset), 100, `{name}: let go`)
+		is(bar() ~= nil, true, `{name}: and still arranging`)
+	end
+	at("Front", 295, 315)
+	input.InputBegan:Fire(LASER, true)
+	at("Front", 345, 315)
+	input.InputEnded:Fire(LASER)
+	is(on("Front"):find("C").Size.X.Offset, 250, "its corner: resized")
+	at("Front", 900, 700)
+	input.InputBegan:Fire(LASER, true)
+	at("Front", 800, 700)
+	input.InputEnded:Fire(LASER)
+	is(string.sub(bar(), 1, 1), "C", "next to them: nothing")
+
+	-- a grip moves and tilts the board of the picked one
+	vr.hands.RightHand = CF.new(0, 5, 0)
+	send("Begin", Key.ButtonR1)
+	is(string.find(bar(), "Right stick Nearer / farther", 1, true) ~= nil, true, "what else it can do")
+	vr.hands.RightHand = CF.new(0, 5, 0) * CF.Angles(0.3, 0, 0)
+	frames(1)
+	is(near(boardOf("Front").Position, (vr.hands.RightHand * CF.new(0, 0, -2.35)).Position) and near(middle().UpVector, vr.hands.RightHand.UpVector), true, "with the hand")
+	is(near(boardOf("World").Position, view), true, "the others stay")
+	stick(Key.Thumbstick2, 0, 1)
+	frames(10)
+	stick(Key.Thumbstick2, 0, 0)
+	local far = (boardOf("Front").Position - V3.new(0, 5, 0)).Magnitude
+	is(far > 2.5 and far < 3.2, true, "the stick up: farther")
+	send("End", Key.ButtonR1)
+	local there = boardOf("Front")
+	vr.hands.RightHand = CF.new(2, 5, 0)
+	frames(5)
+	is(near(boardOf("Front").Position, there.Position), true, "let go: it stays")
+	send("Begin", Key.ButtonB)
+	send("End", Key.ButtonB)
+	is(bar(), nil, "done")
+	task.wait(0.7)
+	again()
+	W:AddOverlay({ Name = "C", Text = "c", Pinned = true })
+	frames(2)
+	is(near(boardOf("Front").Position, there.Position) and near(middle().UpVector, there.UpVector), true, "the next time too")
+	W:Open()
+	reset()
+	task.wait(0.05)
+	frames(40)
+	is(`{on("View"):find("A") ~= nil} {on("View"):find("B") ~= nil} {on("View"):find("C") ~= nil}`, "true true true", "reset everything: all together again")
+	h.genv.gamepad = false
+	W:Destroy()
+	is(#camera.children, 0, "no board is left behind")
 
 	-- places from a large screen, on the smaller board. Then each has its own
 	vr.GuiInputUserCFrame = Enum.UserCFrame.RightHand
@@ -740,10 +915,10 @@ h.test(function()
 		h.genv.size = size
 		W = env.loadstring([[local DrawerUI = loadstring(game:HttpGet(""))()
 			local W = DrawerUI:CreateWindow({ Title = "p", Store = DrawerUI.FileStore("p"), HandSize = G.size })
-			W:AddOverlay({ Name = "Clock", Text = "12:00", Pinned = true }) W:AddLayoutTab() return W]])()
+			W:AddOverlay({ Name = "Clock", Text = "12:00", Pinned = true }) W:AddLayoutTab() W:AddOverlaysTab() return W]])()
 		task.wait(0.05)
 		own = root:find(if vr.VREnabled then "DrawerUI_p_VR" else "DrawerUI_p")
-		clock, frame_ = own:find("Clock"), own:find("Drawer")
+		clock, frame_ = (root:find("DrawerUI_p_VR_View") or own):find("Clock"), own:find("Drawer")
 		clock.fake.AbsoluteSize = V2.new(200, 100)
 		W:Open()
 		task.wait(0.05)
@@ -758,22 +933,25 @@ h.test(function()
 	clock:GetPropertyChangedSignal("AbsoluteSize"):Fire()
 	is(at(clock), "824 668", "and it goes back when that is short again")
 	local function drag(object, x, y)
+		local arranges = object == clock
+		if arranges then click(own:find("Arrange with the VR controllers"):find("Action")) end
 		frames(1)
-		aim(500, 300)
-		object.InputBegan:Fire(PRESS)
+		aim(850, 680)
+		if arranges then input.InputBegan:Fire(PRESS, true) else object.InputBegan:Fire(PRESS) end
 		frames(1)
-		aim(500 + x, 300 + y)
+		aim(850 + x, 680 + y)
 		frames(1)
 		input.InputEnded:Fire(PRESS)
+		if arranges then W:Close() W:Open() frames(1) end
 	end
 	clock.fake.AbsolutePosition, clock.fake.AbsoluteSize = V2.new(824, 668), V2.new(200, 100)
 	frame_.fake.AbsolutePosition = V2.new(684, 168)
 	drag(clock, -300, -200)
 	drag(own:find("Header"), -100, -100)
 	task.wait(0.7)
-	is(`{at(clock)} {at(frame_)}`, "524 468 584 68", "moved in VR")
+	is(`{at(clock)} {at(frame_)}`, "517 464 584 68", "moved in VR. The overlays are a bit behind the panel, so it goes a bit further")
 	run()
-	is(`{at(clock)} {at(frame_)}`, "524 468 584 68", "and still there the next time")
+	is(`{at(clock)} {at(frame_)}`, "517 464 584 68", "and still there the next time")
 	vr.VREnabled = false
 	vr.changed:Fire()
 	task.wait(0.05)

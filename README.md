@@ -3,7 +3,7 @@
 A slide-in settings drawer for Roblox scripts, ported from [userscript-drawer-ui](https://github.com/stevennuggets/userscript-drawer-ui). One file, loaded with `loadstring`.
 
 ```lua
-local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.60.0/dist/DrawerUI.lua"))()
+local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.61.0/dist/DrawerUI.lua"))()
 
 local Window = DrawerUI:CreateWindow({ Title = "My menu", Store = DrawerUI.FileStore("my-menu") })
 local Main = Window:AddTab({ Name = "Main", Icon = "🏠" })
@@ -144,11 +144,11 @@ A floating window that was opened with the mouse leaves the gamepad's buttons to
 
 ### VR
 
-Nothing to set up. The panel, the overlays and the messages float together on a board of their own in front of the player. While the panel is open, the board holds still to be pointed at: it goes along when the player walks, and follows the head only when one looks away from it. The menu button hides Roblox's menus and not this. The laser works on it like a mouse. The button that opens the panel doesn't show there, unless `PadToggle` is off.
+Nothing to set up. The panel and the messages float on a board of their own in front of the player, and the overlays on others. While the panel is open, the board holds still to be pointed at: it goes along when the player walks, and follows the head only when one looks away from it. The menu button hides Roblox's menus and not this. The laser works on it like a mouse. The button that opens the panel doesn't show there, unless `PadToggle` is off.
 
-The open panel can be moved and tilted like a headset's own windows. Point the laser at the bar below it, hold the trigger and move the hand: the panel goes and turns with it. Meanwhile, the left stick tilts and turns it, and the right stick moves it nearer or farther. After that it stays there and doesn't follow any more, and the next time it opens in front of the player, as high, as far away and tilted the same. Pressing the bar twice, or "Reset position" in the Layout tab, puts it back in front, following again. What else is on the board, such as overlays, goes along while the panel is open.
+The open panel can be moved and tilted like a headset's own windows. Point the laser at the bar below it, hold the trigger and move the hand: the panel goes and turns with it. Meanwhile, the left stick tilts and turns it, and the right stick moves it nearer or farther. After that it stays there and doesn't follow any more, and the next time it opens in front of the player, as high, as far away and tilted the same. Pressing the bar twice, or "Reset position" in the Layout tab, puts it back in front, following again.
 
-While the panel is closed, pinned overlays and messages are where the user picks in the Overlays tab, or `VROverlays` says:
+The overlays don't go where the panel goes. They are where the user picks in the Overlays tab, or `VROverlays` says, also while the panel is open. While it is closed, so are the messages:
 
 | Value | Where |
 |---|---|
@@ -156,17 +156,19 @@ While the panel is closed, pinned overlays and messages are where the user picks
 | `"Smooth"` | gliding after the view |
 | `"Away"` | holding still, until one looks away |
 | `"Front"` | in front of the player, not following the head |
-| `"World"` | at one spot in the game. Opening and closing the panel moves them |
+| `"World"` | at one spot in the game. If they are far away when the panel opens, they come along |
 | `"LeftHand"`, `"RightHand"` | small, above that controller |
 | `"LeftArm"`, `"RightArm"` | smaller, on the back of that wrist, like a watch |
 
 On a hand or an arm, they only show while one looks right at it, or it is turned to face the eyes. "Hide unless looked at" in the Overlays tab, or `LookToShow`, turns that off. While that controller is off, they are in the view.
 
-In VR, the Overlays tab has a button "Arrange with the VR controllers", which the laser can press too. It does what [the one for a gamepad](#messages-and-overlays) does. With overlays on a hand or arm, all of them are there meanwhile. Hold the grip of the other hand to move and turn the whole board, and push the right stick up or down to make it larger or smaller. While the grip is held, Y puts it back as it was at first. The grip of the hand it is on picks the next overlay. The place and the size are the same in all games.
+"In VR, one by one" in the Overlays tab puts a single overlay somewhere else than the others: one on the left hand, one in the view, one at a spot in the game. Those in the same place share a board.
+
+To move them, the Overlays tab has a button "Arrange with the VR controllers". The panel goes out of the way, and all of them show. Point the laser at one, hold the trigger and drag it, or its lower right corner to resize it. The sticks and buttons do what [they do with a gamepad](#messages-and-overlays). Hold a grip to move and tilt all that is in the same place: the other hand's for overlays on a hand or arm, else the right one. Meanwhile, the right stick makes it larger or smaller on a hand or arm, and moves it nearer or farther elsewhere, and Y puts it back as it was at first. The other grip picks the next overlay. The places and sizes are the same in all games. If the script allows no gamepad, the laser does it alone, and a click on the bar with the hints ends it.
 
 The window and the overlays have their own places in VR. Until they are moved there, they are where they are on the screen, but never over the edge of the board.
 
-Where pinned overlays go is remembered for each game. A game where nothing was picked yet starts with the last one picked in another.
+Which place each overlay has is remembered for each game. A game where nothing was picked yet starts with the last one picked in another.
 
 The setting "Separate from Roblox's menus" switches that off, for all of it at once. Then it is on the board with Roblox's and the game's menus, and goes away with them.
 
@@ -185,7 +187,7 @@ Window:AddOverlay({ Name = "Clock", Text = function() return os.date("%X") end, 
 
 An overlay is a small window over the game. Its text function runs once a second and after every change. Overlays show while the panel is open, and pinned ones (📌) stay when it closes. `Show = false` starts one hidden; `AddPerformanceOverlay` takes everything but `Name` and `Text` too.
 
-While the panel is open, the user drags an overlay to move it. The panel slides out of the way until it is let go. The overlay snaps to the edges and the middle of the screen, and to other overlays, with a line that shows what it is lined up with. With the mouse on it, it shows its buttons and a corner that resizes it (double-click there for its own size). The buttons lie over the text, so nothing moves when the panel opens or closes.
+While the panel is open, the user drags an overlay to move it (in VR, see [there](#vr)). The panel slides out of the way until it is let go. The overlay snaps to the edges and the middle of the screen, and to other overlays, with a line that shows what it is lined up with. With the mouse on it, it shows its buttons and a corner that resizes it (double-click there for its own size). The buttons lie over the text, so nothing moves when the panel opens or closes.
 
 With a gamepad, the Overlays tab has a button "Arrange with the gamepad". The panel slides away, a ring shows the picked overlay, and a bar shows the buttons: LB / RB picks another overlay, also a hidden one, the left stick moves it, the D-pad moves it a bit, the right stick resizes it, A pins, X hides or shows, Y resets its place and size, and B goes back to the panel.
 
@@ -439,7 +441,7 @@ My script:
 Every built-in tab, with one control as an example. Fill in the tabs in the middle.
 
 ```lua
-local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.60.0/dist/DrawerUI.lua"))()
+local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.61.0/dist/DrawerUI.lua"))()
 
 local Window = DrawerUI:CreateWindow({
 	Title = "My script", -- unique per script: running it again replaces the window with this title
@@ -581,6 +583,7 @@ Settings saved by the other library aren't read. The user sets them once more, o
 
 A script keeps the version in its loadstring line until you change that line. From 1.6 or older, that line has `main` in it and always loads the newest version: replace it with the template's. When you update, check these:
 
+- **1.61:** none. In VR, the overlays stay in their places while the panel is open, instead of being next to it. New: a place for each overlay, dragging them with the laser while arranging, and moving and tilting any of their boards.
 - **1.60:** none. New: in VR, a bar below the panel to move and tilt it with the laser.
 - **1.59:** none. New: "Hide unless looked at" (`LookToShow`) for overlays on a hand or arm. In VR, nothing hangs over the edge of the board any more, and what is moved there stays where it was on the screen.
 - **1.58:** none. New: in VR, holding the trigger and dragging scrolls the page.

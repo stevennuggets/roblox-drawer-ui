@@ -31,6 +31,7 @@ export type Arrange = {
 	Start: () -> (),
 	Stop: () -> (),
 	Input: (key: Enum.KeyCode, held: boolean, position: Vector3) -> (),
+	Press: (on: boolean) -> (), -- the trigger of the laser: takes what it points at along
 }
 
 local WAYS: { [Enum.KeyCode]: Vector2 } = {
@@ -52,7 +53,9 @@ function Arrange.New(context: Context): Arrange
 	-- Where it would be without snapping, and its size without rounding, while a stick is pushed
 	local spot: Vector2? = nil
 	local size: Vector2? = nil
-	local holding = false -- all of it, on the player's hand or arm in VR, with the other hand
+	-- The laser holds the picked one, or its corner: where that was
+	local pulled: { from: Vector3, start: Vector2, size: Vector2, corner: boolean, moved: boolean }? = nil
+	local holding = false -- in VR, the whole board that the picked one is on
 
 	local function picked(): Overlays.Entry
 		return overlays.Entries[at]
@@ -67,10 +70,11 @@ function Arrange.New(context: Context): Arrange
 		local function hint(keys: string, does: string)
 			table.insert(hints, { keys = keys, does = does })
 		end
-		local grip = context.board().Grip()
+		local way = picked().way()
+		local grip = context.board().Grip(way)
 		if holding then
 			bar.Title.Text = "Move your hand, then let go"
-			hint("Thumbstick2", "Larger / smaller")
+			hint("Thumbstick2", if VR.SizeOf(way) then "Larger / smaller" else "Nearer / farther")
 			hint("ButtonY", "Reset place and size")
 			drawHints(hints)
 			return
@@ -79,8 +83,16 @@ function Arrange.New(context: Context): Arrange
 		local shown, pinned = entry.overlay.get("show"), entry.overlay.get("pin")
 		local state = if not shown then "Hidden" elseif pinned then "Pinned" else "Shows with the menu"
 		bar.Title.Text = `{entry.overlay.name}  ·  {at} of {#overlays.Entries}  ·  {state}`
+		if context.board().Floats() then
+			hint("Trigger + drag", "Move, or resize at the corner")
+			if not context.gamepad then
+				hint("Trigger", "Here: done")
+				drawHints(hints)
+				return
+			end
+		end
 		if grip then
-			hint(grip, "Hold to move all of it")
+			hint(grip, "Hold to move and tilt all that is there")
 		end
 		if #overlays.Entries > 1 then
 			hint(if not grip then "ButtonL1 / ButtonR1" elseif grip == "ButtonL1" then "ButtonR1" else "ButtonL1", "Next overlay")
@@ -102,6 +114,9 @@ function Arrange.New(context: Context): Arrange
 		spot, size, way = nil, nil, nil
 		overlays.HideGuides()
 		overlays.Peek(picked())
+		if ui then
+			ui.Ring.Parent = picked().layer()
+		end
 		draw()
 	end
 
@@ -126,9 +141,22 @@ function Arrange.New(context: Context): Arrange
 		local entry = picked()
 		local growAll = if holding then pushed(Enum.KeyCode.Thumbstick2, seconds) else nil
 		if growAll then
-			context.board().Grow(-growAll.Y / 10) -- 70% a second
+			local way_ = entry.way()
+			-- Up is larger on a hand, and farther elsewhere
+			context.board().Grow(way_, (if VR.SizeOf(way_) then -growAll.Y else growAll.Y) / 10) -- 70% a second
 		end
-		local move = if holding then nil else pushed(Enum.KeyCode.Thumbstick1, seconds)
+		local pull = pulled
+		local point = if pull then context.board().Aim(entry.way()) else nil
+		if pull and point then
+			local by = Vector2.new(point.X - pull.from.X, point.Y - pull.from.Y)
+			pull.moved = pull.moved or by.Magnitude >= Theme.Size.DragStart * 2 -- pulling the trigger shakes the laser
+			if pull.moved and pull.corner then
+				entry.resize(pull.size.X + by.X, if math.abs(by.Y) >= Theme.Size.DragStart * 2 then pull.size.Y + by.Y else nil, pull.start)
+			elseif pull.moved then
+				entry.move(clamp(pull.start + by), true)
+			end
+		end
+		local move = if holding or pull then nil else pushed(Enum.KeyCode.Thumbstick1, seconds)
 		if move then
 			local new = clamp((spot or entry.where()) + move)
 			spot = new
@@ -138,7 +166,7 @@ function Arrange.New(context: Context): Arrange
 			overlays.HideGuides()
 		end
 
-		local grow = if holding then nil else pushed(Enum.KeyCode.Thumbstick2, seconds)
+		local grow = if holding or pull then nil else pushed(Enum.KeyCode.Thumbstick2, seconds)
 		if grow then
 			local taller = math.abs(grow.Y) > math.abs(grow.X) / 2 -- else its height goes on fitting the text
 			local new = (size or entry.frame.AbsoluteSize) + Vector2.new(if math.abs(grow.X) > math.abs(grow.Y) / 2 then grow.X else 0, if taller then grow.Y else 0)
@@ -175,17 +203,20 @@ function Arrange.New(context: Context): Arrange
 		end
 		overlays.HideGuides()
 		overlays.Peek(nil)
-		holding = false
+		holding, pulled = false, nil
 		context.board().Arrange(false)
 		context.setAside(false)
 		pad.SetModal(nil) -- before the bar goes: the panel's highlight is in it
 		bar.Bar:Destroy()
 		bar.Ring:Destroy()
+		if not context.gamepad then
+			pad.Stop()
+		end
 	end
 
-	-- In VR, the laser can start it: the controllers are there anyway
+	-- In VR, the laser can start it, and do it on boards of their own
 	local function ready(): boolean
-		return #overlays.Entries > 0 and (pad.Active() or (VR.On() and context.gamepad))
+		return #overlays.Entries > 0 and (pad.Active() or (VR.On() and (context.gamepad or context.board().Floats())))
 	end
 
 	return {
@@ -204,7 +235,7 @@ function Arrange.New(context: Context): Arrange
 			bar.Scale.Scale = context.look.Scale / 100
 			context.skin(bar.Bar)
 			context.skin(bar.Ring)
-			bar.Bar.Parent, bar.Ring.Parent = context.gui, context.gui
+			bar.Bar.Parent = context.gui
 			table.clear(sticks)
 			context.setAside(true)
 			context.board().Arrange(true)
@@ -221,17 +252,52 @@ function Arrange.New(context: Context): Arrange
 			connection = RunService.RenderStepped:Connect(step)
 		end,
 		Stop = stop,
+		Press = function(on)
+			local bar = ui
+			if pulled then
+				if not on then
+					pulled = nil
+					overlays.HideGuides()
+				end
+				return
+			elseif not on or not bar or holding then
+				return
+			end
+			local onPanel = context.board().Aim()
+			if onPanel and Builder.Covers(bar.Bar, onPanel) then
+				context.playSound("Click")
+				stop()
+				return
+			end
+			local index, from, nearest = nil :: number?, Vector3.zero, math.huge
+			for other, entry in overlays.Entries do
+				local point, far = context.board().Aim(entry.way())
+				if point and far < nearest and entry.visible() and Builder.Covers(entry.frame, point) then
+					index, from, nearest = other, point, far
+				end
+			end
+			if index then
+				if index ~= at then
+					context.playSound("Hover")
+					pick(index)
+				end
+				local entry = picked()
+				local start, length = entry.where(), entry.frame.AbsoluteSize
+				local left = start + length - Vector2.new(from.X, from.Y)
+				pulled = { from = from, start = start, size = length, corner = math.max(left.X, left.Y) <= Theme.Size.Corner * 2, moved = false }
+			end
+		end,
 		Input = function(key, held, position)
 			if key == Enum.KeyCode.Thumbstick1 or key == Enum.KeyCode.Thumbstick2 then
 				sticks[key] = Vector2.new(position.X, -position.Y)
 				return
-			elseif holding or (held and key.Name == context.board().Grip()) then
+			elseif holding or (held and key.Name == context.board().Grip(picked().way())) then
 				if held and key == Enum.KeyCode.ButtonY then
 					context.playSound("Click")
-					context.board().Reset()
+					context.board().Reset(picked().way())
 				elseif key.Name == "ButtonL1" or key.Name == "ButtonR1" then
-					holding = held
-					context.board().Grab(held)
+					holding, pulled = held, nil
+					context.board().Grab(picked().way(), held)
 				end
 				draw()
 				return

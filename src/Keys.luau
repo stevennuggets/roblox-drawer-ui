@@ -88,6 +88,7 @@ local PAD_KEYS = {
 	Enum.KeyCode.ButtonY,
 }
 local STICKS = { Enum.KeyCode.Thumbstick1, Enum.KeyCode.Thumbstick2 }
+local TRIGGERS = { Enum.KeyCode.ButtonR2, Enum.KeyCode.ButtonL2 }
 local STICK_REST = 0.1 -- what Roblox's camera takes for no movement
 
 local function isGamepad(input: InputObject): boolean
@@ -585,9 +586,18 @@ function Keys.New(context: Context): Keys
 		end, false, PRIORITY + 1, table.unpack(openButtons))
 	end
 
+	-- In VR the trigger is the mouse button of the laser. Where that points at nothing, it may only be a gamepad's.
+	local function pulls(input: InputObject): boolean
+		return VR.On() and context.arrange.Active() and (Keys.IsPress(input) or table.find(TRIGGERS, input.KeyCode) ~= nil)
+	end
+
 	local connections = {
 		RunService.RenderStepped:Connect(poll),
 		UserInputService.InputBegan:Connect(function(input, processed)
+			if pulls(input) then
+				context.arrange.Press(true)
+				return -- not the mouse, which would end arranging, nor a shortcut
+			end
 			if isGamepad(input) then
 				heldInVR[input.KeyCode] = VR.On() or nil
 				-- Not by whether it was processed: games often use these buttons themselves
@@ -621,6 +631,9 @@ function Keys.New(context: Context): Keys
 			end
 		end),
 		UserInputService.InputEnded:Connect(function(input)
+			if pulls(input) then
+				context.arrange.Press(false)
+			end
 			local key = keyOf(input)
 			heldInVR[key :: any] = nil
 			if shared_.DrawerUITaken == key then

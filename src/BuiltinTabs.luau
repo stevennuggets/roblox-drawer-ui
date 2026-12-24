@@ -373,6 +373,8 @@ function BuiltinTabs.Overlays(
 	onPad: () -> boolean, -- a gamepad is used
 	arrange: Arrange.Arrange, -- moves the overlays with it
 	pickedInVR: () -> (), -- look.VROverlays changed
+	placeOf: (name: string) -> string, -- one of VR.Ways for one overlay, or "": as look.VROverlays says
+	setPlace: (name: string, way: string) -> (),
 	toast: (message: string, level: string?, seconds: number?) -> ()
 ): (overlay: Overlays.Look) -> ()
 	local all = overlays.All
@@ -417,21 +419,35 @@ function BuiltinTabs.Overlays(
 	})
 	tab:AddButton({
 		Name = "Arrange with the VR controllers",
-		Info = "Move, resize, pin and hide the overlays. If they go on a hand or arm, they are there meanwhile: hold the grip of your other hand to move and turn all of it.",
+		Info = "Drag the overlays with the laser, or use the sticks. Hold a grip to move and tilt all that is in the same place.",
 		Hidden = function()
 			return not VR.On() or not arrange.Ready()
 		end,
 		Callback = arrange.Start,
 	})
 	local list = tab:AddGroup({ Name = "Show and pin", Open = true })
+	local function noBoards(): boolean
+		return not VR.On() or not look.FloatInVR
+	end
 	tab:AddDropdown(field(look, defaults, "VROverlays", pickedInVR, {
-		Name = "In VR, pinned overlays",
-		Info = "Where they are while this menu is closed. Each game remembers its own. \"Stay\" ones are where the menu was: open and close it to move them.",
+		Name = "In VR, show overlays",
+		Info = "Where all of them are, and the messages while this menu is closed. Each game remembers its own. One that stays in the game comes to you if it is far away when you open this menu.",
 		Options = VR.Ways,
-		Hidden = function()
-			return not VR.On() or not look.FloatInVR
-		end,
+		Hidden = noBoards,
 	}))
+	local places = tab:AddGroup({
+		Name = "In VR, one by one",
+		Info = "Put an overlay somewhere else than the others",
+		Hidden = noBoards,
+	})
+	local function uses(fits: (way: string) -> boolean): boolean
+		for _, entry in overlays.Entries do
+			if fits(entry.way()) then
+				return true
+			end
+		end
+		return fits(look.VROverlays)
+	end
 	for _, size in { { "HandSize", "hand" }, { "ArmSize", "arm" } } do -- only one of them shows
 		local key, where = size[1], size[2]
 		tab:AddSlider(field(look, defaults, key, function() end, { -- read all the time
@@ -442,7 +458,9 @@ function BuiltinTabs.Overlays(
 			Increment = VR.WornSize.Increment,
 			Suffix = "%",
 			Hidden = function()
-				return not VR.On() or not look.FloatInVR or VR.SizeOf(look.VROverlays) ~= key
+				return noBoards() or not uses(function(way)
+					return VR.SizeOf(way) == key
+				end)
 			end,
 		}))
 	end
@@ -450,7 +468,9 @@ function BuiltinTabs.Overlays(
 		Name = "Hide unless looked at",
 		Info = "On a hand or arm, overlays and messages only show while you look at them, or turn them to face you. Off: they always show.",
 		Hidden = function()
-			return not VR.On() or not look.FloatInVR or VR.SizeOf(look.VROverlays) == nil
+			return noBoards() or not uses(function(way)
+				return VR.SizeOf(way) ~= nil
+			end)
 		end,
 	}))
 	tab:AddToggle(field(look, defaults, "SnapOverlays", function() end, { -- read while one is dragged
@@ -600,6 +620,23 @@ function BuiltinTabs.Overlays(
 				return not overlay.get("show")
 			end,
 		}, of)
+		local choices: { any } = { { "", "Like the others" } }
+		table.move(VR.Ways, 1, #VR.Ways, 2, choices)
+		local place = places:AddDropdown({
+			Name = overlay.name,
+			Options = choices,
+			Default = placeOf(overlay.name),
+			Callback = function(way: string)
+				if way ~= placeOf(overlay.name) then
+					setPlace(overlay.name, way)
+				end
+			end,
+		})
+		table.insert(follow, function() -- after a reset
+			if place:Get() ~= placeOf(overlay.name) then
+				place:Set(placeOf(overlay.name))
+			end
+		end)
 		byName[overlay.name] = overlay
 		table.insert(targets, { overlay.name, overlay.name })
 		picker:SetOptions(targets)

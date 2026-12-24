@@ -314,7 +314,7 @@ export type WindowOptions = {
 	CardOpacity: number?, -- percent, of what lies over a background image, default 60
 	SnapOverlays: boolean?, -- default true
 	FloatInVR: boolean?, -- default true: with a headset, all of it is on a board of its own, not on the one with Roblox's menus
-	VROverlays: string?, -- there, while the panel is closed: one of VR.Ways, default "View"
+	VROverlays: string?, -- there, where the overlays are: one of VR.Ways, default "View"
 	LookToShow: boolean?, -- default true: there, on a hand or arm, they only show while one looks at them
 	HandSize: number?, -- there, on a hand: in percent of the panel's board, 20 to 200
 	ArmSize: number?,
@@ -1057,6 +1057,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		shell.Mover.Visible = isOpen and not aside and board.Floats()
 	end
 	local function setAside(on: boolean)
+		on = on or arrange.Active() -- a drag that ends doesn't end that
 		if aside == on then
 			return
 		end
@@ -1228,6 +1229,12 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		end,
 	})
 
+	-- Where one overlay is in VR in this game, or "": with the others
+	local function placeOf(name: string): string
+		local kept = saved.vrOverlays
+		local way = kept[`{game.GameId}/{name}`] or kept[`/{name}`]
+		return if table.find(ways, way) then way else ""
+	end
 	overlays = Overlays.New({
 		gui = gui,
 		container = shell.Overlays,
@@ -1237,6 +1244,13 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		look = saved.overlayLook,
 		isOpen = function()
 			return isOpen
+		end,
+		way = function(name)
+			local way = placeOf(name)
+			return if way == "" then look.VROverlays else way
+		end,
+		layer = function(way)
+			return board.Layer(way) or gui
 		end,
 		place = place,
 		draggable = draggable,
@@ -1867,6 +1881,9 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		readSpecs()
 		showImage()
 		skin(gui)
+		for _, entry in overlays.Entries do
+			skin(entry.frame) -- in VR they are not in there
+		end
 		for _, paint in painters do
 			paint()
 		end
@@ -1991,7 +2008,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		UserInputService.InputBegan:Connect(function(input)
 			if isCtrl(input) and isOpen and columns() then
 				setScrolling(false) -- Ctrl + wheel goes sideways, so the pane under the mouse must hold still
-			elseif isPress(input) and VR.On() and isOpen and not drag and not messages.Asking() then
+			elseif isPress(input) and VR.On() and isOpen and not drag and not messages.Asking() and not arrange.Active() then
 				startPull(input) -- a slider that is pressed too takes over
 			end
 		end),
@@ -3503,6 +3520,11 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		local add = BuiltinTabs.Overlays(tab, look, defaultLook, overlays, pad.Active, arrange, function()
 			saved.vrOverlays[tostring(game.GameId)] = look.VROverlays
 			queueSave()
+			overlays.Layout()
+		end, placeOf, function(name, way)
+			saved.vrOverlays[`{game.GameId}/{name}`], saved.vrOverlays[`/{name}`] = way, way
+			queueSave()
+			overlays.Layout()
 		end, messages.Toast)
 		for _, overlay in overlayList do
 			add(overlay)
