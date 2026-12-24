@@ -59,7 +59,9 @@ local SIZE = Vector2.new(2.5, 1.875)
 local DISTANCE = 2.3
 local PIXELS = Vector2.new(1024, 768)
 local THICK = 0.05
-local LAG = 1.6 -- how far from the middle of the view it may get before it follows: about 40 degrees
+-- While there is something to point at, it holds still. Else it is fixed to the view.
+local LAG = 1.6 -- how far from the middle of the view it may get before it follows then: about 40 degrees
+local SETTLE = 0.25 -- seconds to get from the one to the other
 
 function VR.Board(context: Context): Board
 	local folded = false
@@ -70,6 +72,7 @@ function VR.Board(context: Context): Board
 	local part: Part? = nil
 	local place: CFrame? = nil -- of the board, from where the headset's positions count from. It looks away from the player.
 	local following = false
+	local fixed = 0 -- 0 to 1: how far it is on its way to being fixed to the view
 	local pointed = Vector3.zero
 	local step = `{context.gui.Name}/Board`
 
@@ -120,13 +123,23 @@ function VR.Board(context: Context): Board
 		end
 		gui.Parent, gui.Enabled = context.gui.Parent, context.gui.Enabled
 		local head = VRService:GetUserCFrame(Enum.UserCFrame.Head)
-		local _, turn = head:ToOrientation()
-		local ahead = CFrame.new(head.Position) * CFrame.Angles(0, turn, 0) * CFrame.new(0, 0, -DISTANCE)
+		local solid = context.solid()
+		if solid then -- upright, whichever way the head is tilted
+			local _, turn = head:ToOrientation()
+			head = CFrame.new(head.Position) * CFrame.Angles(0, turn, 0)
+		end
+		local ahead = head * CFrame.new(0, 0, -DISTANCE)
 		local at = place or ahead
-		local off = (at.Position - ahead.Position).Magnitude
-		following = off > LAG or (following and off > 0.05)
-		if following and not context.dragging() then
-			at = at:Lerp(ahead, 1 - math.exp(-8 * passed))
+		if solid then
+			local off = (at.Position - ahead.Position).Magnitude
+			following = off > LAG or (following and off > 0.05)
+			if following and not context.dragging() then
+				at = at:Lerp(ahead, 1 - math.exp(-8 * passed))
+			end
+			fixed = 0
+		else
+			fixed = math.min(1, fixed + passed / SETTLE)
+			at = at:Lerp(ahead, fixed)
 		end
 		place = at
 
@@ -145,12 +158,13 @@ function VR.Board(context: Context): Board
 		assert(board)
 		local typing = UserInputService:GetFocusedTextBox() ~= nil
 		-- The laser goes by what can be found by a ray, and so may the game's weapons
-		board.CanQuery = context.solid() and not typing
+		board.CanQuery = solid and not typing
 		local scale = camera.HeadScale
 		board.Size = Vector3.new(SIZE.X * scale, SIZE.Y * scale, THICK)
 		local origin = camera.CFrame
 		if not camera.HeadLocked then -- the game adds the head's movements itself
-			origin *= (head.Rotation + head.Position * scale):Inverse()
+			local real = VRService:GetUserCFrame(Enum.UserCFrame.Head)
+			origin *= (real.Rotation + real.Position * scale):Inverse()
 		end
 		board.CFrame = origin
 			* (at.Rotation + at.Position * scale)
@@ -181,8 +195,8 @@ function VR.Board(context: Context): Board
 			new.Parent = context.gui.Parent
 			surface, place, following = new, nil, false
 			context.root.Parent = new
-			-- After the camera has moved, or it would shake
-			RunService:BindToRenderStep(step, Enum.RenderPriority.Camera.Value + 1, update)
+			-- After everything that moves the camera, or it would shake
+			RunService:BindToRenderStep(step, Enum.RenderPriority.Last.Value + 1, update)
 		else
 			RunService:UnbindFromRenderStep(step)
 			context.root.Parent = context.gui

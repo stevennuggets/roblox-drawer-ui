@@ -3,7 +3,7 @@
 A slide-in settings drawer for Roblox scripts, ported from [userscript-drawer-ui](https://github.com/stevennuggets/userscript-drawer-ui). One file, loaded with `loadstring`.
 
 ```lua
-local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.52.0/dist/DrawerUI.lua"))()
+local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.53.0/dist/DrawerUI.lua"))()
 
 local Window = DrawerUI:CreateWindow({ Title = "My menu", Store = DrawerUI.FileStore("my-menu") })
 local Main = Window:AddTab({ Name = "Main", Icon = "🏠" })
@@ -141,7 +141,7 @@ A floating window that was opened with the mouse leaves the gamepad's buttons to
 
 ### VR
 
-Nothing to set up. The panel, the overlays and the messages float together on a board of their own in front of the player. It goes along when the player walks, and follows the head only when one looks away from it. The menu button hides Roblox's menus and not this. The laser works on it like a mouse. The button that opens the panel doesn't show there, unless `PadToggle` is off.
+Nothing to set up. The panel, the overlays and the messages float together on a board of their own in front of the player. While the panel is closed, the board is fixed to the view, so pinned overlays go wherever one looks. While it is open, the board holds still to be pointed at: it goes along when the player walks, and follows the head only when one looks away from it. The menu button hides Roblox's menus and not this. The laser works on it like a mouse. The button that opens the panel doesn't show there, unless `PadToggle` is off.
 
 The setting "Separate from Roblox's menus" switches that off, for all of it at once. Then it is on the board with Roblox's and the game's menus, and goes away with them.
 
@@ -413,7 +413,7 @@ My script:
 Every built-in tab, with one control as an example. Fill in the tabs in the middle.
 
 ```lua
-local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.52.0/dist/DrawerUI.lua"))()
+local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.53.0/dist/DrawerUI.lua"))()
 
 local Window = DrawerUI:CreateWindow({
 	Title = "My script", -- unique per script: running it again replaces the window with this title
@@ -552,6 +552,7 @@ Settings saved by the other library aren't read. The user sets them once more, o
 
 A script keeps the version in its loadstring line until you change that line. From 1.6 or older, that line has `main` in it and always loads the newest version: replace it with the template's. When you update, check these:
 
+- **1.53:** none. In VR, pinned overlays are fixed to the view while the panel is closed.
 - **1.52:** `BlockSticks = false` alone no longer keeps the left stick from moving over the panel's controls: add `IgnoreSticks = true` for that. It has a setting too.
 - **1.51:** none. The sticks are also kept from the game over a floating window that was opened with the mouse or the laser. New: a setting for that, and the option `BlockSticks`.
 - **1.50:** none. New: in VR, the panel, the overlays and the messages float on a board of their own, so they stay when the menu button hides Roblox's menus. The user can switch that off in Settings; `FloatInVR = false` starts without it.

@@ -209,7 +209,26 @@ h.test(function()
 	is(near(board.Position, V3.new(0, 5, -2.325)), true, "in front of the eyes")
 	is(board.CFrame.LookVector.Z > 0.99, true, "facing them")
 
-	-- it goes with the player, and with the head only once it is out of view
+	-- closed: fixed to the view
+	local function inView() -- the middle of the board is straight ahead, and it isn't tilted
+		local eyes = camera.CFrame * vr.hands.Head
+		return near(board.Position, eyes * V3.new(0, 0, -2.325)) and near(board.CFrame.UpVector, eyes.UpVector) and near(board.CFrame.LookVector, -eyes.LookVector)
+	end
+	for _, turn in { CF.Angles(0, 0.3, 0), CF.Angles(0.7, 2, 0), CF.Angles(-0.5, -3, 0.4) } do
+		vr.hands.Head = CF.new(0.2, 5, 0.1) * turn
+		camera.CFrame = CF.new(100, 0, 7) * CF.Angles(0, 1, 0)
+		frames(20)
+		is(inView(), true, "straight ahead, wherever one looks")
+		vr.hands.Head *= CF.Angles(0.05, 0.1, 0)
+		frames(1)
+		is(inView(), true, "at once, without lagging behind")
+	end
+	camera.CFrame = CF.new()
+	vr.hands.Head = CF.new(0, 5, 0)
+
+	-- open: something to point at, so it goes with the player, but with the head only once it is out of view
+	W:Open()
+	frames(1)
 	camera.CFrame = CF.new(100, 0, 0)
 	frames(1)
 	is(near(board.Position, V3.new(100, 5, -2.325)), true, "walks along")
@@ -230,6 +249,18 @@ h.test(function()
 	frames(1)
 	is((board.Position - V3.new(97.675, 5, 0)).Magnitude < 0.1, true, "also where the game moves the camera with the head")
 	camera.HeadLocked, camera.CFrame = true, CF.new()
+	vr.hands.Head = CF.new(0, 5, 0)
+	vr.hands.Head = CF.new(0, 5, 0) * CF.Angles(-0.6, 0, 0.2)
+	W:Close()
+	W:Open()
+	frames(1)
+	is(near(board.Position, V3.new(0, 5, -2.325)), true, "opens upright, also while one looks down")
+	W:Close()
+	frames(1)
+	is(inView() or near(board.Position, V3.new(0, 5, -2.325)), false, "closed: on its way to being fixed")
+	frames(20)
+	is(inView(), true, "until it is")
+	task.wait(0.2)
 	vr.hands.Head = CF.new(0, 5, 0)
 
 	-- open
