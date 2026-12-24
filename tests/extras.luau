@@ -148,7 +148,7 @@ h.test(function()
 	palette = pages:find("Palette (click a swatch to edit, × removes, + adds)")
 	is(#swatches(), 3, "palette restored")
 	local restored
-	for _, child in screen.children do if child.Name == "My overlay" then restored = child end end
+	for _, child in screen:find("Root").children do if child.Name == "My overlay" then restored = child end end
 	is(restored.Position, roblox.UDim2.fromOffset(308, 212), "overlay position restored")
 	is(screen:find("Performance").Visible, false, "hidden overlay stays hidden")
 

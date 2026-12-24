@@ -1,8 +1,10 @@
 --!strict
 -- What is different with a VR headset. Roblox shows every menu on one board that floats in front of the player, and its
--- laser works there like a mouse. The controllers send the buttons of a gamepad.
+-- laser works there like a mouse. The controllers send the buttons of a gamepad. The player can fold that board away with
+-- everything on it, so the panel, the overlays and the messages can also be on one of their own.
 local CoreGui = game:GetService("CoreGui")
 local GuiService = game:GetService("GuiService")
+local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
 local VRService = game:GetService("VRService")
 
@@ -32,32 +34,57 @@ function VR.PadToggle(combo: string): string
 	return if VR.On() and string.find(combo, "DPad", 1, true) then "ButtonL3+ButtonR3" else combo
 end
 
--- The player can fold the board away, with everything on it
+export type Context = {
+	gui: ScreenGui,
+	root: Frame, -- what is in it, and goes to the board of its own
+	solid: () -> boolean, -- there is something to click on that board
+	dragging: () -> boolean,
+	drag: (to: Vector3) -> (),
+	changed: () -> (),
+}
 export type Board = {
-	Folded: () -> boolean,
-	Show: (object: GuiObject) -> (), -- brings it back. object: any on it
-	Connections: { RBXScriptConnection },
+	Folded: () -> boolean, -- Roblox's is, and all of it is on there
+	Show: (object: GuiObject) -> (), -- brings Roblox's back. object: any on it
+	Float: (on: boolean) -> (), -- in VR, use a board of its own
+	Floats: () -> boolean,
+	Front: () -> (), -- puts that one in front of the player
+	At: (input: InputObject) -> Vector3, -- where it is, as AbsolutePosition counts
+	Destroy: () -> (),
 }
 
 local LONG_PRESS = 1 -- seconds; that one does something else
 
-function VR.Board(changed: () -> ()): Board
+-- The board of its own, in studs as the player's own size makes them. Roblox's is 2.66 x 2, at 2.5: this is just in front.
+local SIZE = Vector2.new(2.5, 1.875)
+local DISTANCE = 2.3
+local PIXELS = Vector2.new(1024, 768)
+local THICK = 0.05
+local LAG = 1.6 -- how far from the middle of the view it may get before it follows: about 40 degrees
+
+function VR.Board(context: Context): Board
 	local folded = false
 	local told = false -- by Roblox. Else the menu button is all there is to go by.
 	local pressedAt = 0
 	local connections: { RBXScriptConnection } = {}
+	local surface: SurfaceGui? = nil
+	local part: Part? = nil
+	local place: CFrame? = nil -- of the board, from where the headset's positions count from. It looks away from the player.
+	local following = false
+	local pointed = Vector3.zero
+	local step = `{context.gui.Name}/Board`
+
 	local function set(value: boolean)
 		if folded ~= value then
 			folded = value
-			changed()
+			context.changed()
 		end
 	end
 	pcall(function() -- not every executor may
 		local signal: RBXScriptSignal = (CoreGui :: any).UserGuiRenderingChanged
-		table.insert(connections, signal:Connect(function(_: boolean, part: Instance?)
+		table.insert(connections, signal:Connect(function(_: boolean, board: Instance?)
 			told = true
 			-- Also gone while Roblox's keyboard is up: the panel is still in use then
-			set(part == nil and UserInputService:GetFocusedTextBox() == nil)
+			set(board == nil and UserInputService:GetFocusedTextBox() == nil)
 		end))
 	end)
 	table.insert(connections, UserInputService.InputBegan:Connect(function(input)
@@ -73,12 +100,110 @@ function VR.Board(changed: () -> ()): Board
 		end
 	end))
 
+	-- What the laser points at. Roblox tells positions on the screen, which there is none of here.
+	local function point(): Vector3
+		if place then
+			local hand = VRService:GetUserCFrame(VRService.GuiInputUserCFrame)
+			local from, along = place:PointToObjectSpace(hand.Position), place:VectorToObjectSpace(hand.LookVector)
+			if from.Z > 0 and along.Z < 0 then -- else it points away: stay where it was
+				local hit = from - along * (from.Z / along.Z)
+				pointed = Vector3.new((hit.X / SIZE.X + 0.5) * PIXELS.X, (0.5 - hit.Y / SIZE.Y) * PIXELS.Y, 0)
+			end
+		end
+		return pointed
+	end
+
+	local function update(passed: number)
+		local camera, gui = workspace.CurrentCamera, surface
+		if not camera or not gui then
+			return
+		end
+		gui.Parent, gui.Enabled = context.gui.Parent, context.gui.Enabled
+		local head = VRService:GetUserCFrame(Enum.UserCFrame.Head)
+		local _, turn = head:ToOrientation()
+		local ahead = CFrame.new(head.Position) * CFrame.Angles(0, turn, 0) * CFrame.new(0, 0, -DISTANCE)
+		local at = place or ahead
+		local off = (at.Position - ahead.Position).Magnitude
+		following = off > LAG or (following and off > 0.05)
+		if following and not context.dragging() then
+			at = at:Lerp(ahead, 1 - math.exp(-8 * passed))
+		end
+		place = at
+
+		local board = part
+		if not board or board.Parent ~= camera then -- the game may replace its camera, or clear it
+			if board then
+				board:Destroy()
+			end
+			local new = Instance.new("Part")
+			new.Name = gui.Name
+			new.Anchored, new.CanCollide, new.CanTouch, new.CastShadow = true, false, false, false
+			new.Transparency = 1
+			new.Parent = camera
+			part, board, gui.Adornee = new, new, new
+		end
+		assert(board)
+		local typing = UserInputService:GetFocusedTextBox() ~= nil
+		-- The laser goes by what can be found by a ray, and so may the game's weapons
+		board.CanQuery = context.solid() and not typing
+		local scale = camera.HeadScale
+		board.Size = Vector3.new(SIZE.X * scale, SIZE.Y * scale, THICK)
+		local origin = camera.CFrame
+		if not camera.HeadLocked then -- the game adds the head's movements itself
+			origin *= (head.Rotation + head.Position * scale):Inverse()
+		end
+		board.CFrame = origin
+			* (at.Rotation + at.Position * scale)
+			-- Out of sight while Roblox's keyboard is up, as Roblox does with its own board: the keyboard is behind it
+			* CFrame.new(0, if typing then -1e4 else 0, -THICK / 2)
+			* CFrame.Angles(0, math.pi, 0)
+		if context.dragging() then
+			local before = pointed
+			if point() ~= before then
+				context.drag(pointed)
+			end
+		end
+	end
+
+	local function float(on: boolean)
+		on = on and VR.On()
+		if on == (surface ~= nil) then
+			return
+		end
+		if on then
+			local new = Instance.new("SurfaceGui")
+			new.Name = `{context.gui.Name}_VR`
+			new.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+			new.SizingMode = Enum.SurfaceGuiSizingMode.FixedSize
+			new.CanvasSize = PIXELS
+			new.AlwaysOnTop = true
+			new.ToolPunchThroughDistance = 1000 -- a click on it doesn't also use the tool in the player's hand
+			new.Parent = context.gui.Parent
+			surface, place, following = new, nil, false
+			context.root.Parent = new
+			-- After the camera has moved, or it would shake
+			RunService:BindToRenderStep(step, Enum.RenderPriority.Camera.Value + 1, update)
+		else
+			RunService:UnbindFromRenderStep(step)
+			context.root.Parent = context.gui
+			local oldGui, oldPart = surface, part
+			surface, part = nil, nil
+			if oldGui then
+				oldGui:Destroy()
+			end
+			if oldPart then
+				oldPart:Destroy()
+			end
+		end
+		context.changed()
+	end
+
 	return {
 		Folded = function()
-			return folded and VR.On()
+			return folded and VR.On() and not surface
 		end,
 		Show = function(object)
-			if not VR.On() then
+			if not VR.On() or surface then
 				return
 			end
 			-- Roblox's own script (VR/UserGui) unfolds it once something is selected
@@ -95,7 +220,22 @@ function VR.Board(changed: () -> ()): Board
 				set(false)
 			end
 		end,
-		Connections = connections,
+		Float = float,
+		Floats = function()
+			return surface ~= nil
+		end,
+		Front = function()
+			place = nil
+		end,
+		At = function(input)
+			return if surface then point() else input.Position
+		end,
+		Destroy = function()
+			for _, connection in connections do
+				connection:Disconnect()
+			end
+			float(false)
+		end,
 	}
 end
 

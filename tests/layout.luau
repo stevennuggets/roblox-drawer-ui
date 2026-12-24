@@ -161,7 +161,7 @@ h.test(function()
 	click(reset)
 	click(screen:find("Dialog"):find("OK"))
 	is(drawer.Size, roblox.UDim2.fromOffset(340, 700), "reset: a side drawer at the default size")
-	is(drawer.Parent, screen, "reset: not faded")
+	is(drawer.Parent, screen:find("Root"), "reset: not faded")
 
 	-- resizing is remembered without a Layout tab too
 	genv.DrawerUIWindows["drawer-ui playground"]:Destroy()

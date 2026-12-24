@@ -1,9 +1,11 @@
 -- Generated from src/ by build.mjs, don't edit
 local VR = (function()
 -- What is different with a VR headset. Roblox shows every menu on one board that floats in front of the player, and its
--- laser works there like a mouse. The controllers send the buttons of a gamepad.
+-- laser works there like a mouse. The controllers send the buttons of a gamepad. The player can fold that board away with
+-- everything on it, so the panel, the overlays and the messages can also be on one of their own.
 local CoreGui = game:GetService("CoreGui")
 local GuiService = game:GetService("GuiService")
+local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
 local VRService = game:GetService("VRService")
 
@@ -33,32 +35,57 @@ function VR.PadToggle(combo: string): string
 	return if VR.On() and string.find(combo, "DPad", 1, true) then "ButtonL3+ButtonR3" else combo
 end
 
--- The player can fold the board away, with everything on it
+type Context = {
+	gui: ScreenGui,
+	root: Frame, -- what is in it, and goes to the board of its own
+	solid: () -> boolean, -- there is something to click on that board
+	dragging: () -> boolean,
+	drag: (to: Vector3) -> (),
+	changed: () -> (),
+}
 type Board = {
-	Folded: () -> boolean,
-	Show: (object: GuiObject) -> (), -- brings it back. object: any on it
-	Connections: { RBXScriptConnection },
+	Folded: () -> boolean, -- Roblox's is, and all of it is on there
+	Show: (object: GuiObject) -> (), -- brings Roblox's back. object: any on it
+	Float: (on: boolean) -> (), -- in VR, use a board of its own
+	Floats: () -> boolean,
+	Front: () -> (), -- puts that one in front of the player
+	At: (input: InputObject) -> Vector3, -- where it is, as AbsolutePosition counts
+	Destroy: () -> (),
 }
 
 local LONG_PRESS = 1 -- seconds; that one does something else
 
-function VR.Board(changed: () -> ()): Board
+-- The board of its own, in studs as the player's own size makes them. Roblox's is 2.66 x 2, at 2.5: this is just in front.
+local SIZE = Vector2.new(2.5, 1.875)
+local DISTANCE = 2.3
+local PIXELS = Vector2.new(1024, 768)
+local THICK = 0.05
+local LAG = 1.6 -- how far from the middle of the view it may get before it follows: about 40 degrees
+
+function VR.Board(context: Context): Board
 	local folded = false
 	local told = false -- by Roblox. Else the menu button is all there is to go by.
 	local pressedAt = 0
 	local connections: { RBXScriptConnection } = {}
+	local surface: SurfaceGui? = nil
+	local part: Part? = nil
+	local place: CFrame? = nil -- of the board, from where the headset's positions count from. It looks away from the player.
+	local following = false
+	local pointed = Vector3.zero
+	local step = `{context.gui.Name}/Board`
+
 	local function set(value: boolean)
 		if folded ~= value then
 			folded = value
-			changed()
+			context.changed()
 		end
 	end
 	pcall(function() -- not every executor may
 		local signal: RBXScriptSignal = (CoreGui :: any).UserGuiRenderingChanged
-		table.insert(connections, signal:Connect(function(_: boolean, part: Instance?)
+		table.insert(connections, signal:Connect(function(_: boolean, board: Instance?)
 			told = true
 			-- Also gone while Roblox's keyboard is up: the panel is still in use then
-			set(part == nil and UserInputService:GetFocusedTextBox() == nil)
+			set(board == nil and UserInputService:GetFocusedTextBox() == nil)
 		end))
 	end)
 	table.insert(connections, UserInputService.InputBegan:Connect(function(input)
@@ -74,12 +101,110 @@ function VR.Board(changed: () -> ()): Board
 		end
 	end))
 
+	-- What the laser points at. Roblox tells positions on the screen, which there is none of here.
+	local function point(): Vector3
+		if place then
+			local hand = VRService:GetUserCFrame(VRService.GuiInputUserCFrame)
+			local from, along = place:PointToObjectSpace(hand.Position), place:VectorToObjectSpace(hand.LookVector)
+			if from.Z > 0 and along.Z < 0 then -- else it points away: stay where it was
+				local hit = from - along * (from.Z / along.Z)
+				pointed = Vector3.new((hit.X / SIZE.X + 0.5) * PIXELS.X, (0.5 - hit.Y / SIZE.Y) * PIXELS.Y, 0)
+			end
+		end
+		return pointed
+	end
+
+	local function update(passed: number)
+		local camera, gui = workspace.CurrentCamera, surface
+		if not camera or not gui then
+			return
+		end
+		gui.Parent, gui.Enabled = context.gui.Parent, context.gui.Enabled
+		local head = VRService:GetUserCFrame(Enum.UserCFrame.Head)
+		local _, turn = head:ToOrientation()
+		local ahead = CFrame.new(head.Position) * CFrame.Angles(0, turn, 0) * CFrame.new(0, 0, -DISTANCE)
+		local at = place or ahead
+		local off = (at.Position - ahead.Position).Magnitude
+		following = off > LAG or (following and off > 0.05)
+		if following and not context.dragging() then
+			at = at:Lerp(ahead, 1 - math.exp(-8 * passed))
+		end
+		place = at
+
+		local board = part
+		if not board or board.Parent ~= camera then -- the game may replace its camera, or clear it
+			if board then
+				board:Destroy()
+			end
+			local new = Instance.new("Part")
+			new.Name = gui.Name
+			new.Anchored, new.CanCollide, new.CanTouch, new.CastShadow = true, false, false, false
+			new.Transparency = 1
+			new.Parent = camera
+			part, board, gui.Adornee = new, new, new
+		end
+		assert(board)
+		local typing = UserInputService:GetFocusedTextBox() ~= nil
+		-- The laser goes by what can be found by a ray, and so may the game's weapons
+		board.CanQuery = context.solid() and not typing
+		local scale = camera.HeadScale
+		board.Size = Vector3.new(SIZE.X * scale, SIZE.Y * scale, THICK)
+		local origin = camera.CFrame
+		if not camera.HeadLocked then -- the game adds the head's movements itself
+			origin *= (head.Rotation + head.Position * scale):Inverse()
+		end
+		board.CFrame = origin
+			* (at.Rotation + at.Position * scale)
+			-- Out of sight while Roblox's keyboard is up, as Roblox does with its own board: the keyboard is behind it
+			* CFrame.new(0, if typing then -1e4 else 0, -THICK / 2)
+			* CFrame.Angles(0, math.pi, 0)
+		if context.dragging() then
+			local before = pointed
+			if point() ~= before then
+				context.drag(pointed)
+			end
+		end
+	end
+
+	local function float(on: boolean)
+		on = on and VR.On()
+		if on == (surface ~= nil) then
+			return
+		end
+		if on then
+			local new = Instance.new("SurfaceGui")
+			new.Name = `{context.gui.Name}_VR`
+			new.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+			new.SizingMode = Enum.SurfaceGuiSizingMode.FixedSize
+			new.CanvasSize = PIXELS
+			new.AlwaysOnTop = true
+			new.ToolPunchThroughDistance = 1000 -- a click on it doesn't also use the tool in the player's hand
+			new.Parent = context.gui.Parent
+			surface, place, following = new, nil, false
+			context.root.Parent = new
+			-- After the camera has moved, or it would shake
+			RunService:BindToRenderStep(step, Enum.RenderPriority.Camera.Value + 1, update)
+		else
+			RunService:UnbindFromRenderStep(step)
+			context.root.Parent = context.gui
+			local oldGui, oldPart = surface, part
+			surface, part = nil, nil
+			if oldGui then
+				oldGui:Destroy()
+			end
+			if oldPart then
+				oldPart:Destroy()
+			end
+		end
+		context.changed()
+	end
+
 	return {
 		Folded = function()
-			return folded and VR.On()
+			return folded and VR.On() and not surface
 		end,
 		Show = function(object)
-			if not VR.On() then
+			if not VR.On() or surface then
 				return
 			end
 			-- Roblox's own script (VR/UserGui) unfolds it once something is selected
@@ -96,7 +221,22 @@ function VR.Board(changed: () -> ()): Board
 				set(false)
 			end
 		end,
-		Connections = connections,
+		Float = float,
+		Floats = function()
+			return surface ~= nil
+		end,
+		Front = function()
+			place = nil
+		end,
+		At = function(input)
+			return if surface then point() else input.Position
+		end,
+		Destroy = function()
+			for _, connection in connections do
+				connection:Disconnect()
+			end
+			float(false)
+		end,
 	}
 end
 
@@ -248,7 +388,7 @@ local function onScreen(instance: Instance): boolean
 		end
 		object = object.Parent
 	end
-	if not object or not object:IsA("ScreenGui") then
+	if not object or not object:IsA("LayerCollector") then
 		return false
 	end
 	local margin = 100 -- more than Roblox's top bar, by which positions can be off
@@ -480,7 +620,7 @@ local Config = (function()
 local HttpService = game:GetService("HttpService")
 
 
-local Config = { Version = "1.49.1" }
+local Config = { Version = "1.50.0" }
 
 local function palette(hex: { [string]: string }): { [string]: Color3 }
 	local colors = {}
@@ -1813,6 +1953,7 @@ end
 
 type Shell = {
 	Gui: ScreenGui,
+	Root: Frame, -- as large as the ScreenGui, with all of it. In VR it can be on a board of its own, see VR.Board
 	Dim: TextButton,
 	Handle: TextButton,
 	Drawer: TextButton,
@@ -2159,16 +2300,18 @@ function Builder.Shell(title: string, showHints: boolean, showSearch: boolean): 
 		build(Instance.new("UISizeConstraint"), { MaxSize = Vector2.new(Size.Tip, math.huge) }),
 	})
 
+	local root = frame({ Name = "Root", Size = UDim2.fromScale(1, 1) }, { dim, overlays, handle, fader, drawer, guideX, guideY, toasts, tip })
 	local gui = build(Instance.new("ScreenGui"), {
 		Name = `DrawerUI_{title}`,
 		ResetOnSpawn = false,
 		ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
 		ClipToDeviceSafeArea = false, -- lets the dimming reach under a phone's notch
 		DisplayOrder = 100,
-	}, { dim, overlays, handle, fader, drawer, guideX, guideY, toasts, tip })
+	}, { root })
 
 	return {
 		Gui = gui,
+		Root = root,
 		Dim = dim,
 		Handle = handle,
 		Drawer = drawer,
@@ -4369,6 +4512,7 @@ type Context = {
 	show: (open: boolean) -> (),
 	floats: () -> boolean, -- it is a window over the game, which goes on being played
 	aimed: () -> boolean,
+	at: (input: InputObject) -> Vector3, -- where it is
 	onHandle: (point: Vector3) -> boolean, -- on the button that opens it
 	asking: () -> boolean,
 	cancel: () -> boolean, -- a question; false if there was none
@@ -4910,13 +5054,13 @@ function Keys.New(context: Context): Keys
 				return
 			end
 			local key = keyOf(input)
-			if recording and mouse and (recording.takes or (Keys.IsPress(input) and not Builder.Covers(recording.box, input.Position))) then
+			if recording and mouse and (recording.takes or (Keys.IsPress(input) and not Builder.Covers(recording.box, context.at(input)))) then
 				stopRecording(nil) -- clicked elsewhere: what is typed next is not the new shortcut
 			elseif recording and recording.takes == "Pad" then
 				stopRecording(if clears(input) then "None" else nil)
 			elseif recording then
 				recording.key, recording.combo = key, comboOf(key)
-			elseif not processed or (mouse and not anyBusy(input.Position)) then
+			elseif not processed or (mouse and not anyBusy(context.at(input))) then
 				-- A game that uses the button itself marks it as processed
 				for _, keybind in keybinds do
 					if isPressed(keybind.get(), key) then
@@ -5053,7 +5197,7 @@ type Options = First & {
 	Text: string | () -> string, -- a function runs once a second and after every change
 }
 type Context = {
-	gui: ScreenGui,
+	gui: Frame,
 	container: Frame, -- where they line up until dragged
 	guideX: Frame, -- the lines to show while one is dragged
 	guideY: Frame,
@@ -5072,6 +5216,7 @@ type Context = {
 	setAside: (on: boolean) -> (), -- moves the panel out of the way
 	startDrag: (input: InputObject, move: (position: Vector3) -> (), finish: (() -> ())?) -> (),
 	isPress: (input: InputObject) -> boolean,
+	at: (input: InputObject) -> Vector3, -- where it is
 	onHover: (object: GuiObject, paint: (hot: boolean) -> ()) -> (),
 	tip: (object: GuiObject, text: string, when: () -> boolean) -> (),
 	snaps: () -> boolean,
@@ -5472,7 +5617,7 @@ function Overlays.New(context: Context): Overlays
 				return
 			end
 			pressedAt = os.clock()
-			local from, start, taller = input.Position, ui.Frame.AbsoluteSize, false
+			local from, start, taller = context.at(input), ui.Frame.AbsoluteSize, false
 			local corner = ui.Frame.AbsolutePosition - context.gui.AbsolutePosition
 			context.startDrag(input, function(position)
 				local by = position - from
@@ -5631,7 +5776,7 @@ local Theme = Config.Theme
 local Arrange = {}
 
 type Context = {
-	gui: ScreenGui,
+	gui: Frame,
 	overlays: Overlays.Overlays,
 	pad: Gamepad.Gamepad,
 	look: { Scale: number },
@@ -5857,7 +6002,7 @@ local Theme = Config.Theme
 local Messages = {}
 
 type Context = {
-	gui: ScreenGui,
+	gui: Frame,
 	toasts: Frame,
 	pad: Gamepad.Gamepad,
 	look: { Scale: number, ReduceMotion: boolean },
@@ -6401,6 +6546,7 @@ type Look = {
 	BackgroundImageFit: string, -- one of Images.Fits
 	CardOpacity: number, -- percent, only over an image
 	SnapOverlays: boolean,
+	FloatInVR: boolean,
 	TabIcons: string, -- "Emoji", or an icon theme
 	ButtonIcons: string, -- "Auto" | "Text", or one
 	KeyIcons: string, -- "Text", or one
@@ -7260,6 +7406,13 @@ function BuiltinTabs.Settings(
 		add("AddDropdown", "PadFocus", { Name = "Gamepad highlight", Options = { { "Outline", "White outline" }, { "Fill", "Filled with the accent color" } } })
 		add("AddToggle", "PadTabs", { Name = "Gamepad can move onto the tabs", Info = "Off: the D-pad and stick skip the tab bar. The shoulder buttons always switch tabs." })
 	end
+	add("AddToggle", "FloatInVR", {
+		Name = "Separate from Roblox's menus",
+		Info = "This menu, the overlays and the messages float in front of you by themselves, and stay when the menu button hides Roblox's menus",
+		Hidden = function()
+			return not VR.On()
+		end,
+	})
 	if autoLoad then
 		add("AddToggle", "RunAgain", {
 			Name = "Auto load after a teleport",
@@ -7577,6 +7730,7 @@ type WindowOptions = {
 	BackgroundImageFit: string?, -- "Fill" (default) | "Fit" | "Stretch" | "Tile"
 	CardOpacity: number?, -- percent, of what lies over a background image, default 60
 	SnapOverlays: boolean?, -- default true
+	FloatInVR: boolean?, -- default true: with a headset, all of it is on a board of its own, not on the one with Roblox's menus
 	TabIcons: string?, -- "Emoji" (default) | "Outline" | "Filled" | "Tabler outline" | "Tabler filled", or a folder in DrawerUI/icons/tabs
 	ButtonIcons: string?, -- "Auto" (default) | "Text" | a theme in Icons.luau, or a folder in DrawerUI/icons/buttons
 	KeyIcons: string?, -- "Text" (default) | "Dark" | "Light", or a folder in DrawerUI/icons/keys
@@ -7727,6 +7881,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		BackgroundImageFit = "Fill",
 		CardOpacity = 60,
 		SnapOverlays = true,
+		FloatInVR = true,
 		TabIcons = "Emoji",
 		ButtonIcons = "Auto",
 		KeyIcons = "Text",
@@ -7902,9 +8057,9 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 
 	-- --- window ---
 	local shell = Builder.Shell(title, options.Hints ~= false and (UserInputService.KeyboardEnabled or gamepad), options.Search == true)
-	local gui, dim, handle, drawer, scroll = shell.Gui, shell.Dim, shell.Handle, shell.Drawer, shell.Scroll
+	local screenGui, gui, dim, handle, drawer, scroll = shell.Gui, shell.Root, shell.Dim, shell.Handle, shell.Drawer, shell.Scroll
 
-	local sounds = Sounds.New(gui, soundSettings, if type(options.Sounds) == "table" then options.Sounds else {})
+	local sounds = Sounds.New(screenGui, soundSettings, if type(options.Sounds) == "table" then options.Sounds else {})
 	for _, effect in Sounds.Effects do
 		local key = `Volume{effect.key}`
 		if saved.values[`ui{key}`] == nil then
@@ -8198,6 +8353,11 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 			or (drag.input.UserInputType == Enum.UserInputType.MouseButton1 and input.UserInputType == mouseType)
 	end
 
+	local board: VR.Board
+	local function at(input: InputObject): Vector3
+		return board.At(input)
+	end
+
 	-- Puts the top left corner at a point, kept on screen
 	local function place(object: GuiObject, point: Config.Point)
 		local screen = gui.AbsoluteSize
@@ -8274,10 +8434,10 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		moving: ((on: boolean) -> ())?
 	)
 		grip.InputBegan:Connect(function(input)
-			if not isPress(input) or not canDrag(input.Position) then
+			if not isPress(input) or not canDrag(at(input)) then
 				return
 			end
-			local from, start = input.Position, object.AbsolutePosition - gui.AbsolutePosition
+			local from, start = at(input), object.AbsolutePosition - gui.AbsolutePosition
 			local moved: Config.Point? = nil
 			startDrag(input, function(position)
 				local by = position - from
@@ -8384,6 +8544,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		startDrag = startDrag,
 		setAside = setAside,
 		isPress = isPress,
+		at = at,
 		onHover = onHover,
 		tip = tip,
 		snaps = function()
@@ -8591,7 +8752,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		end
 		drawer.AnchorPoint = restingAnchor()
 		drawer.Visible = isOpen
-		dim.Visible = isOpen and not floating
+		dim.Visible = isOpen and not floating and not board.Floats() -- not a dark board in the middle of the world
 		dim.BackgroundTransparency = if dim.Visible and not aside then Theme.DimTransparency else 1
 		if saved.handle then
 			place(handle, saved.handle)
@@ -8735,7 +8896,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 			if layout.Mode == "Floating" then
 				saved.window = { x = drawer.Position.X.Offset, y = drawer.Position.Y.Offset } -- resizing must not move it
 			end
-			local from, start = input.Position, drawer.Size
+			local from, start = at(input), drawer.Size
 			startDrag(input, function(position)
 				local moved = (position - from) / shell.Scale.Scale
 				resize(start.X.Offset + moved.X * by.X, start.Y.Offset + moved.Y * by.Y)
@@ -8763,13 +8924,16 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 	local keys: Keys.Keys
 	-- Without a key it is the only way in for a mouse
 	local function showHandle()
-		handle.Visible = not isOpen and (options.Handle ~= false or look.ToggleKey == "None")
+		if board.Floats() then -- there it would always be in view, and shots at what is behind it would hit it
+			handle.Visible = not isOpen and (not gamepad or look.PadToggle == "None")
+		else
+			handle.Visible = not isOpen and (options.Handle ~= false or look.ToggleKey == "None")
+		end
 	end
 	local holdCursor = Cursor.New()
 	-- In VR an open panel can be out of sight. The game has its controls then.
 	local holding = false
 	local padWasOn: GuiObject? = nil
-	local board: VR.Board
 	local function holdInputs()
 		local hold = isOpen and not board.Folded()
 		if hold ~= holding then
@@ -8778,18 +8942,33 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 			keys.Hold(hold)
 		end
 	end
-	board = VR.Board(function()
-		if destroyed or not isOpen then
-			return
-		elseif board.Folded() then
-			padWasOn = pad.Focused()
-			pad.Stop()
-		elseif padWasOn and not pad.Active() then
-			pad.Start()
-			pad.Focus(padWasOn.Parent)
-		end
-		holdInputs()
-	end)
+	board = VR.Board({
+		gui = screenGui,
+		root = gui,
+		solid = function()
+			return isOpen or handle.Visible
+		end,
+		dragging = function()
+			return drag ~= nil
+		end,
+		drag = function(to)
+			if drag then
+				drag.move(to)
+			end
+		end,
+		changed = function()
+			if destroyed or not isOpen then
+				return
+			elseif board.Folded() then
+				padWasOn = pad.Focused()
+				pad.Stop()
+			elseif padWasOn and not pad.Active() then
+				pad.Start()
+				pad.Focus(padWasOn.Parent)
+			end
+			holdInputs()
+		end,
+	})
 	local function show(open: boolean)
 		if destroyed then
 			return
@@ -8812,6 +8991,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		if open then
 			applyLayout() -- the screen may have changed size
 			board.Show(shell.Close)
+			board.Front()
 			holdInputs()
 			setScrolling(true)
 		else
@@ -8868,6 +9048,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		show = show,
 		floats = floats,
 		aimed = aimed,
+		at = at,
 		onHandle = function(point)
 			return handle.Visible and Builder.Covers(handle, point)
 		end,
@@ -8943,6 +9124,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		shell.Ring.BackgroundTransparency = if look.PadFocus == "Fill" then Theme.PadTransparency else 1
 		put(shell.RingStroke, "Color", if look.PadFocus == "Fill" then "Accent" else "Text")
 		keys.Bind()
+		board.Float(look.FloatInVR)
 		showHandle()
 		applyLayout()
 	end
@@ -9042,7 +9224,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 			end
 		end),
 		UserInputService.InputChanged:Connect(function(input)
-			if drag and isDragInput(input, Enum.UserInputType.MouseMovement) then
+			if drag and not board.Floats() and isDragInput(input, Enum.UserInputType.MouseMovement) then
 				drag.move(input.Position)
 			elseif input.UserInputType == Enum.UserInputType.MouseWheel and isOpen and hovered and columns() then
 				if UserInputService:IsKeyDown(Enum.KeyCode.LeftControl) or UserInputService:IsKeyDown(Enum.KeyCode.RightControl) then
@@ -9063,7 +9245,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		GuiService.MenuOpened:Connect(function()
 			if messages.Cancel() then
 				return
-			elseif aimed() then
+			elseif aimed() or board.Floats() then -- it would be in front of Roblox's menu there
 				show(false)
 			else
 				keys.StopRecording(nil)
@@ -9094,9 +9276,6 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		for _, connection in connections do
 			connection:Disconnect()
 		end
-		for _, connection in board.Connections do
-			connection:Disconnect()
-		end
 		pad.Stop()
 		holdCursor(false)
 		overlays.Destroy()
@@ -9104,9 +9283,10 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		if windows[title] == window then
 			windows[title] = nil :: any
 		end
-		gui:Destroy() -- also disconnects everything connected to its descendants
+		board.Destroy() -- before the next one: it puts the root back
+		screenGui:Destroy() -- also disconnects everything connected to its descendants
 	end
-	gui.Destroying:Connect(destroy)
+	screenGui.Destroying:Connect(destroy)
 
 	-- --- tabs ---
 	local function applySearch()
@@ -9400,7 +9580,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 			bar.Hit.InputBegan:Connect(function(input)
 				if isPress(input) then
 					startDrag(input, moveTo, finish)
-					moveTo(input.Position)
+					moveTo(at(input))
 				end
 			end)
 		end
@@ -10524,7 +10704,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 	for name, add in topControls :: any do
 		window[name] = add
 	end
-	window.Gui = gui
+	window.Gui = screenGui
 	window.AddTab = addTab
 	window.AddFavoritesTab = function()
 		local tab = addTab(nil, { Name = "Favorites", Icon = "⭐", Open = true })
@@ -10731,7 +10911,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 	window.Destroy = destroy
 	windows[title] = window
 
-	gui.Parent = options.Parent or (if gethui then gethui() else CoreGui)
+	screenGui.Parent = options.Parent or (if gethui then gethui() else CoreGui)
 	applyLook()
 	if if saved.open ~= nil then saved.open else options.Open == true then
 		show(true)

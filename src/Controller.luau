@@ -313,6 +313,7 @@ export type WindowOptions = {
 	BackgroundImageFit: string?, -- "Fill" (default) | "Fit" | "Stretch" | "Tile"
 	CardOpacity: number?, -- percent, of what lies over a background image, default 60
 	SnapOverlays: boolean?, -- default true
+	FloatInVR: boolean?, -- default true: with a headset, all of it is on a board of its own, not on the one with Roblox's menus
 	TabIcons: string?, -- "Emoji" (default) | "Outline" | "Filled" | "Tabler outline" | "Tabler filled", or a folder in DrawerUI/icons/tabs
 	ButtonIcons: string?, -- "Auto" (default) | "Text" | a theme in Icons.luau, or a folder in DrawerUI/icons/buttons
 	KeyIcons: string?, -- "Text" (default) | "Dark" | "Light", or a folder in DrawerUI/icons/keys
@@ -463,6 +464,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		BackgroundImageFit = "Fill",
 		CardOpacity = 60,
 		SnapOverlays = true,
+		FloatInVR = true,
 		TabIcons = "Emoji",
 		ButtonIcons = "Auto",
 		KeyIcons = "Text",
@@ -638,9 +640,9 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 
 	-- --- window ---
 	local shell = Builder.Shell(title, options.Hints ~= false and (UserInputService.KeyboardEnabled or gamepad), options.Search == true)
-	local gui, dim, handle, drawer, scroll = shell.Gui, shell.Dim, shell.Handle, shell.Drawer, shell.Scroll
+	local screenGui, gui, dim, handle, drawer, scroll = shell.Gui, shell.Root, shell.Dim, shell.Handle, shell.Drawer, shell.Scroll
 
-	local sounds = Sounds.New(gui, soundSettings, if type(options.Sounds) == "table" then options.Sounds else {})
+	local sounds = Sounds.New(screenGui, soundSettings, if type(options.Sounds) == "table" then options.Sounds else {})
 	for _, effect in Sounds.Effects do
 		local key = `Volume{effect.key}`
 		if saved.values[`ui{key}`] == nil then
@@ -934,6 +936,11 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 			or (drag.input.UserInputType == Enum.UserInputType.MouseButton1 and input.UserInputType == mouseType)
 	end
 
+	local board: VR.Board
+	local function at(input: InputObject): Vector3
+		return board.At(input)
+	end
+
 	-- Puts the top left corner at a point, kept on screen
 	local function place(object: GuiObject, point: Config.Point)
 		local screen = gui.AbsoluteSize
@@ -1010,10 +1017,10 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		moving: ((on: boolean) -> ())?
 	)
 		grip.InputBegan:Connect(function(input)
-			if not isPress(input) or not canDrag(input.Position) then
+			if not isPress(input) or not canDrag(at(input)) then
 				return
 			end
-			local from, start = input.Position, object.AbsolutePosition - gui.AbsolutePosition
+			local from, start = at(input), object.AbsolutePosition - gui.AbsolutePosition
 			local moved: Config.Point? = nil
 			startDrag(input, function(position)
 				local by = position - from
@@ -1120,6 +1127,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		startDrag = startDrag,
 		setAside = setAside,
 		isPress = isPress,
+		at = at,
 		onHover = onHover,
 		tip = tip,
 		snaps = function()
@@ -1327,7 +1335,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		end
 		drawer.AnchorPoint = restingAnchor()
 		drawer.Visible = isOpen
-		dim.Visible = isOpen and not floating
+		dim.Visible = isOpen and not floating and not board.Floats() -- not a dark board in the middle of the world
 		dim.BackgroundTransparency = if dim.Visible and not aside then Theme.DimTransparency else 1
 		if saved.handle then
 			place(handle, saved.handle)
@@ -1471,7 +1479,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 			if layout.Mode == "Floating" then
 				saved.window = { x = drawer.Position.X.Offset, y = drawer.Position.Y.Offset } -- resizing must not move it
 			end
-			local from, start = input.Position, drawer.Size
+			local from, start = at(input), drawer.Size
 			startDrag(input, function(position)
 				local moved = (position - from) / shell.Scale.Scale
 				resize(start.X.Offset + moved.X * by.X, start.Y.Offset + moved.Y * by.Y)
@@ -1499,13 +1507,16 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 	local keys: Keys.Keys
 	-- Without a key it is the only way in for a mouse
 	local function showHandle()
-		handle.Visible = not isOpen and (options.Handle ~= false or look.ToggleKey == "None")
+		if board.Floats() then -- there it would always be in view, and shots at what is behind it would hit it
+			handle.Visible = not isOpen and (not gamepad or look.PadToggle == "None")
+		else
+			handle.Visible = not isOpen and (options.Handle ~= false or look.ToggleKey == "None")
+		end
 	end
 	local holdCursor = Cursor.New()
 	-- In VR an open panel can be out of sight. The game has its controls then.
 	local holding = false
 	local padWasOn: GuiObject? = nil
-	local board: VR.Board
 	local function holdInputs()
 		local hold = isOpen and not board.Folded()
 		if hold ~= holding then
@@ -1514,18 +1525,33 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 			keys.Hold(hold)
 		end
 	end
-	board = VR.Board(function()
-		if destroyed or not isOpen then
-			return
-		elseif board.Folded() then
-			padWasOn = pad.Focused()
-			pad.Stop()
-		elseif padWasOn and not pad.Active() then
-			pad.Start()
-			pad.Focus(padWasOn.Parent)
-		end
-		holdInputs()
-	end)
+	board = VR.Board({
+		gui = screenGui,
+		root = gui,
+		solid = function()
+			return isOpen or handle.Visible
+		end,
+		dragging = function()
+			return drag ~= nil
+		end,
+		drag = function(to)
+			if drag then
+				drag.move(to)
+			end
+		end,
+		changed = function()
+			if destroyed or not isOpen then
+				return
+			elseif board.Folded() then
+				padWasOn = pad.Focused()
+				pad.Stop()
+			elseif padWasOn and not pad.Active() then
+				pad.Start()
+				pad.Focus(padWasOn.Parent)
+			end
+			holdInputs()
+		end,
+	})
 	local function show(open: boolean)
 		if destroyed then
 			return
@@ -1548,6 +1574,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		if open then
 			applyLayout() -- the screen may have changed size
 			board.Show(shell.Close)
+			board.Front()
 			holdInputs()
 			setScrolling(true)
 		else
@@ -1604,6 +1631,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		show = show,
 		floats = floats,
 		aimed = aimed,
+		at = at,
 		onHandle = function(point)
 			return handle.Visible and Builder.Covers(handle, point)
 		end,
@@ -1679,6 +1707,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		shell.Ring.BackgroundTransparency = if look.PadFocus == "Fill" then Theme.PadTransparency else 1
 		put(shell.RingStroke, "Color", if look.PadFocus == "Fill" then "Accent" else "Text")
 		keys.Bind()
+		board.Float(look.FloatInVR)
 		showHandle()
 		applyLayout()
 	end
@@ -1778,7 +1807,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 			end
 		end),
 		UserInputService.InputChanged:Connect(function(input)
-			if drag and isDragInput(input, Enum.UserInputType.MouseMovement) then
+			if drag and not board.Floats() and isDragInput(input, Enum.UserInputType.MouseMovement) then
 				drag.move(input.Position)
 			elseif input.UserInputType == Enum.UserInputType.MouseWheel and isOpen and hovered and columns() then
 				if UserInputService:IsKeyDown(Enum.KeyCode.LeftControl) or UserInputService:IsKeyDown(Enum.KeyCode.RightControl) then
@@ -1799,7 +1828,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		GuiService.MenuOpened:Connect(function()
 			if messages.Cancel() then
 				return
-			elseif aimed() then
+			elseif aimed() or board.Floats() then -- it would be in front of Roblox's menu there
 				show(false)
 			else
 				keys.StopRecording(nil)
@@ -1830,9 +1859,6 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		for _, connection in connections do
 			connection:Disconnect()
 		end
-		for _, connection in board.Connections do
-			connection:Disconnect()
-		end
 		pad.Stop()
 		holdCursor(false)
 		overlays.Destroy()
@@ -1840,9 +1866,10 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		if windows[title] == window then
 			windows[title] = nil :: any
 		end
-		gui:Destroy() -- also disconnects everything connected to its descendants
+		board.Destroy() -- before the next one: it puts the root back
+		screenGui:Destroy() -- also disconnects everything connected to its descendants
 	end
-	gui.Destroying:Connect(destroy)
+	screenGui.Destroying:Connect(destroy)
 
 	-- --- tabs ---
 	local function applySearch()
@@ -2136,7 +2163,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 			bar.Hit.InputBegan:Connect(function(input)
 				if isPress(input) then
 					startDrag(input, moveTo, finish)
-					moveTo(input.Position)
+					moveTo(at(input))
 				end
 			end)
 		end
@@ -3260,7 +3287,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 	for name, add in topControls :: any do
 		window[name] = add
 	end
-	window.Gui = gui
+	window.Gui = screenGui
 	window.AddTab = addTab
 	window.AddFavoritesTab = function()
 		local tab = addTab(nil, { Name = "Favorites", Icon = "⭐", Open = true })
@@ -3467,7 +3494,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 	window.Destroy = destroy
 	windows[title] = window
 
-	gui.Parent = options.Parent or (if gethui then gethui() else CoreGui)
+	screenGui.Parent = options.Parent or (if gethui then gethui() else CoreGui)
 	applyLook()
 	if if saved.open ~= nil then saved.open else options.Open == true then
 		show(true)

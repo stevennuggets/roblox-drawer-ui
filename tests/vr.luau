@@ -15,9 +15,10 @@ h.test(function()
 	vr.VREnabled, vr.LaserPointer = true, Pointer.Disabled
 
 	local W, screen
+	h.genv.float = false -- on Roblox's board first
 	local function start()
 		W = env.loadstring([[local DrawerUI = loadstring(game:HttpGet(""))()
-			local W = DrawerUI:CreateWindow({ Title = "v", Store = false, ButtonIcons = "Text", PadToggle = "DPadUp+ButtonR3" })
+			local W = DrawerUI:CreateWindow({ Title = "v", Store = false, ButtonIcons = "Text", PadToggle = "DPadUp+ButtonR3", FloatInVR = G.float })
 			local T = W:AddTab({ Name = "Main" })
 			T:AddToggle({ Name = "switch", Flag = "switch" })
 			T:AddKeybind({ Name = "bind", Default = "T", Pad = "ButtonL1+ButtonX", Flag = "bind", Pressed = function() G.fired += 1 end })
@@ -180,4 +181,142 @@ h.test(function()
 	W:Open()
 	is(gui.SelectedCoreObject, nil, "nothing to bring back on a screen")
 	is(string.find(hints(), "Esc", 1, true) ~= nil, true, "and the keyboard's keys")
+	W:Destroy()
+	task.wait(0.05)
+	root.fake.UserGuiRenderingChanged = nil
+
+	-- --- on a board of its own ---
+	local CF, V3, V2, camera = env.CFrame, env.Vector3, env.Vector2, h.camera
+	local function frames(count) for _ = 1, count do h.frame:Fire(0.02) end end
+	local function near(a, b) return (a - b).Magnitude < 0.01 end
+	vr.hands.Head = CF.new(0, 5, 0)
+	h.genv.float = nil -- it is so by default
+	start()
+	is(root:find("DrawerUI_v_VR"), nil, "not without a headset")
+	local setting = screen:find("Separate from Roblox's menus")
+	is(setting.Visible, false, "nor a setting for it")
+	is(screen:find("Handle").Visible, true, "but the button that opens it")
+	W:AddOverlay({ Name = "Clock", Text = "12:00", Pinned = true })
+	vr.VREnabled = true
+	vr.changed:Fire()
+	frames(1)
+	task.wait(0.05)
+	local own, board = root:find("DrawerUI_v_VR"), camera:find("DrawerUI_v_VR")
+	is(`{own.ClassName} {own.Parent == screen.Parent} {own.Adornee == board} {own.AlwaysOnTop}`, "SurfaceGui true true true", "with one, there is a board")
+	is(`{own:find("Drawer") ~= nil} {own:find("Clock").Visible} {own:find("Toasts") ~= nil} {#screen.children}`, "true true true 0", "with all of it, overlays and messages too")
+	is(setting.Visible, true, "and one setting for that")
+	is(`{own:find("Handle").Visible} {board.CanQuery} {board.CanCollide}`, "false false false", "nothing on it is in the way while the panel is closed")
+	is(near(board.Position, V3.new(0, 5, -2.325)), true, "in front of the eyes")
+	is(board.CFrame.LookVector.Z > 0.99, true, "facing them")
+
+	-- it goes with the player, and with the head only once it is out of view
+	camera.CFrame = CF.new(100, 0, 0)
+	frames(1)
+	is(near(board.Position, V3.new(100, 5, -2.325)), true, "walks along")
+	vr.hands.Head = CF.new(0, 5, 0) * CF.Angles(0, math.rad(25), 0)
+	frames(50)
+	is(near(board.Position, V3.new(100, 5, -2.325)), true, "one can look at its edge")
+	vr.hands.Head = CF.new(0, 5, 0) * CF.Angles(0, math.rad(90), 0)
+	frames(1)
+	is(board.Position.X < 100 and board.Position.X > 98.5, true, "looking away: it follows")
+	frames(100)
+	is((board.Position - V3.new(97.675, 5, 0)).Magnitude < 0.1, true, "until it is in front again")
+	camera.HeadScale = 2
+	frames(1)
+	is(`{math.round(board.Size.X * 10)} {math.round(board.Position.X)} {math.round(board.Position.Y)}`, "50 95 10", "as large and as far away for a large player")
+	camera.HeadScale = 1
+	camera.HeadLocked = false
+	camera.CFrame = CF.new(100, 0, 0) * vr.hands.Head
+	frames(1)
+	is((board.Position - V3.new(97.675, 5, 0)).Magnitude < 0.1, true, "also where the game moves the camera with the head")
+	camera.HeadLocked, camera.CFrame = true, CF.new()
+	vr.hands.Head = CF.new(0, 5, 0)
+
+	-- open
+	both()
+	frames(1)
+	is(near(board.Position, V3.new(0, 5, -2.325)), true, "opens in front of the player")
+	is(`{board.CanQuery} {gui.SelectedCoreObject} {screen:find("Dim")} {own:find("Dim").Visible}`, "true nil nil false", "for the laser, without Roblox's board and without darkening the world")
+	local ring = own:find("Ring")
+	local function has() return `{taken(Key.Thumbstick1)} {vr.LaserPointer.Name} {W:IsOpen()}` end
+	is(has(), "true Pointer true", "the panel has the controls")
+	tap(Key.ButtonSelect)
+	is(has(), "true Pointer true", "the menu button hides Roblox's menus, not this one")
+	tap(Key.ButtonSelect)
+
+	-- the laser: its direction counts, as positions on a screen mean nothing here
+	-- aims the right hand, 1 stud to the right of the head, at a pixel of the board
+	local function aim(x, y)
+		local to = V3.new((x / 1024 - 0.5) * 2.5, 5 + (0.5 - y / 768) * 1.875, -2.3)
+		vr.hands.RightHand = CF.lookAt(V3.new(1, 5, 0), to)
+	end
+	local grip, drawer = own:find("Grip"), own:find("Drawer")
+	local press = { UserInputType = Enum.UserInputType.MouseButton1, KeyCode = Key.None, Position = V3.new(-900, 9, 0) }
+	local wide = drawer.Size.X.Offset
+	aim(684, 300)
+	grip.InputBegan:Fire(press)
+	frames(1)
+	is(drawer.Size.X.Offset, wide, "pressed, nothing moved yet")
+	aim(604, 330)
+	input.InputChanged:Fire({ UserInputType = Enum.UserInputType.MouseMovement, Position = V3.new(5, 5, 0) })
+	is(drawer.Size.X.Offset, wide, "not by the mouse")
+	frames(1)
+	is(drawer.Size.X.Offset, wide + 80, "dragged by the laser")
+	vr.hands.Head = CF.new(0, 5, 0) * CF.Angles(0, math.rad(90), 0)
+	frames(20)
+	is(near(board.Position, V3.new(0, 5, -2.325)), true, "the board holds still for that")
+	vr.hands.Head = CF.new(0, 5, 0)
+	vr.hands.RightHand = CF.new(1, 5, 0) * CF.Angles(0, math.pi, 0)
+	frames(1)
+	is(drawer.Size.X.Offset, wide + 80, "pointing away changes nothing")
+	input.InputEnded:Fire(press)
+	aim(500, 300)
+	frames(1)
+	is(drawer.Size.X.Offset, wide + 80, "let go")
+
+	-- typing
+	input.GetFocusedTextBox = function() return screen end
+	frames(1)
+	is(`{board.CanQuery} {board.Position.Y < -1000}`, "false true", "out of the way of Roblox's keyboard")
+	input.GetFocusedTextBox = function() return nil end
+	frames(1)
+	is(`{board.CanQuery} {board.Position.Y > 0}`, "true true", "and back")
+
+	-- what a game may do
+	board:Destroy()
+	frames(1)
+	board = camera:find("DrawerUI_v_VR")
+	is(own.Adornee == board and board.CanQuery, true, "a camera that was cleared: a new part")
+	gui.MenuOpened:Fire()
+	is(W:IsOpen(), false, "Roblox's own menu is behind it, so it closes")
+	frames(1)
+	is(board.CanQuery, false, "and lets the laser through")
+	task.spawn(function() W:Confirm("sure?") end)
+	frames(1)
+	is(`{board.CanQuery} {own:find("Dialog") ~= nil}`, "true true", "a question is on the board too")
+	tap(Key.ButtonB)
+	is(W:IsOpen(), false, "and closes with its answer")
+
+	-- without buttons that open it, there is the one on the screen
+	W:Set("uiPadToggle", "None")
+	task.wait(0.05)
+	frames(1)
+	is(`{own:find("Handle").Visible} {board.CanQuery}`, "true true", "the button shows if there is no other way in")
+	W:Set("uiPadToggle", "DPadUp+ButtonR3")
+	task.wait(0.05)
+
+	-- off and on
+	W:Open()
+	click(setting:find("Separate from Roblox's menus"))
+	is(`{root:find("DrawerUI_v_VR")} {camera:find("DrawerUI_v_VR")} {screen:find("Drawer") ~= nil} {screen:find("Clock") ~= nil}`, "nil nil true true", "switched off: all is on Roblox's board")
+	is(W:IsOpen(), true, "still open")
+	tap(Key.ButtonSelect)
+	is(taken(Key.ButtonA), false, "which the menu button hides")
+	W:Set("uiFloatInVR", true)
+	task.wait(0.05)
+	is(taken(Key.ButtonA), true, "switched on while that is hidden: in sight again")
+	frames(1)
+	W:Destroy()
+	task.wait(0.05)
+	is(`{#root.children} {#camera.children} {next(h.steps)}`, "0 0 nil", "nothing is left behind")
 end)

@@ -3,7 +3,7 @@
 A slide-in settings drawer for Roblox scripts, ported from [userscript-drawer-ui](https://github.com/stevennuggets/userscript-drawer-ui). One file, loaded with `loadstring`.
 
 ```lua
-local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.49.1/dist/DrawerUI.lua"))()
+local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.50.0/dist/DrawerUI.lua"))()
 
 local Window = DrawerUI:CreateWindow({ Title = "My menu", Store = DrawerUI.FileStore("my-menu") })
 local Main = Window:AddTab({ Name = "Main", Icon = "🏠" })
@@ -70,6 +70,7 @@ These are first-run values, which the user can change in the built-in tabs:
 | `BackgroundImageOpacity`, `CardOpacity` | 100, 60 (%). `CardOpacity`: of the cards over the image |
 | `BackgroundImageFit` | `"Fill"`, `"Fit"`, `"Stretch"`, `"Tile"` |
 | `SnapOverlays` | `true` |
+| `FloatInVR` | `true`; `false`: on the board with Roblox's menus, see [VR](#vr) |
 | `TabIcons` | `"Emoji"` (each tab's own `Icon`), `"Outline"`, `"Filled"`, `"Tabler outline"`, `"Tabler filled"`, or the name of a folder, see [Icons](#icons) |
 | `KeyIcons` | `"Text"`, `"Dark"`, `"Light"`, or the name of a folder |
 | `ButtonIcons` | `"Auto"`, `"Text"`, another one from [the list](#icons), or the name of a folder |
@@ -106,7 +107,7 @@ Methods:
 - `Refresh()`: runs label, box, overlay, `Disabled` and `Hidden` functions again now, after something else changed
 - `Columns()`: whether sections are side by side right now
 
-`Window.Gui` is the ScreenGui.
+`Window.Gui` is the ScreenGui. In VR, what is in it is on a SurfaceGui next to it, and hiding or moving the ScreenGui counts for both.
 
 Call `AddFavoritesTab` before your own tabs and the other built-in tabs last:
 
@@ -139,7 +140,11 @@ A floating window that was opened with the mouse leaves the gamepad to the game.
 
 ### VR
 
-Nothing to set up. Roblox shows the panel on the board that floats in front of the player, next to the game's own menus, and the laser works like a mouse. The controllers work like a gamepad: a press of both sticks at once opens and closes the panel, as they have no D-pad for the usual buttons. The left stick moves, A selects, B closes, and the grips switch tabs. While the board is folded away (the menu button), the game has all controls, also if the panel is open. Pressing both sticks then asks Roblox to bring the board back. If a game hides the laser, it shows while the panel is open.
+Nothing to set up. The panel, the overlays and the messages float together on a board of their own in front of the player. It goes along when the player walks, and follows the head only when one looks away from it. The menu button hides Roblox's menus and not this. The laser works on it like a mouse. The button that opens the panel doesn't show there, unless `PadToggle` is off.
+
+The setting "Separate from Roblox's menus" switches that off, for all of it at once. Then it is on the board with Roblox's and the game's menus, and goes away with them.
+
+The controllers work like a gamepad: a press of both sticks at once opens and closes the panel, as they have no D-pad for the usual buttons. The left stick moves, A selects, B closes, and the grips switch tabs. While the panel is on Roblox's board and that is hidden, the game has all controls, also if the panel is open. Pressing both sticks then asks Roblox to bring the board back. If a game hides the laser, it shows while the panel is open.
 
 A `PadToggle` with a D-pad button in it also becomes both sticks in VR. The triggers click with the laser, so don't use them for a `Pad`.
 
@@ -407,7 +412,7 @@ My script:
 Every built-in tab, with one control as an example. Fill in the tabs in the middle.
 
 ```lua
-local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.49.1/dist/DrawerUI.lua"))()
+local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.50.0/dist/DrawerUI.lua"))()
 
 local Window = DrawerUI:CreateWindow({
 	Title = "My script", -- unique per script: running it again replaces the window with this title
@@ -546,6 +551,7 @@ Settings saved by the other library aren't read. The user sets them once more, o
 
 A script keeps the version in its loadstring line until you change that line. From 1.6 or older, that line has `main` in it and always loads the newest version: replace it with the template's. When you update, check these:
 
+- **1.50:** none. New: in VR, the panel, the overlays and the messages float on a board of their own, so they stay when the menu button hides Roblox's menus. The user can switch that off in Settings; `FloatInVR = false` starts without it.
 - **1.49.1:** none. Fix: in VR, an open panel kept the controls from the game while the board with the menus was folded away.
 - **1.49:** none. New: works in [VR](#vr). Both sticks pressed at once open it there.
 - **1.48:** none. New: a name that is cut off (`…`) slides by after a second with the mouse or a gamepad on it.

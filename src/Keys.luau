@@ -38,6 +38,7 @@ export type Context = {
 	show: (open: boolean) -> (),
 	floats: () -> boolean, -- it is a window over the game, which goes on being played
 	aimed: () -> boolean,
+	at: (input: InputObject) -> Vector3, -- where it is
 	onHandle: (point: Vector3) -> boolean, -- on the button that opens it
 	asking: () -> boolean,
 	cancel: () -> boolean, -- a question; false if there was none
@@ -579,13 +580,13 @@ function Keys.New(context: Context): Keys
 				return
 			end
 			local key = keyOf(input)
-			if recording and mouse and (recording.takes or (Keys.IsPress(input) and not Builder.Covers(recording.box, input.Position))) then
+			if recording and mouse and (recording.takes or (Keys.IsPress(input) and not Builder.Covers(recording.box, context.at(input)))) then
 				stopRecording(nil) -- clicked elsewhere: what is typed next is not the new shortcut
 			elseif recording and recording.takes == "Pad" then
 				stopRecording(if clears(input) then "None" else nil)
 			elseif recording then
 				recording.key, recording.combo = key, comboOf(key)
-			elseif not processed or (mouse and not anyBusy(input.Position)) then
+			elseif not processed or (mouse and not anyBusy(context.at(input))) then
 				-- A game that uses the button itself marks it as processed
 				for _, keybind in keybinds do
 					if isPressed(keybind.get(), key) then

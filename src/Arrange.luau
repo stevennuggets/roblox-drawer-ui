@@ -14,7 +14,7 @@ local Theme = Config.Theme
 local Arrange = {}
 
 export type Context = {
-	gui: ScreenGui,
+	gui: Frame,
 	overlays: Overlays.Overlays,
 	pad: Gamepad.Gamepad,
 	look: { Scale: number },

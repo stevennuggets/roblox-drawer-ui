@@ -10,6 +10,7 @@ local Overlays = require("./Overlays")
 local Profiles = require("./Profiles")
 local Shades = require("./Shades")
 local Sounds = require("./Sounds")
+local VR = require("./VR")
 
 local BuiltinTabs = {}
 
@@ -70,6 +71,7 @@ export type Look = {
 	BackgroundImageFit: string, -- one of Images.Fits
 	CardOpacity: number, -- percent, only over an image
 	SnapOverlays: boolean,
+	FloatInVR: boolean,
 	TabIcons: string, -- "Emoji", or an icon theme
 	ButtonIcons: string, -- "Auto" | "Text", or one
 	KeyIcons: string, -- "Text", or one
@@ -929,6 +931,13 @@ function BuiltinTabs.Settings(
 		add("AddDropdown", "PadFocus", { Name = "Gamepad highlight", Options = { { "Outline", "White outline" }, { "Fill", "Filled with the accent color" } } })
 		add("AddToggle", "PadTabs", { Name = "Gamepad can move onto the tabs", Info = "Off: the D-pad and stick skip the tab bar. The shoulder buttons always switch tabs." })
 	end
+	add("AddToggle", "FloatInVR", {
+		Name = "Separate from Roblox's menus",
+		Info = "This menu, the overlays and the messages float in front of you by themselves, and stay when the menu button hides Roblox's menus",
+		Hidden = function()
+			return not VR.On()
+		end,
+	})
 	if autoLoad then
 		add("AddToggle", "RunAgain", {
 			Name = "Auto load after a teleport",

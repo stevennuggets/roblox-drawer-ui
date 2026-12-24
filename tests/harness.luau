@@ -101,12 +101,16 @@ local function newInstance(class)
 			if key == "Parent" then return state.parent end
 			if key == "real" or key == "children" or key == "fake" then return state[key] end
 			if state.fake[key] then return state.fake[key] end -- set by a test
+			if key == "Position" and class == "Part" then return state.real.CFrame.Position end
 			if key == "IsLoaded" then return loudness[state.real.SoundId] ~= nil end -- a sound
 			if key == "PlaybackLoudness" then return loudness[state.real.SoundId] * (if loudness.countsVolume then state.real.Volume else 1) end
 			if key == "AbsoluteCanvasSize" or key == "AbsoluteWindowSize" then return roblox.Vector2.new(200, 300) end
-			if key == "AbsolutePosition" then return roblox.Vector2.new(if class == "ScreenGui" then 0 else 100, 0) end
+			local whole = class == "ScreenGui" or class == "SurfaceGui" or state.real.Name == "Root"
+			if key == "AbsolutePosition" then return roblox.Vector2.new(if whole then 0 else 100, 0) end
 			if key == "AbsoluteSize" and state.real.Name == "Whole" then return roblox.Vector2.new(#state.real.Text * 10, 20) end -- text on one line
-			if key == "AbsoluteSize" then return if class == "ScreenGui" then roblox.Vector2.new(1000, 700) else roblox.Vector2.new(200, 20) end
+			if key == "AbsoluteSize" and state.real.Name == "Root" and state.parent then return state.parent.AbsoluteSize end
+			if key == "AbsoluteSize" and class == "SurfaceGui" then return state.real.CanvasSize end
+			if key == "AbsoluteSize" then return if whole then roblox.Vector2.new(1000, 700) else roblox.Vector2.new(200, 20) end
 			return state.events[key] or state.real[key]
 		end,
 		__newindex = function(_, key, value)
@@ -119,6 +123,7 @@ local function newInstance(class)
 				if value then table.insert(states[value].children, state.proxy) end
 				return
 			end
+			if key == "Adornee" then state.fake[key] = value return end
 			local before = if state.changed[key] then state.real[key] else nil
 			state.real[key] = value
 			if state.changed[key] and before ~= state.real[key] then task.defer(function() state.changed[key]:Fire() end) end
@@ -149,8 +154,12 @@ do -- properties that tell when they change
 end
 local gui = { GetGuiInset = function() return roblox.Vector2.new(0, 58), roblox.Vector2.zero end, MenuOpened = signal(), ReducedMotionEnabled = false, GuiNavigationEnabled = true }
 local vr = { VREnabled = false, LaserPointer = roblox.Enum.VRLaserPointerMode.Pointer, changed = signal() }
+vr.hands, vr.GuiInputUserCFrame = {}, roblox.Enum.UserCFrame.RightHand
+vr.GetUserCFrame = function(self, which) return self.hands[which.Name] or roblox.CFrame.new() end
 vr.GetPropertyChangedSignal = function() return vr.changed end
-local run_ = { RenderStepped = signal() }
+local run_ = { RenderStepped = signal(), steps = {} }
+function run_.BindToRenderStep(self, name, _, fn) assert(not self.steps[name], name) self.steps[name] = self.RenderStepped:Connect(fn) end
+function run_.UnbindFromRenderStep(self, name) self.steps[name]:Disconnect() self.steps[name] = nil end
 local chat = { IsFocused = false } -- Roblox's own chat box
 local services = {
 	CoreGui = root,
@@ -188,6 +197,9 @@ local services = {
 		end,
 	},
 }
+local camera = newInstance("Camera")
+camera.fake.ViewportSize = roblox.Vector2.new(1000, 700)
+camera.FieldOfView, camera.HeadScale, camera.HeadLocked, camera.CFrame = 70, 1, true, roblox.CFrame.new()
 local files, printed, genv = {}, {}, {}
 local library = fs.readFile("dist/DrawerUI.lua")
 local env
@@ -196,10 +208,10 @@ env = {
 		GetService = function(_, name) return assert(services[name], name) end,
 		HttpGet = function() return library end,
 	},
-	workspace = { CurrentCamera = { FieldOfView = 70, ViewportSize = roblox.Vector2.new(1000, 700) } },
+	workspace = { CurrentCamera = camera },
 	loadstring = function(source) return luau.load(source, { environment = env }) end,
 	Instance = { new = newInstance },
-	Enum = Enum, UDim = roblox.UDim, UDim2 = roblox.UDim2, Vector2 = roblox.Vector2, Vector3 = roblox.Vector3, Color3 = roblox.Color3, ColorSequence = roblox.ColorSequence, ColorSequenceKeypoint = roblox.ColorSequenceKeypoint, NumberRange = roblox.NumberRange, NumberSequence = roblox.NumberSequence, NumberSequenceKeypoint = roblox.NumberSequenceKeypoint,
+	Enum = Enum, UDim = roblox.UDim, UDim2 = roblox.UDim2, Vector2 = roblox.Vector2, Vector3 = roblox.Vector3, CFrame = roblox.CFrame, Color3 = roblox.Color3, ColorSequence = roblox.ColorSequence, ColorSequenceKeypoint = roblox.ColorSequenceKeypoint, NumberRange = roblox.NumberRange, NumberSequence = roblox.NumberSequence, NumberSequenceKeypoint = roblox.NumberSequenceKeypoint,
 	typeof = roblox.typeof or typeof,
 	-- Lune has no TweenInfo
 	TweenInfo = { new = function(...) return { ... } end },
@@ -272,5 +284,5 @@ end
 
 return {
 	env = env, services = services, root = root, bound = bound, input = input, gui = gui, frame = run_.RenderStepped, files = files, printed = printed,
-	loudness = loudness, played = played, chat = chat, vr = vr, signal = signal, genv = genv, run = run, key = key, click = click, open = open, within = within, hintsIn = hintsIn, is = is, test = test,
+	loudness = loudness, played = played, chat = chat, vr = vr, camera = camera, steps = run_.steps, signal = signal, genv = genv, run = run, key = key, click = click, open = open, within = within, hintsIn = hintsIn, is = is, test = test,
 }

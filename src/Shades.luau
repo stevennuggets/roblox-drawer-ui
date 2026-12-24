@@ -143,7 +143,7 @@ local function onScreen(instance: Instance): boolean
 		end
 		object = object.Parent
 	end
-	if not object or not object:IsA("ScreenGui") then
+	if not object or not object:IsA("LayerCollector") then
 		return false
 	end
 	local margin = 100 -- more than Roblox's top bar, by which positions can be off

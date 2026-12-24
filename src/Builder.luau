@@ -114,6 +114,7 @@ end
 
 export type Shell = {
 	Gui: ScreenGui,
+	Root: Frame, -- as large as the ScreenGui, with all of it. In VR it can be on a board of its own, see VR.Board
 	Dim: TextButton,
 	Handle: TextButton,
 	Drawer: TextButton,
@@ -460,16 +461,18 @@ function Builder.Shell(title: string, showHints: boolean, showSearch: boolean): 
 		build(Instance.new("UISizeConstraint"), { MaxSize = Vector2.new(Size.Tip, math.huge) }),
 	})
 
+	local root = frame({ Name = "Root", Size = UDim2.fromScale(1, 1) }, { dim, overlays, handle, fader, drawer, guideX, guideY, toasts, tip })
 	local gui = build(Instance.new("ScreenGui"), {
 		Name = `DrawerUI_{title}`,
 		ResetOnSpawn = false,
 		ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
 		ClipToDeviceSafeArea = false, -- lets the dimming reach under a phone's notch
 		DisplayOrder = 100,
-	}, { dim, overlays, handle, fader, drawer, guideX, guideY, toasts, tip })
+	}, { root })
 
 	return {
 		Gui = gui,
+		Root = root,
 		Dim = dim,
 		Handle = handle,
 		Drawer = drawer,

@@ -12,7 +12,7 @@ local Theme = Config.Theme
 local Messages = {}
 
 export type Context = {
-	gui: ScreenGui,
+	gui: Frame,
 	toasts: Frame,
 	pad: Gamepad.Gamepad,
 	look: { Scale: number, ReduceMotion: boolean },

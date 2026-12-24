@@ -48,7 +48,7 @@ export type Options = First & {
 	Text: string | () -> string, -- a function runs once a second and after every change
 }
 export type Context = {
-	gui: ScreenGui,
+	gui: Frame,
 	container: Frame, -- where they line up until dragged
 	guideX: Frame, -- the lines to show while one is dragged
 	guideY: Frame,
@@ -67,6 +67,7 @@ export type Context = {
 	setAside: (on: boolean) -> (), -- moves the panel out of the way
 	startDrag: (input: InputObject, move: (position: Vector3) -> (), finish: (() -> ())?) -> (),
 	isPress: (input: InputObject) -> boolean,
+	at: (input: InputObject) -> Vector3, -- where it is
 	onHover: (object: GuiObject, paint: (hot: boolean) -> ()) -> (),
 	tip: (object: GuiObject, text: string, when: () -> boolean) -> (),
 	snaps: () -> boolean,
@@ -467,7 +468,7 @@ function Overlays.New(context: Context): Overlays
 				return
 			end
 			pressedAt = os.clock()
-			local from, start, taller = input.Position, ui.Frame.AbsoluteSize, false
+			local from, start, taller = context.at(input), ui.Frame.AbsoluteSize, false
 			local corner = ui.Frame.AbsolutePosition - context.gui.AbsolutePosition
 			context.startDrag(input, function(position)
 				local by = position - from
