@@ -74,6 +74,7 @@ export type Look = {
 	CardOpacity: number, -- percent, only over an image
 	SnapOverlays: boolean,
 	FloatInVR: boolean,
+	VROverlays: string,
 	TabIcons: string, -- "Emoji", or an icon theme
 	ButtonIcons: string, -- "Auto" | "Text", or one
 	KeyIcons: string, -- "Text", or one
@@ -410,6 +411,14 @@ function BuiltinTabs.Overlays(
 		Callback = arrange,
 	})
 	local list = tab:AddGroup({ Name = "Show and pin", Open = true })
+	tab:AddDropdown(field(look, defaults, "VROverlays", function() end, { -- read all the time
+		Name = "In VR, pinned overlays",
+		Info = "Where they are while this menu is closed. \"Stay\" ones are where the menu was: open and close it to move them.",
+		Options = VR.Ways,
+		Hidden = function()
+			return not VR.On() or not look.FloatInVR
+		end,
+	}))
 	tab:AddToggle(field(look, defaults, "SnapOverlays", function() end, { -- read while one is dragged
 		Name = "Snap into place",
 		Info = "An overlay you drag jumps to the edges and the middle of the screen, and lines up with the other overlays. A line shows what it is lined up with.",

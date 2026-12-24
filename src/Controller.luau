@@ -314,6 +314,7 @@ export type WindowOptions = {
 	CardOpacity: number?, -- percent, of what lies over a background image, default 60
 	SnapOverlays: boolean?, -- default true
 	FloatInVR: boolean?, -- default true: with a headset, all of it is on a board of its own, not on the one with Roblox's menus
+	VROverlays: string?, -- there, while the panel is closed: one of VR.Ways, default "View"
 	TabIcons: string?, -- "Emoji" (default) | "Outline" | "Filled" | "Tabler outline" | "Tabler filled", or a folder in DrawerUI/icons/tabs
 	ButtonIcons: string?, -- "Auto" (default) | "Text" | a theme in Icons.luau, or a folder in DrawerUI/icons/buttons
 	KeyIcons: string?, -- "Text" (default) | "Dark" | "Light", or a folder in DrawerUI/icons/keys
@@ -467,6 +468,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		CardOpacity = 60,
 		SnapOverlays = true,
 		FloatInVR = true,
+		VROverlays = "View",
 		TabIcons = "Emoji",
 		ButtonIcons = "Auto",
 		KeyIcons = "Text",
@@ -503,6 +505,11 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 	end
 	assert(table.find(Shades.Rainbows, look.RainbowColors), `DrawerUI: RainbowColors is one of {table.concat(Shades.Rainbows, ", ")}`)
 	assert(layout.TabSize == "Fill" or layout.TabSize == "Fixed", "DrawerUI: TabSize is Fill or Fixed")
+	local ways: { string } = {}
+	for _, way in VR.Ways do
+		table.insert(ways, way[1])
+	end
+	assert(table.find(ways, look.VROverlays), `DrawerUI: VROverlays is one of {table.concat(ways, ", ")}`)
 	assert(look.PadFocus == "Fill" or look.PadFocus == "Outline", "DrawerUI: PadFocus is Fill or Outline")
 
 	-- Running the script again loads a fresh copy of this library, so open windows are recorded where every copy can see them
@@ -1536,6 +1543,9 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		root = gui,
 		solid = function()
 			return isOpen or handle.Visible
+		end,
+		how = function()
+			return look.VROverlays
 		end,
 		dragging = function()
 			return drag ~= nil

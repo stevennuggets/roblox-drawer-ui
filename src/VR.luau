@@ -38,6 +38,7 @@ export type Context = {
 	gui: ScreenGui,
 	root: Frame, -- what is in it, and goes to the board of its own
 	solid: () -> boolean, -- there is something to click on that board
+	how: () -> string, -- one of VR.Ways: where it is while there is not
 	dragging: () -> boolean,
 	drag: (to: Vector3) -> (),
 	changed: () -> (),
@@ -59,9 +60,22 @@ local SIZE = Vector2.new(2.5, 1.875)
 local DISTANCE = 2.3
 local PIXELS = Vector2.new(1024, 768)
 local THICK = 0.05
--- While there is something to point at, it holds still. Else it is fixed to the view.
-local LAG = 1.6 -- how far from the middle of the view it may get before it follows then: about 40 degrees
-local SETTLE = 0.25 -- seconds to get from the one to the other
+local LAG = 1.6 -- how far from the middle of the view it may get before "Away" follows: about 40 degrees
+local SETTLE = 0.25 -- seconds to get to the view or the hand
+-- On a hand: that much smaller, above the controller, and leaning back
+local HAND = 0.4
+local ON_HAND = CFrame.new(0, 0.5, -0.1) * CFrame.Angles(math.rad(-30), 0, 0)
+
+-- While there is something to point at, it is always "Away"
+VR.Ways = {
+	{ "View", "Fixed to your view" },
+	{ "Smooth", "Glide after your view" },
+	{ "Away", "Follow when you look away" },
+	{ "Front", "Stay in front, don't follow your head" },
+	{ "World", "Stay at one spot in the game" },
+	{ "LeftHand", "On your left hand" },
+	{ "RightHand", "On your right hand" },
+}
 
 function VR.Board(context: Context): Board
 	local folded = false
@@ -72,7 +86,8 @@ function VR.Board(context: Context): Board
 	local part: Part? = nil
 	local place: CFrame? = nil -- of the board, from where the headset's positions count from. It looks away from the player.
 	local following = false
-	local fixed = 0 -- 0 to 1: how far it is on its way to being fixed to the view
+	local fixed = 0 -- 0 to 1: how far it is on its way to the view or the hand
+	local spot: CFrame? = nil -- where it stays in the game
 	local pointed = Vector3.zero
 	local step = `{context.gui.Name}/Board`
 
@@ -124,22 +139,31 @@ function VR.Board(context: Context): Board
 		gui.Parent, gui.Enabled = context.gui.Parent, context.gui.Enabled
 		local head = VRService:GetUserCFrame(Enum.UserCFrame.Head)
 		local solid = context.solid()
-		if solid then -- upright, whichever way the head is tilted
+		local how = if solid then "Away" else context.how()
+		local hand = if how == "LeftHand" or how == "RightHand" then (Enum.UserCFrame :: any)[how] else nil
+		if hand and not VRService:GetUserCFrameEnabled(hand) then
+			how, hand = "View", nil -- that controller is off
+		end
+		if how == "Away" or how == "Front" or how == "World" then -- upright, whichever way the head is tilted
 			local _, turn = head:ToOrientation()
 			head = CFrame.new(head.Position) * CFrame.Angles(0, turn, 0)
 		end
 		local ahead = head * CFrame.new(0, 0, -DISTANCE)
 		local at = place or ahead
-		if solid then
+		if how == "Smooth" then
+			at = at:Lerp(ahead, 1 - math.exp(-6 * passed))
+		elseif how == "Away" then
 			local off = (at.Position - ahead.Position).Magnitude
 			following = off > LAG or (following and off > 0.05)
 			if following and not context.dragging() then
 				at = at:Lerp(ahead, 1 - math.exp(-8 * passed))
 			end
-			fixed = 0
-		else
+		end
+		if hand or how == "View" then
 			fixed = math.min(1, fixed + passed / SETTLE)
-			at = at:Lerp(ahead, fixed)
+			at = at:Lerp(if hand then VRService:GetUserCFrame(hand) * ON_HAND else ahead, fixed)
+		else
+			fixed = 0
 		end
 		place = at
 
@@ -160,14 +184,21 @@ function VR.Board(context: Context): Board
 		-- The laser goes by what can be found by a ray, and so may the game's weapons
 		board.CanQuery = solid and not typing
 		local scale = camera.HeadScale
-		board.Size = Vector3.new(SIZE.X * scale, SIZE.Y * scale, THICK)
+		local size = SIZE * scale * (if hand then 1 + (HAND - 1) * fixed else 1)
+		board.Size = Vector3.new(size.X, size.Y, THICK)
 		local origin = camera.CFrame
 		if not camera.HeadLocked then -- the game adds the head's movements itself
 			local real = VRService:GetUserCFrame(Enum.UserCFrame.Head)
 			origin *= (real.Rotation + real.Position * scale):Inverse()
 		end
-		board.CFrame = origin
-			* (at.Rotation + at.Position * scale)
+		local now = origin * (at.Rotation + at.Position * scale)
+		if how == "World" then
+			now = spot or now
+			spot = now
+		else
+			spot = nil
+		end
+		board.CFrame = now
 			-- Out of sight while Roblox's keyboard is up, as Roblox does with its own board: the keyboard is behind it
 			* CFrame.new(0, if typing then -1e4 else 0, -THICK / 2)
 			* CFrame.Angles(0, math.pi, 0)

@@ -156,6 +156,7 @@ local gui = { GetGuiInset = function() return roblox.Vector2.new(0, 58), roblox.
 local vr = { VREnabled = false, LaserPointer = roblox.Enum.VRLaserPointerMode.Pointer, changed = signal() }
 vr.hands, vr.GuiInputUserCFrame = {}, roblox.Enum.UserCFrame.RightHand
 vr.GetUserCFrame = function(self, which) return self.hands[which.Name] or roblox.CFrame.new() end
+vr.GetUserCFrameEnabled = function(self, which) return self.hands[which.Name] ~= nil end
 vr.GetPropertyChangedSignal = function() return vr.changed end
 local run_ = { RenderStepped = signal(), steps = {} }
 function run_.BindToRenderStep(self, name, _, fn) assert(not self.steps[name], name) self.steps[name] = self.RenderStepped:Connect(fn) end
