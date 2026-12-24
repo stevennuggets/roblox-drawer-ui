@@ -3,7 +3,7 @@
 A slide-in settings drawer for Roblox scripts, ported from [userscript-drawer-ui](https://github.com/stevennuggets/userscript-drawer-ui). One file, loaded with `loadstring`.
 
 ```lua
-local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.51.0/dist/DrawerUI.lua"))()
+local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.52.0/dist/DrawerUI.lua"))()
 
 local Window = DrawerUI:CreateWindow({ Title = "My menu", Store = DrawerUI.FileStore("my-menu") })
 local Main = Window:AddTab({ Name = "Main", Icon = "🏠" })
@@ -78,7 +78,7 @@ These are first-run values, which the user can change in the built-in tabs:
 | `ReduceMotion` | `false` |
 | `PadToggle` | `"DPadDown+ButtonR3"`; any gamepad buttons joined with `+`, or one the panel doesn't use, such as `"ButtonR3"` |
 | `PadFocus`, `PadTabs` | `"Fill"` or `"Outline"`; `false` |
-| `BlockSticks` | `true`; `false` leaves both sticks to the game while the panel is open |
+| `BlockSticks`, `IgnoreSticks` | `true`: the game doesn't get the sticks while the panel is open; `false`: with `true`, they don't move over the panel's controls |
 | `Sounds`, `SoundVolume` | on, 50 (%): see [Sounds](#sounds) |
 
 | Style | Looks like |
@@ -135,7 +135,7 @@ Over a floating window, Q / E, B and Escape only count while the mouse is on it,
 
 ### Gamepad
 
-D-pad down + a press of the right stick (R3) opens and closes the panel. To choose other buttons, open Settings with the gamepad and press A on Open / close. With several scripts running, they open the one started last, so give each its own. The D-pad or left stick moves, A selects, B closes, and LB / RB switch tabs. B also cancels a question, and clears the messages that stay before it closes the panel. Y (Triangle) removes the gamepad button of the shortcut it is on, except the one that opens the panel. While you choose new buttons, Y is one of them. On a sound, Y plays it. Left and right change a slider or dropdown; on a range slider, A switches between its two ends. Neither stick moves the character or the camera meanwhile, unless the user turns off "Disable the sticks while this is open" in Settings: then they are the game's, and only the D-pad moves. Roblox's own gamepad navigation is off while the panel is open, and goes on where it was afterwards. The key and the buttons that open the panel also work while a game's menu uses that navigation.
+D-pad down + a press of the right stick (R3) opens and closes the panel. To choose other buttons, open Settings with the gamepad and press A on Open / close. With several scripts running, they open the one started last, so give each its own. The D-pad or left stick moves, A selects, B closes, and LB / RB switch tabs. B also cancels a question, and clears the messages that stay before it closes the panel. Y (Triangle) removes the gamepad button of the shortcut it is on, except the one that opens the panel. While you choose new buttons, Y is one of them. On a sound, Y plays it. Left and right change a slider or dropdown; on a range slider, A switches between its two ends. Neither stick moves the character or the camera meanwhile, unless the user turns off "Disable the sticks in the game" in Settings. "Disable the sticks in this menu" is the other way around: only the D-pad moves over the controls then. Questions and arranging the overlays always take the sticks. Roblox's own gamepad navigation is off while the panel is open, and goes on where it was afterwards. The key and the buttons that open the panel also work while a game's menu uses that navigation.
 
 A floating window that was opened with the mouse leaves the gamepad's buttons to the game. Push the left stick to control it, or open it with the gamepad.
 
@@ -413,7 +413,7 @@ My script:
 Every built-in tab, with one control as an example. Fill in the tabs in the middle.
 
 ```lua
-local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.51.0/dist/DrawerUI.lua"))()
+local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.52.0/dist/DrawerUI.lua"))()
 
 local Window = DrawerUI:CreateWindow({
 	Title = "My script", -- unique per script: running it again replaces the window with this title
@@ -552,6 +552,7 @@ Settings saved by the other library aren't read. The user sets them once more, o
 
 A script keeps the version in its loadstring line until you change that line. From 1.6 or older, that line has `main` in it and always loads the newest version: replace it with the template's. When you update, check these:
 
+- **1.52:** `BlockSticks = false` alone no longer keeps the left stick from moving over the panel's controls: add `IgnoreSticks = true` for that. It has a setting too.
 - **1.51:** none. The sticks are also kept from the game over a floating window that was opened with the mouse or the laser. New: a setting for that, and the option `BlockSticks`.
 - **1.50:** none. New: in VR, the panel, the overlays and the messages float on a board of their own, so they stay when the menu button hides Roblox's menus. The user can switch that off in Settings; `FloatInVR = false` starts without it.
 - **1.49.1:** none. Fix: in VR, an open panel kept the controls from the game while the board with the menus was folded away.

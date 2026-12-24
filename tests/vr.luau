@@ -304,10 +304,10 @@ h.test(function()
 	is(`{own:find("Handle").Visible} {board.CanQuery}`, "true true", "the button shows if there is no other way in")
 	W:Set("uiPadToggle", "DPadUp+ButtonR3")
 	task.wait(0.05)
-	W:Set("uiBlockSticks", false)
+	W:Set("uiIgnoreSticks", true)
 	task.wait(0.05)
-	is(string.find(h.hintsIn(own:find("Hints")), "Left stick Move", 1, true), nil, "the sticks are the game's: no hint that they move something")
-	W:Set("uiBlockSticks", true)
+	is(string.find(h.hintsIn(own:find("Hints")), "Left stick Move", 1, true), nil, "disabled in the menu: no hint that the stick moves something")
+	W:Set("uiIgnoreSticks", false)
 	task.wait(0.05)
 
 	-- off and on

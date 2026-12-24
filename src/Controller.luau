@@ -338,6 +338,7 @@ export type WindowOptions = {
 	PadFocus: string?, -- "Fill" (default) | "Outline"
 	PadTabs: boolean?,
 	BlockSticks: boolean?, -- default true: the game doesn't get them while the panel is open
+	IgnoreSticks: boolean?, -- default false: they don't move over the panel's controls
 	-- false: off. Or other sounds, by effect (see Sounds.Effects): { Click = "Pop", Open = 123456789, Tab = "None" }
 	Sounds: (boolean | { [string]: string | number })?,
 	SoundVolume: number?, -- percent, default 50
@@ -478,6 +479,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		PadFocus = "Fill",
 		PadTabs = false,
 		BlockSticks = true,
+		IgnoreSticks = false,
 		RunAgain = false,
 	}
 	for _, part in { layout, look } :: { any } do
@@ -1179,7 +1181,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		end
 		local onPad = pad.Active() or VR.On() -- there is no keyboard in VR, also not while one uses the laser
 		if onPad then
-			if look.BlockSticks or not VR.On() then -- else nothing moves it: those controllers have no D-pad
+			if not (look.IgnoreSticks and VR.On()) then -- else nothing moves it: those controllers have no D-pad
 				hint("DPad", "Move", true)
 			end
 			hint("ButtonA", "Select", true)

@@ -41,6 +41,7 @@ export type Look = {
 	PadFocus: string, -- "Fill" | "Outline"
 	PadTabs: boolean,
 	BlockSticks: boolean,
+	IgnoreSticks: boolean,
 	RunAgain: boolean, -- after a teleport, see AutoLoad
 	-- Each style is one of Shades.Styles. From and To are the ends of a gradient; the accent's starts at Accent.
 	AccentStyle: string,
@@ -932,8 +933,12 @@ function BuiltinTabs.Settings(
 		add("AddDropdown", "PadFocus", { Name = "Gamepad highlight", Options = { { "Outline", "White outline" }, { "Fill", "Filled with the accent color" } } })
 		add("AddToggle", "PadTabs", { Name = "Gamepad can move onto the tabs", Info = "Off: the D-pad and stick skip the tab bar. The shoulder buttons always switch tabs." })
 		add("AddToggle", "BlockSticks", {
-			Name = "Disable the sticks while this is open",
-			Info = "On: they don't move you or the camera, and the left one moves over the controls. Off: they are the game's, so you can walk with this open.",
+			Name = "Disable the sticks in the game",
+			Info = "While this menu is open, they don't walk or turn the camera",
+		})
+		add("AddToggle", "IgnoreSticks", {
+			Name = "Disable the sticks in this menu",
+			Info = "They don't move over the controls. Use the D-pad instead, or the laser in VR.",
 		})
 	end
 	add("AddToggle", "FloatInVR", {

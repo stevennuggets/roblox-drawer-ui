@@ -29,7 +29,7 @@ export type Second = { does: string, run: () -> () }
 export type Context = {
 	title: string,
 	shared: any, -- one table for every script on this client
-	look: { ToggleKey: string, PadToggle: string, BlockSticks: boolean },
+	look: { ToggleKey: string, PadToggle: string, BlockSticks: boolean, IgnoreSticks: boolean },
 	gamepad: boolean,
 	tabKeys: boolean,
 	pad: Gamepad.Gamepad,
@@ -300,9 +300,21 @@ function Keys.New(context: Context): Keys
 
 		local arranging = context.arrange.Active()
 		local ofStick = isStick or key == Enum.KeyCode.ButtonL3 or key == Enum.KeyCode.ButtonR3
+		-- Arranging and questions need the stick, whatever the settings
+		local ignored = look.IgnoreSticks and not arranging and not context.asking()
+		if key == Enum.KeyCode.Thumbstick1 then
+			pad.Input(key, false, Vector3.zero) -- until it counts, below: it would go on if a setting changes while it is held
+		end
 		if ofStick and not look.BlockSticks and not arranging and not context.asking() then
 			if isStick then
 				rested[key] = input.Position.Magnitude < STICK_REST -- if the setting changes now, the game hears that it is let go
+			end
+			-- Both walk and move over the controls, but not for a game that is played with a floating window next to it
+			if key == Enum.KeyCode.Thumbstick1 and not ignored and not recording and (pad.Active() or not context.floats()) then
+				if input.Position.Magnitude >= Theme.PadDeadzone then
+					pad.Start()
+				end
+				pad.Input(key, false, input.Position)
 			end
 			return Enum.ContextActionResult.Pass
 		end
@@ -332,7 +344,7 @@ function Keys.New(context: Context): Keys
 			context.arrange.Input(key, begin, input.Position)
 			return Enum.ContextActionResult.Sink
 		end
-		if recording or (ofStick and key ~= Enum.KeyCode.Thumbstick1) then
+		if recording or (ofStick and (ignored or key ~= Enum.KeyCode.Thumbstick1)) then
 			return Enum.ContextActionResult.Sink
 		end
 		if begin or input.Position.Magnitude >= Theme.PadDeadzone then -- a resting stick still sends small changes
