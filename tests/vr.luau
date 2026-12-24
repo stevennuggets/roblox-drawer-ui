@@ -1250,6 +1250,98 @@ h.test(function()
 	W:ResetPosition()
 	frames(1)
 	is(near(middle().Position, V3.new(0, 5, -2.3)), true, "resetting the position does the same")
+
+	-- the grip does it anywhere on the panel
+	local function grip(state, code)
+		local event = { KeyCode = code, Position = V3.zero, UserInputType = Enum.UserInputType.Gamepad1 }
+		local sunk = bound["DrawerUI/m/Panel"].fn("", Enum.UserInputState[state], event) == Enum.ContextActionResult.Sink
+		if state == "Begin" then input.InputBegan:Fire(event, sunk) else input.InputEnded:Fire(event) end
+		return sunk
+	end
+	local function tab() -- the one that is shown
+		for _, child in own:find("Tabs").children do
+			if child.ClassName == "TextButton" and child:find("Mark") and child:find("Mark").BackgroundTransparency == 0 then return child.Name end
+		end
+		return "none"
+	end
+	local panel, kept = own:find("Drawer"), middle()
+	panel.fake.AbsolutePosition, panel.fake.AbsoluteSize = V2.zero, V2.new(1024, 768)
+	vr.hands.RightHand = CF.lookAt(V3.new(0, 5, 0), kept.Position)
+	for _, floating in { false, true } do
+		W:Set("uiMode", if floating then "Floating" else "Drawer")
+		frames(1)
+		kept = middle()
+		input.InputBegan:Fire(PRESS, true) -- the laser is used, not the buttons
+		input.InputEnded:Fire(PRESS)
+		local on = tab()
+		is(grip("Begin", Key.ButtonR1), true, "the panel takes the grip")
+		is(h.hintsIn(own:find("Hints")), "Left stick Tilt / turn    Right stick Nearer / farther", "and is held")
+		vr.hands.RightHand *= CF.Angles(0, 0.3, 0)
+		frames(60)
+		local moved = middle()
+		is((moved.Position - kept.Position).Magnitude > 0.4, true, "it goes with the hand")
+		grip("End", Key.ButtonR1)
+		vr.hands.RightHand *= CF.Angles(0, -0.05, 0)
+		frames(10)
+		is(near(middle().Position, moved.Position), true, "let go: it stays")
+		is(tab(), on, "on the same tab, however fast that was")
+		vr.hands.RightHand = CF.lookAt(V3.new(0, 5, 0), moved.Position)
+	end
+	task.wait(0.4) -- not a double press
+	grip("Begin", Key.ButtonR1)
+	mover.InputBegan:Fire(PRESS) -- and the trigger
+	grip("End", Key.ButtonR1)
+	is(string.find(h.hintsIn(own:find("Hints")), "Tilt", 1, true) ~= nil, true, "the trigger goes on with it")
+	input.InputEnded:Fire(PRESS)
+	frames(1)
+	kept = middle()
+	vr.hands.RightHand *= CF.Angles(0, 0.2, 0)
+	frames(30)
+	is(near(middle().Position, kept.Position), true, "with the trigger too: nothing holds on to it")
+	vr.hands.RightHand = CF.lookAt(V3.new(0, 5, 0), kept.Position)
+	grip("Begin", Key.ButtonR1)
+	own:find("Grip").InputBegan:Fire(PRESS) -- drags something else meanwhile
+	grip("End", Key.ButtonR1)
+	input.InputEnded:Fire(PRESS)
+	frames(1)
+	kept = middle()
+	vr.hands.RightHand *= CF.Angles(0, 0.2, 0)
+	frames(30)
+	is(near(middle().Position, kept.Position), true, "nor if the trigger drags something else")
+	vr.hands.RightHand = CF.lookAt(V3.new(0, 5, 0), kept.Position)
+	grip("Begin", Key.ButtonR1)
+	W:Close()
+	W:Open()
+	frames(1)
+	kept = middle()
+	vr.hands.RightHand *= CF.Angles(0, 0.2, 0)
+	frames(30)
+	is(near(middle().Position, kept.Position), true, "nor after it was closed meanwhile")
+	grip("End", Key.ButtonR1)
+
+	-- a tap still switches tabs
+	W:Set("uiMode", "Floating")
+	vr.hands.RightHand = CF.lookAt(V3.new(0, 5, 0), middle().Position)
+	local first = tab()
+	grip("Begin", Key.ButtonR1)
+	frames(2)
+	is(tab(), first, "not yet: it may be held")
+	grip("End", Key.ButtonR1)
+	local second = tab()
+	is(second ~= first, true, "a tap: the next tab")
+	grip("Begin", Key.ButtonR1)
+	task.wait(0.3)
+	grip("End", Key.ButtonR1)
+	is(tab(), second, "held without moving it: neither")
+	is(grip("Begin", Key.ButtonL1), false, "the other hand's is the game's, over a floating window")
+	grip("End", Key.ButtonL1)
+	panel.fake.AbsoluteSize = V2.new(300, 768)
+	is(grip("Begin", Key.ButtonR1), false, "and this one too, if it points next to the window")
+	grip("End", Key.ButtonR1)
+	vr.hands.RightHand *= CF.Angles(0, math.pi, 0)
+	is(grip("Begin", Key.ButtonR1), false, "or away")
+	grip("End", Key.ButtonR1)
+	W:Set("uiMode", "Drawer")
 	W:Set("uiEdge", "Bottom")
 	click(own:find("Arrange with the VR controllers"):find("Action"))
 	is(`{mover.Visible} {math.round(own:find("Drawer").AnchorPoint.Y * 1000)}`, "false -75", "gone while the overlays are arranged, and so is all of the drawer")

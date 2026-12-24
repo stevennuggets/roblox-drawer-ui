@@ -4,7 +4,7 @@ local HttpService = game:GetService("HttpService")
 
 local Shades = require("./Shades")
 
-local Config = { Version = "1.64.0" }
+local Config = { Version = "1.65.0" }
 
 local function palette(hex: { [string]: string }): { [string]: Color3 }
 	local colors = {}
@@ -118,6 +118,7 @@ Config.Theme = {
 	SaveDelay = 0.5, -- changes within this many seconds are saved together
 	ResultTime = 1.2, -- how long a button shows how it went
 	DoubleClick = 0.35,
+	GripTap = 0.25, -- longer holds the panel, in VR
 	PadDelay = 0.4, -- a held direction repeats after this
 	PadRepeat = 0.09, -- and then this often
 	PadDeadzone = 0.5,

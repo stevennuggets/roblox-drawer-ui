@@ -32,6 +32,11 @@ function VR.Name(button: string): string?
 	return if VR.On() then VR.Names[button] else nil
 end
 
+-- The grip of the hand with the laser
+function VR.LaserGrip(): string
+	return if VRService.GuiInputUserCFrame == Enum.UserCFrame.LeftHand then "ButtonL1" else "ButtonR1"
+end
+
 -- The buttons that open the panel. The controllers have no D-pad.
 function VR.PadToggle(combo: string): string
 	return if VR.On() and string.find(combo, "DPad", 1, true) then "ButtonL3+ButtonR3" else combo
@@ -76,7 +81,7 @@ export type Board = {
 	Grab: (way: string, on: boolean) -> (),
 	Grow: (way: string, by: number) -> (), -- percent. While it is grabbed, one that isn't on a hand or arm comes nearer
 	Reset: (way: string) -> (), -- its place, and its size on a hand or arm
-	Hold: (on: boolean) -> (), -- the laser holds all of it, to move it. Then it stays there
+	Hold: (on: boolean) -> boolean, -- the laser holds all of it, to move it. Then it stays there. Returns whether it was moved
 	Held: () -> boolean,
 	Push: (stick: Enum.KeyCode, by: Vector3) -> (), -- while it does
 	Home: () -> (), -- in front of the player again, and following when they look away
@@ -182,6 +187,7 @@ function VR.Board(context: Context): Board
 	local layers: { [string]: Layer } = {} -- the overlays', by way
 	local arranging = false
 	local held: CFrame? = nil -- where the panel is, from the hand with the laser
+	local heldBy = RIGHT -- that hand
 	local heldFrom = CFrame.identity -- where it was when that began
 	local pushes: { [Enum.KeyCode]: Vector3 } = {}
 	local growing: number? = nil -- a size without rounding, while that changes
@@ -282,7 +288,7 @@ function VR.Board(context: Context): Board
 			local push = pushes[stick] or Vector3.zero
 			return if push.Magnitude < Config.Theme.PadDrift then Vector3.zero else push * passed
 		end
-		local hand = VRService:GetUserCFrame(VRService.GuiInputUserCFrame)
+		local hand = VRService:GetUserCFrame(heldBy)
 		local lean = pushed(Enum.KeyCode.Thumbstick1) * LEAN
 		local leaned = from * CFrame.Angles(-lean.Y, lean.X, 0)
 		local faces = facing(hand * leaned, head.Position)
@@ -710,16 +716,19 @@ function VR.Board(context: Context): Board
 			local at = if panel then panel.place else nil
 			if on and at then
 				table.clear(pushes)
-				held, heldFrom = VRService:GetUserCFrame(VRService.GuiInputUserCFrame):ToObjectSpace(at), at
+				heldBy = VRService.GuiInputUserCFrame
+				held, heldFrom = VRService:GetUserCFrame(heldBy):ToObjectSpace(at), at
 			elseif held then
 				held = nil
 				if at and ((at.Position - heldFrom.Position).Magnitude > MOVED or at.LookVector:Dot(heldFrom.LookVector) < 0.999) then
 					context.worn.Panel = numbersOf(before(VRService:GetUserCFrame(Enum.UserCFrame.Head), at.Position):ToObjectSpace(at))
 					context.save()
+					return true
 				elseif panel then
 					panel.place = heldFrom
 				end
 			end
+			return false
 		end,
 		Held = function()
 			return held ~= nil

@@ -940,12 +940,14 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		tipFor = nil
 		shell.Tip.Visible = false
 	end
+	local endDrag: () -> ()
 	local function startDrag(input: InputObject, move: (position: Vector3) -> (), finish: (() -> ())?)
+		endDrag() -- the trigger, while the grip holds the panel in VR
 		drag = { input = input, move = move, finish = finish }
 		hideTip() -- it would stay where it is
 		setScrolling(false) -- a finger on a slider must not scroll the page too
 	end
-	local function endDrag()
+	function endDrag()
 		local ended = drag
 		if ended then
 			drag = nil
@@ -1365,6 +1367,9 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		end
 		if #tabs > 1 and (onPad or options.TabKeys ~= false) then
 			hint(if onPad then "ButtonL1 / ButtonR1" else "Q / E", "Switch tab", true)
+		end
+		if gamepad and board.Floats() then
+			hint(VR.LaserGrip(), "Hold to move", true)
 		end
 		hint(if onPad then "ButtonB" else "Esc", if onPad and messages.Staying() then "Clear message" else "Close", true)
 		if onPad then
@@ -1863,6 +1868,17 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		end)
 	end
 
+	local boardMoved = false
+	local function moveBoard(input: InputObject)
+		startDrag(input, function() end, function()
+			boardMoved = board.Hold(false)
+			drawHints()
+		end)
+		board.Hold(true) -- after what startDrag ends
+		drawHints()
+	end
+	local gripped: { key: Enum.KeyCode, input: InputObject, at: number }? = nil
+
 	keys = Keys.New({
 		title = title,
 		shared = shared_,
@@ -1873,6 +1889,29 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		arrange = arrange,
 		moving = board.Held,
 		push = board.Push,
+		-- Held, it moves the panel like the bar below it. A tap still switches tabs.
+		grip = function(input, down)
+			local before = gripped
+			if down then
+				local point = if board.Floats() and not drag and input.KeyCode.Name == VR.LaserGrip() then board.Aim() else nil
+				if not point or not (Builder.Covers(drawer, point) or Builder.Covers(shell.Mover, point)) then
+					return false
+				end
+				gripped = { key = input.KeyCode, input = input, at = os.clock() }
+				moveBoard(input)
+				return true
+			elseif not before or before.key ~= input.KeyCode then
+				return false
+			end
+			gripped = nil
+			if drag and drag.input == before.input then
+				endDrag()
+			end
+			if not boardMoved and os.clock() - before.at < Theme.GripTap and not messages.Asking() then
+				stepTab(if before.key == Enum.KeyCode.ButtonL1 then -1 else 1)
+			end
+			return true
+		end,
 		scroll = scrollStick,
 		isOpen = function()
 			return isOpen and not board.Folded()
@@ -2012,14 +2051,9 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 			return
 		end
 		moverAt = os.clock()
-		board.Hold(true)
-		startDrag(input, function() end, function()
-			board.Hold(false)
-			drawHints()
-		end)
-		drawHints()
+		moveBoard(input)
 	end)
-	tip(shell.Mover, "Hold the trigger to move and tilt it. Press twice to put it back in front of you.")
+	tip(shell.Mover, "Hold the trigger to move and tilt it. The grip does that anywhere on the panel. Press twice to put it back in front of you.")
 	tip(shell.Minimize, "Minimize")
 	tip(shell.Fade, "Fade while the mouse is elsewhere")
 	tip(shell.Full, "Fullscreen")

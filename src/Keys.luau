@@ -36,6 +36,7 @@ export type Context = {
 	arrange: Arrange.Arrange,
 	moving: () -> boolean, -- the laser holds the panel in VR: the sticks tilt it
 	push: (stick: Enum.KeyCode, by: Vector3) -> (),
+	grip: (input: InputObject, down: boolean) -> boolean, -- false: the laser isn't on the panel, or it isn't that hand's
 	scroll: (by: Vector3) -> (), -- how far the right stick is pushed
 	isOpen: () -> boolean,
 	show: (open: boolean) -> (),
@@ -323,6 +324,12 @@ function Keys.New(context: Context): Keys
 				pad.Input(key, false, input.Position)
 			end
 			return Enum.ContextActionResult.Pass
+		end
+		if (key == Enum.KeyCode.ButtonL1 or key == Enum.KeyCode.ButtonR1) and not arranging and not recording and context.grip(input, begin) then
+			if begin then
+				take(input)
+			end
+			return Enum.ContextActionResult.Sink
 		end
 		-- A gamepad has no pointer to aim with: over a floating window its buttons are the game's, unless it opened the window
 		-- or has a question to answer
