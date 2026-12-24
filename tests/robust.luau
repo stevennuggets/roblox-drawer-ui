@@ -192,6 +192,35 @@ h.test(function()
 	input.stick = {}
 	W:Destroy()
 
+	-- also over a window that the mouse opened, and there is a setting for it
+	W = run([[local W = DrawerUI:CreateWindow({ Title = "sticks", Mode = "Floating", Store = false }) W:AddTab({ Name = "t" }):AddToggle({ Name = "x" }) W:AddSettingsTab() return W]])
+	local ring = root:find("DrawerUI_sticks"):find("Ring")
+	local function press(code)
+		local result = bound["DrawerUI/sticks/Panel"].fn("", Enum.UserInputState.Begin, stick(code, 0)).Name
+		bound["DrawerUI/sticks/Panel"].fn("", Enum.UserInputState.End, stick(code, 0))
+		input.InputEnded:Fire(stick(code, 0))
+		return result
+	end
+	W:Open()
+	is(`{press(Enum.KeyCode.ButtonA)} {press(Enum.KeyCode.ButtonR3)} {push(right, 1)} {push(left, 0.05)} {ring.Visible}`, "Pass Sink Sink Sink false", "a floating window leaves the buttons to the game, not the sticks")
+	local used = push(left, 1)
+	h.frame:Fire(0.016)
+	is(`{used} {ring.Visible} {press(Enum.KeyCode.ButtonA)}`, "Sink true Sink", "until the left one is used on it")
+	push(left, 0)
+	input.InputBegan:Fire({ UserInputType = Enum.UserInputType.MouseButton1, KeyCode = Enum.KeyCode.None, Position = roblox.Vector3.zero }, true)
+	is(ring.Visible, false, "a click takes over")
+	W:Set("uiBlockSticks", false)
+	task.wait(0.05)
+	is(`{push(left, 1)} {push(right, 1)} {press(Enum.KeyCode.ButtonL3)} {ring.Visible}`, "Pass Pass Pass false", "switched off: both are the game's, and move nothing here")
+	W:Set("uiBlockSticks", true)
+	task.wait(0.05)
+	is(`{push(left, 0.9)} {push(left, 0)} {push(left, 1)}`, "Pass Pass Sink", "on again while walking: the game hears it let go first")
+	push(left, 0)
+	W:Set("uiBlockSticks", false)
+	task.spawn(function() W:Confirm("sure?") end)
+	is(push(left, 1), "Sink", "a question needs an answer")
+	W:Destroy()
+
 	-- a slider with two ends
 	local R
 	genv.calls = 0

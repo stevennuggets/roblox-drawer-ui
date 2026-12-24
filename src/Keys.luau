@@ -29,7 +29,7 @@ export type Second = { does: string, run: () -> () }
 export type Context = {
 	title: string,
 	shared: any, -- one table for every script on this client
-	look: { ToggleKey: string, PadToggle: string },
+	look: { ToggleKey: string, PadToggle: string, BlockSticks: boolean },
 	gamepad: boolean,
 	tabKeys: boolean,
 	pad: Gamepad.Gamepad,
@@ -298,12 +298,19 @@ function Keys.New(context: Context): Keys
 			return Enum.ContextActionResult.Sink -- the game must not act on these too
 		end
 
-		-- A gamepad has no pointer to aim with: over a floating window its buttons are the game's, unless it opened the window
-		-- or has a question to answer
-		if context.floats() and not pad.Active() and not context.asking() then
+		local arranging = context.arrange.Active()
+		local ofStick = isStick or key == Enum.KeyCode.ButtonL3 or key == Enum.KeyCode.ButtonR3
+		if ofStick and not look.BlockSticks and not arranging and not context.asking() then
+			if isStick then
+				rested[key] = input.Position.Magnitude < STICK_REST -- if the setting changes now, the game hears that it is let go
+			end
 			return Enum.ContextActionResult.Pass
 		end
-		local arranging = context.arrange.Active()
+		-- A gamepad has no pointer to aim with: over a floating window its buttons are the game's, unless it opened the window
+		-- or has a question to answer
+		if context.floats() and not pad.Active() and not context.asking() and not ofStick then
+			return Enum.ContextActionResult.Pass
+		end
 		local favors = key == Enum.KeyCode.ButtonX and pad.Active() and context.hasFavorites()
 		-- Taken: it did something, and now it is let go
 		local seconds = key == Enum.KeyCode.ButtonY and pad.Active() and (context.second() ~= nil or shared_.DrawerUITaken == key)
@@ -325,7 +332,7 @@ function Keys.New(context: Context): Keys
 			context.arrange.Input(key, begin, input.Position)
 			return Enum.ContextActionResult.Sink
 		end
-		if recording or key == Enum.KeyCode.Thumbstick2 or key == Enum.KeyCode.ButtonL3 or key == Enum.KeyCode.ButtonR3 then
+		if recording or (ofStick and key ~= Enum.KeyCode.Thumbstick1) then
 			return Enum.ContextActionResult.Sink
 		end
 		if begin or input.Position.Magnitude >= Theme.PadDeadzone then -- a resting stick still sends small changes

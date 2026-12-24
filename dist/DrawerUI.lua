@@ -620,7 +620,7 @@ local Config = (function()
 local HttpService = game:GetService("HttpService")
 
 
-local Config = { Version = "1.50.0" }
+local Config = { Version = "1.51.0" }
 
 local function palette(hex: { [string]: string }): { [string]: Color3 }
 	local colors = {}
@@ -4503,7 +4503,7 @@ type Second = { does: string, run: () -> () }
 type Context = {
 	title: string,
 	shared: any, -- one table for every script on this client
-	look: { ToggleKey: string, PadToggle: string },
+	look: { ToggleKey: string, PadToggle: string, BlockSticks: boolean },
 	gamepad: boolean,
 	tabKeys: boolean,
 	pad: Gamepad.Gamepad,
@@ -4772,12 +4772,19 @@ function Keys.New(context: Context): Keys
 			return Enum.ContextActionResult.Sink -- the game must not act on these too
 		end
 
-		-- A gamepad has no pointer to aim with: over a floating window its buttons are the game's, unless it opened the window
-		-- or has a question to answer
-		if context.floats() and not pad.Active() and not context.asking() then
+		local arranging = context.arrange.Active()
+		local ofStick = isStick or key == Enum.KeyCode.ButtonL3 or key == Enum.KeyCode.ButtonR3
+		if ofStick and not look.BlockSticks and not arranging and not context.asking() then
+			if isStick then
+				rested[key] = input.Position.Magnitude < STICK_REST -- if the setting changes now, the game hears that it is let go
+			end
 			return Enum.ContextActionResult.Pass
 		end
-		local arranging = context.arrange.Active()
+		-- A gamepad has no pointer to aim with: over a floating window its buttons are the game's, unless it opened the window
+		-- or has a question to answer
+		if context.floats() and not pad.Active() and not context.asking() and not ofStick then
+			return Enum.ContextActionResult.Pass
+		end
 		local favors = key == Enum.KeyCode.ButtonX and pad.Active() and context.hasFavorites()
 		-- Taken: it did something, and now it is let go
 		local seconds = key == Enum.KeyCode.ButtonY and pad.Active() and (context.second() ~= nil or shared_.DrawerUITaken == key)
@@ -4799,7 +4806,7 @@ function Keys.New(context: Context): Keys
 			context.arrange.Input(key, begin, input.Position)
 			return Enum.ContextActionResult.Sink
 		end
-		if recording or key == Enum.KeyCode.Thumbstick2 or key == Enum.KeyCode.ButtonL3 or key == Enum.KeyCode.ButtonR3 then
+		if recording or (ofStick and key ~= Enum.KeyCode.Thumbstick1) then
 			return Enum.ContextActionResult.Sink
 		end
 		if begin or input.Position.Magnitude >= Theme.PadDeadzone then -- a resting stick still sends small changes
@@ -6515,6 +6522,7 @@ type Look = {
 	PadToggle: string, -- gamepad buttons, see Config.CleanPadKey
 	PadFocus: string, -- "Fill" | "Outline"
 	PadTabs: boolean,
+	BlockSticks: boolean,
 	RunAgain: boolean, -- after a teleport, see AutoLoad
 	-- Each style is one of Shades.Styles. From and To are the ends of a gradient; the accent's starts at Accent.
 	AccentStyle: string,
@@ -7405,6 +7413,10 @@ function BuiltinTabs.Settings(
 	if gamepad then
 		add("AddDropdown", "PadFocus", { Name = "Gamepad highlight", Options = { { "Outline", "White outline" }, { "Fill", "Filled with the accent color" } } })
 		add("AddToggle", "PadTabs", { Name = "Gamepad can move onto the tabs", Info = "Off: the D-pad and stick skip the tab bar. The shoulder buttons always switch tabs." })
+		add("AddToggle", "BlockSticks", {
+			Name = "Disable the sticks while this is open",
+			Info = "On: they don't move you or the camera, and the left one moves over the controls. Off: they are the game's, so you can walk with this open.",
+		})
 	end
 	add("AddToggle", "FloatInVR", {
 		Name = "Separate from Roblox's menus",
@@ -7754,6 +7766,7 @@ type WindowOptions = {
 	PadToggle: (string | Enum.KeyCode)?, -- gamepad buttons that open and close it, default "DPadDown+ButtonR3"
 	PadFocus: string?, -- "Fill" (default) | "Outline"
 	PadTabs: boolean?,
+	BlockSticks: boolean?, -- default true: the game doesn't get them while the panel is open
 	-- false: off. Or other sounds, by effect (see Sounds.Effects): { Click = "Pop", Open = 123456789, Tab = "None" }
 	Sounds: (boolean | { [string]: string | number })?,
 	SoundVolume: number?, -- percent, default 50
@@ -7893,6 +7906,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		PadToggle = padToggle,
 		PadFocus = "Fill",
 		PadTabs = false,
+		BlockSticks = true,
 		RunAgain = false,
 	}
 	for _, part in { layout, look } :: { any } do
@@ -8594,7 +8608,9 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		end
 		local onPad = pad.Active() or VR.On() -- there is no keyboard in VR, also not while one uses the laser
 		if onPad then
-			hint("DPad", "Move", true)
+			if look.BlockSticks or not VR.On() then -- else nothing moves it: those controllers have no D-pad
+				hint("DPad", "Move", true)
+			end
 			hint("ButtonA", "Select", true)
 			local onY = second()
 			if onY then

@@ -337,6 +337,7 @@ export type WindowOptions = {
 	PadToggle: (string | Enum.KeyCode)?, -- gamepad buttons that open and close it, default "DPadDown+ButtonR3"
 	PadFocus: string?, -- "Fill" (default) | "Outline"
 	PadTabs: boolean?,
+	BlockSticks: boolean?, -- default true: the game doesn't get them while the panel is open
 	-- false: off. Or other sounds, by effect (see Sounds.Effects): { Click = "Pop", Open = 123456789, Tab = "None" }
 	Sounds: (boolean | { [string]: string | number })?,
 	SoundVolume: number?, -- percent, default 50
@@ -476,6 +477,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		PadToggle = padToggle,
 		PadFocus = "Fill",
 		PadTabs = false,
+		BlockSticks = true,
 		RunAgain = false,
 	}
 	for _, part in { layout, look } :: { any } do
@@ -1177,7 +1179,9 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		end
 		local onPad = pad.Active() or VR.On() -- there is no keyboard in VR, also not while one uses the laser
 		if onPad then
-			hint("DPad", "Move", true)
+			if look.BlockSticks or not VR.On() then -- else nothing moves it: those controllers have no D-pad
+				hint("DPad", "Move", true)
+			end
 			hint("ButtonA", "Select", true)
 			local onY = second()
 			if onY then
