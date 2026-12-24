@@ -42,6 +42,7 @@ type Context = {
 	how: () -> string, -- one of VR.Ways: where it is while there is not
 	size: (key: string) -> number, -- HandSize or ArmSize, in percent of the board in front of the player
 	resize: (key: string, percent: number?) -> (), -- nil: as it was at first
+	hides: () -> boolean, -- on a hand or arm, it only shows while it is looked at
 	worn: { [string]: { number } }, -- where the user put it, by way: position and orientation from the controller. Saved
 	save: () -> (),
 	dragging: () -> boolean,
@@ -241,7 +242,7 @@ function VR.Board(context: Context): Board
 				or (at.Position - head.Position).Unit:Dot(look) > LOOKED_AT - slack
 				or at.LookVector:Dot(look) > PARALLEL - slack
 		end
-		gui.Enabled = context.gui.Enabled and (not worn or seen)
+		gui.Enabled = context.gui.Enabled and (not worn or seen or not context.hides())
 
 		local board = part
 		if not board or board.Parent ~= camera then -- the game may replace its camera, or clear it
@@ -777,7 +778,7 @@ local Config = (function()
 local HttpService = game:GetService("HttpService")
 
 
-local Config = { Version = "1.58.0" }
+local Config = { Version = "1.59.0" }
 
 local function palette(hex: { [string]: string }): { [string]: Color3 }
 	local colors = {}
@@ -909,7 +910,8 @@ Config.Limits = { Width = NumberRange.new(240, 1600), Height = NumberRange.new(1
 
 type Point = { x: number, y: number }
 -- Also what the user changed of its look, by the names in Config.OverlayLook. Colors as hex text.
-type OverlayState = { show: boolean?, pin: boolean?, x: number?, y: number?, [string]: any }
+-- vrX, vrY: where it is in VR, once it was moved there. The board there is smaller than most screens.
+type OverlayState = { show: boolean?, pin: boolean?, x: number?, y: number?, vrX: number?, vrY: number?, [string]: any }
 -- window, handle: where the user dragged them
 type Saved = {
 	values: { [string]: any }, -- of the Layout and Settings tabs, by flag
@@ -917,6 +919,7 @@ type Saved = {
 	open: boolean?,
 	window: Point?,
 	handle: Point?,
+	vrSpots: { window: Point?, handle: Point? }, -- the same in VR, once they were dragged there
 	full: boolean,
 	minimized: boolean, -- this and fade: only while floating
 	fade: boolean,
@@ -1075,12 +1078,14 @@ function Config.CleanSaved(raw: any): Saved
 	local overlays: { [string]: OverlayState } = {}
 	for name, state in if type(saved.overlays) == "table" then saved.overlays else {} do
 		if type(name) == "string" and type(state) == "table" then
-			local point = cleanPoint(state)
+			local point, inVR = cleanPoint(state), cleanPoint({ x = state.vrX, y = state.vrY })
 			local kept: OverlayState = {
 				show = Config.CleanBoolean(state.show),
 				pin = Config.CleanBoolean(state.pin),
 				x = if point then point.x else nil,
 				y = if point then point.y else nil,
+				vrX = if inVR then inVR.x else nil,
+				vrY = if inVR then inVR.y else nil,
 			}
 			keepLook(state, kept)
 			overlays[name] = kept
@@ -1111,6 +1116,7 @@ function Config.CleanSaved(raw: any): Saved
 			worn[way] = table.clone(numbers)
 		end
 	end
+	local spots = if type(saved.vrSpots) == "table" then saved.vrSpots else {}
 	local profiles: { [string]: { [string]: any } } = {}
 	for name, values in if type(saved.profiles) == "table" then saved.profiles else {} do
 		if type(name) == "string" and type(values) == "table" then
@@ -1127,6 +1133,7 @@ function Config.CleanSaved(raw: any): Saved
 		open = if type(saved.open) == "boolean" then saved.open else nil,
 		window = cleanPoint(saved.window),
 		handle = cleanPoint(saved.handle),
+		vrSpots = { window = cleanPoint(spots.window), handle = cleanPoint(spots.handle) },
 		full = saved.full == true,
 		minimized = saved.minimized == true,
 		fade = saved.fade == true,
@@ -5508,6 +5515,24 @@ local function middleOf(height: number): number
 	return if whole > height then whole / 2 - GuiService:GetGuiInset().Y else height / 2
 end
 
+-- Where the user put it. In VR it is where it is on a screen, until it is moved there.
+local function spotOf(state: Config.OverlayState): Config.Point?
+	if VR.On() and state.vrX and state.vrY then
+		return { x = state.vrX, y = state.vrY }
+	end
+	return if state.x and state.y then { x = state.x, y = state.y } else nil
+end
+local function keepSpot(state: Config.OverlayState, x: number, y: number)
+	if VR.On() then
+		state.vrX, state.vrY = x, y
+	else
+		state.x, state.y = x, y
+	end
+end
+local function forgetSpot(state: Config.OverlayState)
+	state.x, state.y, state.vrX, state.vrY = nil, nil, nil, nil
+end
+
 -- The usual look. The colors that are not in it are the theme's.
 local LOOK: { [string]: any } = {
 	TextSize = Config.Theme.TextSize.Small,
@@ -5683,7 +5708,7 @@ function Overlays.New(context: Context): Overlays
 		end,
 		resetPosition = function()
 			for _, state in context.saved do
-				state.x, state.y = nil, nil
+				forgetSpot(state)
 			end
 			changed()
 		end,
@@ -5743,7 +5768,7 @@ function Overlays.New(context: Context): Overlays
 			changed()
 		end
 		local function resetPosition()
-			state.x, state.y = nil, nil
+			forgetSpot(state)
 			changed()
 		end
 		overlay = {
@@ -5794,7 +5819,7 @@ function Overlays.New(context: Context): Overlays
 		context.draggable(ui.Frame, ui.Frame, function(at)
 			return context.isOpen() and not (ui.Resize.Visible and Builder.Covers(ui.Resize, at))
 		end, function(point)
-			state.x, state.y = point.x, point.y
+			keepSpot(state, point.x, point.y)
 		end, snapped, function(on)
 			context.setAside(on)
 			if not on then
@@ -5803,9 +5828,9 @@ function Overlays.New(context: Context): Overlays
 		end)
 		local function resize(width: number, height: number?, corner: Vector2?)
 			local grows = list.HorizontalAlignment == Enum.HorizontalAlignment.Left and list.VerticalAlignment == Enum.VerticalAlignment.Top
-			if corner and not grows and not state.x then
+			if corner and not grows and not spotOf(state) then
 				-- Lined up from the right or the bottom, it would grow away from the mouse
-				state.x, state.y = corner.X, corner.Y
+				keepSpot(state, corner.X, corner.Y)
 			end
 			set("Width", Config.CleanOverlay("Width", width))
 			if height then
@@ -5839,6 +5864,12 @@ function Overlays.New(context: Context): Overlays
 			paintControls()
 		end)
 		context.tip(ui.Frame, name, context.isOpen)
+		ui.Frame:GetPropertyChangedSignal("AbsoluteSize"):Connect(function()
+			local spot = spotOf(state)
+			if spot then
+				context.place(ui.Frame, spot) -- it grew or shrank with its text: still all in sight
+			end
+		end)
 		context.skin(ui.Frame)
 		paintPin()
 
@@ -5855,12 +5886,13 @@ function Overlays.New(context: Context): Overlays
 			move = function(to: Vector2, snap: boolean)
 				local point = { x = to.X, y = to.Y }
 				context.place(ui.Frame, if snap then snapped(point) else point)
-				state.x, state.y = ui.Frame.Position.X.Offset, ui.Frame.Position.Y.Offset
+				keepSpot(state, ui.Frame.Position.X.Offset, ui.Frame.Position.Y.Offset)
 				context.save()
 			end,
 			resize = resize,
 			reset = function()
-				state.x, state.y, state.Width, state.Height = nil, nil, nil, nil
+				forgetSpot(state)
+				state.Width, state.Height = nil, nil
 				changed()
 			end,
 			layout = function()
@@ -5892,8 +5924,9 @@ function Overlays.New(context: Context): Overlays
 				end
 				ui.Text.Font = if get("Bold") then Config.Theme.FontBold else Config.Theme.Font
 				ui.Text.TextXAlignment = (Enum.TextXAlignment :: any)[get("Align")]
-				if state.x and state.y then
-					context.place(ui.Frame, { x = state.x, y = state.y })
+				local spot = spotOf(state)
+				if spot then
+					context.place(ui.Frame, spot)
 				else
 					ui.Frame.Parent = context.container
 				end
@@ -6794,6 +6827,7 @@ type Look = {
 	SnapOverlays: boolean,
 	FloatInVR: boolean,
 	VROverlays: string,
+	LookToShow: boolean,
 	HandSize: number,
 	ArmSize: number,
 	TabIcons: string, -- "Emoji", or an icon theme
@@ -7143,7 +7177,7 @@ function BuiltinTabs.Overlays(
 	local list = tab:AddGroup({ Name = "Show and pin", Open = true })
 	tab:AddDropdown(field(look, defaults, "VROverlays", pickedInVR, {
 		Name = "In VR, pinned overlays",
-		Info = "Where they are while this menu is closed. Each game remembers its own. \"Stay\" ones are where the menu was: open and close it to move them. On a hand or arm, they and messages only show while you look at it, or turn it to face you.",
+		Info = "Where they are while this menu is closed. Each game remembers its own. \"Stay\" ones are where the menu was: open and close it to move them.",
 		Options = VR.Ways,
 		Hidden = function()
 			return not VR.On() or not look.FloatInVR
@@ -7163,6 +7197,13 @@ function BuiltinTabs.Overlays(
 			end,
 		}))
 	end
+	tab:AddToggle(field(look, defaults, "LookToShow", function() end, { -- read all the time
+		Name = "Hide unless looked at",
+		Info = "On a hand or arm, overlays and messages only show while you look at them, or turn them to face you. Off: they always show.",
+		Hidden = function()
+			return not VR.On() or not look.FloatInVR or VR.SizeOf(look.VROverlays) == nil
+		end,
+	}))
 	tab:AddToggle(field(look, defaults, "SnapOverlays", function() end, { -- read while one is dragged
 		Name = "Snap into place",
 		Info = "An overlay you drag jumps to the edges and the middle of the screen, and lines up with the other overlays. A line shows what it is lined up with.",
@@ -7687,7 +7728,7 @@ function BuiltinTabs.Settings(
 		add("AddToggle", "PadTabs", { Name = "Gamepad can move onto the tabs", Info = "Off: the D-pad and stick skip the tab bar. The shoulder buttons always switch tabs." })
 		add("AddToggle", "BlockSticks", {
 			Name = "Disable the sticks in the game",
-			Info = "While this menu is open, they don't walk or turn the camera",
+			Info = "While this menu is open, they don't walk or turn the camera. A game or script that reads the controller directly still gets them.",
 		})
 		add("AddToggle", "IgnoreSticks", {
 			Name = "Disable the sticks in this menu",
@@ -8020,6 +8061,7 @@ type WindowOptions = {
 	SnapOverlays: boolean?, -- default true
 	FloatInVR: boolean?, -- default true: with a headset, all of it is on a board of its own, not on the one with Roblox's menus
 	VROverlays: string?, -- there, while the panel is closed: one of VR.Ways, default "View"
+	LookToShow: boolean?, -- default true: there, on a hand or arm, they only show while one looks at them
 	HandSize: number?, -- there, on a hand: in percent of the panel's board, 20 to 200
 	ArmSize: number?,
 	TabIcons: string?, -- "Emoji" (default) | "Outline" | "Filled" | "Tabler outline" | "Tabler filled", or a folder in DrawerUI/icons/tabs
@@ -8176,6 +8218,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		SnapOverlays = true,
 		FloatInVR = true,
 		VROverlays = "View",
+		LookToShow = true,
 		HandSize = 65,
 		ArmSize = 50,
 		TabIcons = "Emoji",
@@ -8202,6 +8245,10 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 	end
 	look.BackgroundImage = assert(Images.Clean(look.BackgroundImage), "DrawerUI: BackgroundImage is a Roblox image ID or link, or the name of a .png or .jpg file")
 	assert(table.find(Images.Fits, look.BackgroundImageFit), `DrawerUI: BackgroundImageFit is one of {table.concat(Images.Fits, ", ")}`)
+	for _, key in { "HandSize", "ArmSize" } do
+		local size, limit = (look :: any)[key], VR.WornSize
+		;(look :: any)[key] = assert(Config.CleanNumber(size, limit.Min, limit.Max, limit.Increment), `DrawerUI: {key} is a number, in percent`)
+	end
 	local soundSettings = Sounds.Defaults()
 	soundSettings.Sounds = options.Sounds ~= false
 	soundSettings.SoundVolume = options.SoundVolume or soundSettings.SoundVolume
@@ -8668,6 +8715,10 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		return board.At(input)
 	end
 
+	-- Where the window and the handle were dragged to. In VR they are where they are on a screen, until dragged there.
+	local function spots(): { window: Config.Point?, handle: Config.Point? }
+		return if VR.On() then saved.vrSpots else saved :: any
+	end
 	-- Puts the top left corner at a point, kept on screen
 	local function place(object: GuiObject, point: Config.Point)
 		local screen = gui.AbsoluteSize
@@ -8677,10 +8728,13 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		if object.Parent == shell.Overlays then
 			object.Parent = gui -- dragged out of the row it lined up in
 		end
+		local height = if object == drawer then object.Size.Y.Offset * shell.Scale.Scale else object.AbsoluteSize.Y
+		-- Over the lower edge of a screen, its top is enough to drag it back. The board in VR is smaller: all of it has to show.
+		local inSight = if VR.On() then height else math.min(Theme.Size.Handle, height)
 		object.AnchorPoint = Vector2.zero
 		object.Position = UDim2.fromOffset(
 			math.clamp(point.x, 0, math.max(0, screen.X - width)),
-			math.clamp(point.y, 0, math.max(0, screen.Y - math.min(Theme.Size.Handle, object.AbsoluteSize.Y)))
+			math.clamp(point.y, 0, math.max(0, screen.Y - inSight))
 		)
 	end
 
@@ -9121,7 +9175,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 			drawer.Parent = parent
 		end
 		if floating then
-			place(drawer, if full then { x = 0, y = 0 } else saved.window or { x = screen.X, y = size.FloatTop })
+			place(drawer, if full then { x = 0, y = 0 } else spots().window or saved.window or { x = screen.X, y = size.FloatTop })
 		else
 			drawer.Position = edge.at
 		end
@@ -9129,8 +9183,9 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		drawer.Visible = isOpen
 		dim.Visible = isOpen and not floating and not board.Floats() -- not a dark board in the middle of the world
 		dim.BackgroundTransparency = if dim.Visible and not aside then Theme.DimTransparency else 1
-		if saved.handle then
-			place(handle, saved.handle)
+		local handleAt = spots().handle or saved.handle
+		if handleAt then
+			place(handle, handleAt)
 		else
 			handle.AnchorPoint = Vector2.new(1, 0)
 			handle.Position = UDim2.new(1, -size.HandleMargin, 0, size.HandleMargin)
@@ -9269,7 +9324,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 			end
 			pressedAt = os.clock()
 			if layout.Mode == "Floating" then
-				saved.window = { x = drawer.Position.X.Offset, y = drawer.Position.Y.Offset } -- resizing must not move it
+				spots().window = { x = drawer.Position.X.Offset, y = drawer.Position.Y.Offset } -- resizing must not move it
 			end
 			local from, start = at(input), drawer.Size
 			startDrag(input, function(position)
@@ -9335,6 +9390,9 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 				record.set(percent or record.default)
 			end
 		end,
+		hides = function()
+			return look.LookToShow
+		end,
 		worn = saved.worn,
 		save = queueSave,
 		dragging = function()
@@ -9351,9 +9409,13 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 			elseif board.Folded() then
 				padWasOn = pad.Focused()
 				pad.Stop()
-			elseif padWasOn and not pad.Active() then
-				pad.Start()
-				pad.Focus(padWasOn.Parent)
+			else
+				local was = padWasOn
+				padWasOn = nil
+				if was and not pad.Active() then
+					pad.Start()
+					pad.Focus(was.Parent)
+				end
 			end
 			holdInputs()
 		end,
@@ -9596,12 +9658,12 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 	draggable(handle, handle, function()
 		return true
 	end, function(point)
-		saved.handle = point
+		spots().handle = point
 	end)
 	draggable(shell.Header, drawer, function()
 		return layout.Mode == "Floating" and not saved.full
 	end, function(point)
-		saved.window = point
+		spots().window = point
 	end)
 	hoverBox(handle)
 	gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(applyLayout)
@@ -11230,6 +11292,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 	end
 	local function resetPosition()
 		saved.window, saved.handle, saved.full = nil, nil, false
+		table.clear(saved.vrSpots :: any)
 		setSize("Width", defaultLayout.Width)
 		setSize("Height", defaultLayout.Height)
 		overlays.All.resetPosition()

@@ -41,6 +41,7 @@ export type Context = {
 	how: () -> string, -- one of VR.Ways: where it is while there is not
 	size: (key: string) -> number, -- HandSize or ArmSize, in percent of the board in front of the player
 	resize: (key: string, percent: number?) -> (), -- nil: as it was at first
+	hides: () -> boolean, -- on a hand or arm, it only shows while it is looked at
 	worn: { [string]: { number } }, -- where the user put it, by way: position and orientation from the controller. Saved
 	save: () -> (),
 	dragging: () -> boolean,
@@ -240,7 +241,7 @@ function VR.Board(context: Context): Board
 				or (at.Position - head.Position).Unit:Dot(look) > LOOKED_AT - slack
 				or at.LookVector:Dot(look) > PARALLEL - slack
 		end
-		gui.Enabled = context.gui.Enabled and (not worn or seen)
+		gui.Enabled = context.gui.Enabled and (not worn or seen or not context.hides())
 
 		local board = part
 		if not board or board.Parent ~= camera then -- the game may replace its camera, or clear it

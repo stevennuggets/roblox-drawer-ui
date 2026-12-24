@@ -4,7 +4,7 @@ local HttpService = game:GetService("HttpService")
 
 local Shades = require("./Shades")
 
-local Config = { Version = "1.58.0" }
+local Config = { Version = "1.59.0" }
 
 local function palette(hex: { [string]: string }): { [string]: Color3 }
 	local colors = {}
@@ -136,7 +136,8 @@ Config.Limits = { Width = NumberRange.new(240, 1600), Height = NumberRange.new(1
 
 export type Point = { x: number, y: number }
 -- Also what the user changed of its look, by the names in Config.OverlayLook. Colors as hex text.
-export type OverlayState = { show: boolean?, pin: boolean?, x: number?, y: number?, [string]: any }
+-- vrX, vrY: where it is in VR, once it was moved there. The board there is smaller than most screens.
+export type OverlayState = { show: boolean?, pin: boolean?, x: number?, y: number?, vrX: number?, vrY: number?, [string]: any }
 -- window, handle: where the user dragged them
 export type Saved = {
 	values: { [string]: any }, -- of the Layout and Settings tabs, by flag
@@ -144,6 +145,7 @@ export type Saved = {
 	open: boolean?,
 	window: Point?,
 	handle: Point?,
+	vrSpots: { window: Point?, handle: Point? }, -- the same in VR, once they were dragged there
 	full: boolean,
 	minimized: boolean, -- this and fade: only while floating
 	fade: boolean,
@@ -302,12 +304,14 @@ function Config.CleanSaved(raw: any): Saved
 	local overlays: { [string]: OverlayState } = {}
 	for name, state in if type(saved.overlays) == "table" then saved.overlays else {} do
 		if type(name) == "string" and type(state) == "table" then
-			local point = cleanPoint(state)
+			local point, inVR = cleanPoint(state), cleanPoint({ x = state.vrX, y = state.vrY })
 			local kept: OverlayState = {
 				show = Config.CleanBoolean(state.show),
 				pin = Config.CleanBoolean(state.pin),
 				x = if point then point.x else nil,
 				y = if point then point.y else nil,
+				vrX = if inVR then inVR.x else nil,
+				vrY = if inVR then inVR.y else nil,
 			}
 			keepLook(state, kept)
 			overlays[name] = kept
@@ -338,6 +342,7 @@ function Config.CleanSaved(raw: any): Saved
 			worn[way] = table.clone(numbers)
 		end
 	end
+	local spots = if type(saved.vrSpots) == "table" then saved.vrSpots else {}
 	local profiles: { [string]: { [string]: any } } = {}
 	for name, values in if type(saved.profiles) == "table" then saved.profiles else {} do
 		if type(name) == "string" and type(values) == "table" then
@@ -354,6 +359,7 @@ function Config.CleanSaved(raw: any): Saved
 		open = if type(saved.open) == "boolean" then saved.open else nil,
 		window = cleanPoint(saved.window),
 		handle = cleanPoint(saved.handle),
+		vrSpots = { window = cleanPoint(spots.window), handle = cleanPoint(spots.handle) },
 		full = saved.full == true,
 		minimized = saved.minimized == true,
 		fade = saved.fade == true,

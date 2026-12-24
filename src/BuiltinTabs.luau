@@ -76,6 +76,7 @@ export type Look = {
 	SnapOverlays: boolean,
 	FloatInVR: boolean,
 	VROverlays: string,
+	LookToShow: boolean,
 	HandSize: number,
 	ArmSize: number,
 	TabIcons: string, -- "Emoji", or an icon theme
@@ -425,7 +426,7 @@ function BuiltinTabs.Overlays(
 	local list = tab:AddGroup({ Name = "Show and pin", Open = true })
 	tab:AddDropdown(field(look, defaults, "VROverlays", pickedInVR, {
 		Name = "In VR, pinned overlays",
-		Info = "Where they are while this menu is closed. Each game remembers its own. \"Stay\" ones are where the menu was: open and close it to move them. On a hand or arm, they and messages only show while you look at it, or turn it to face you.",
+		Info = "Where they are while this menu is closed. Each game remembers its own. \"Stay\" ones are where the menu was: open and close it to move them.",
 		Options = VR.Ways,
 		Hidden = function()
 			return not VR.On() or not look.FloatInVR
@@ -445,6 +446,13 @@ function BuiltinTabs.Overlays(
 			end,
 		}))
 	end
+	tab:AddToggle(field(look, defaults, "LookToShow", function() end, { -- read all the time
+		Name = "Hide unless looked at",
+		Info = "On a hand or arm, overlays and messages only show while you look at them, or turn them to face you. Off: they always show.",
+		Hidden = function()
+			return not VR.On() or not look.FloatInVR or VR.SizeOf(look.VROverlays) == nil
+		end,
+	}))
 	tab:AddToggle(field(look, defaults, "SnapOverlays", function() end, { -- read while one is dragged
 		Name = "Snap into place",
 		Info = "An overlay you drag jumps to the edges and the middle of the screen, and lines up with the other overlays. A line shows what it is lined up with.",
@@ -969,7 +977,7 @@ function BuiltinTabs.Settings(
 		add("AddToggle", "PadTabs", { Name = "Gamepad can move onto the tabs", Info = "Off: the D-pad and stick skip the tab bar. The shoulder buttons always switch tabs." })
 		add("AddToggle", "BlockSticks", {
 			Name = "Disable the sticks in the game",
-			Info = "While this menu is open, they don't walk or turn the camera",
+			Info = "While this menu is open, they don't walk or turn the camera. A game or script that reads the controller directly still gets them.",
 		})
 		add("AddToggle", "IgnoreSticks", {
 			Name = "Disable the sticks in this menu",

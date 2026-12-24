@@ -315,6 +315,7 @@ export type WindowOptions = {
 	SnapOverlays: boolean?, -- default true
 	FloatInVR: boolean?, -- default true: with a headset, all of it is on a board of its own, not on the one with Roblox's menus
 	VROverlays: string?, -- there, while the panel is closed: one of VR.Ways, default "View"
+	LookToShow: boolean?, -- default true: there, on a hand or arm, they only show while one looks at them
 	HandSize: number?, -- there, on a hand: in percent of the panel's board, 20 to 200
 	ArmSize: number?,
 	TabIcons: string?, -- "Emoji" (default) | "Outline" | "Filled" | "Tabler outline" | "Tabler filled", or a folder in DrawerUI/icons/tabs
@@ -471,6 +472,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		SnapOverlays = true,
 		FloatInVR = true,
 		VROverlays = "View",
+		LookToShow = true,
 		HandSize = 65,
 		ArmSize = 50,
 		TabIcons = "Emoji",
@@ -497,6 +499,10 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 	end
 	look.BackgroundImage = assert(Images.Clean(look.BackgroundImage), "DrawerUI: BackgroundImage is a Roblox image ID or link, or the name of a .png or .jpg file")
 	assert(table.find(Images.Fits, look.BackgroundImageFit), `DrawerUI: BackgroundImageFit is one of {table.concat(Images.Fits, ", ")}`)
+	for _, key in { "HandSize", "ArmSize" } do
+		local size, limit = (look :: any)[key], VR.WornSize
+		;(look :: any)[key] = assert(Config.CleanNumber(size, limit.Min, limit.Max, limit.Increment), `DrawerUI: {key} is a number, in percent`)
+	end
 	local soundSettings = Sounds.Defaults()
 	soundSettings.Sounds = options.Sounds ~= false
 	soundSettings.SoundVolume = options.SoundVolume or soundSettings.SoundVolume
@@ -963,6 +969,10 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		return board.At(input)
 	end
 
+	-- Where the window and the handle were dragged to. In VR they are where they are on a screen, until dragged there.
+	local function spots(): { window: Config.Point?, handle: Config.Point? }
+		return if VR.On() then saved.vrSpots else saved :: any
+	end
 	-- Puts the top left corner at a point, kept on screen
 	local function place(object: GuiObject, point: Config.Point)
 		local screen = gui.AbsoluteSize
@@ -972,10 +982,13 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		if object.Parent == shell.Overlays then
 			object.Parent = gui -- dragged out of the row it lined up in
 		end
+		local height = if object == drawer then object.Size.Y.Offset * shell.Scale.Scale else object.AbsoluteSize.Y
+		-- Over the lower edge of a screen, its top is enough to drag it back. The board in VR is smaller: all of it has to show.
+		local inSight = if VR.On() then height else math.min(Theme.Size.Handle, height)
 		object.AnchorPoint = Vector2.zero
 		object.Position = UDim2.fromOffset(
 			math.clamp(point.x, 0, math.max(0, screen.X - width)),
-			math.clamp(point.y, 0, math.max(0, screen.Y - math.min(Theme.Size.Handle, object.AbsoluteSize.Y)))
+			math.clamp(point.y, 0, math.max(0, screen.Y - inSight))
 		)
 	end
 
@@ -1416,7 +1429,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 			drawer.Parent = parent
 		end
 		if floating then
-			place(drawer, if full then { x = 0, y = 0 } else saved.window or { x = screen.X, y = size.FloatTop })
+			place(drawer, if full then { x = 0, y = 0 } else spots().window or saved.window or { x = screen.X, y = size.FloatTop })
 		else
 			drawer.Position = edge.at
 		end
@@ -1424,8 +1437,9 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		drawer.Visible = isOpen
 		dim.Visible = isOpen and not floating and not board.Floats() -- not a dark board in the middle of the world
 		dim.BackgroundTransparency = if dim.Visible and not aside then Theme.DimTransparency else 1
-		if saved.handle then
-			place(handle, saved.handle)
+		local handleAt = spots().handle or saved.handle
+		if handleAt then
+			place(handle, handleAt)
 		else
 			handle.AnchorPoint = Vector2.new(1, 0)
 			handle.Position = UDim2.new(1, -size.HandleMargin, 0, size.HandleMargin)
@@ -1564,7 +1578,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 			end
 			pressedAt = os.clock()
 			if layout.Mode == "Floating" then
-				saved.window = { x = drawer.Position.X.Offset, y = drawer.Position.Y.Offset } -- resizing must not move it
+				spots().window = { x = drawer.Position.X.Offset, y = drawer.Position.Y.Offset } -- resizing must not move it
 			end
 			local from, start = at(input), drawer.Size
 			startDrag(input, function(position)
@@ -1630,6 +1644,9 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 				record.set(percent or record.default)
 			end
 		end,
+		hides = function()
+			return look.LookToShow
+		end,
 		worn = saved.worn,
 		save = queueSave,
 		dragging = function()
@@ -1646,9 +1663,13 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 			elseif board.Folded() then
 				padWasOn = pad.Focused()
 				pad.Stop()
-			elseif padWasOn and not pad.Active() then
-				pad.Start()
-				pad.Focus(padWasOn.Parent)
+			else
+				local was = padWasOn
+				padWasOn = nil
+				if was and not pad.Active() then
+					pad.Start()
+					pad.Focus(was.Parent)
+				end
 			end
 			holdInputs()
 		end,
@@ -1891,12 +1912,12 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 	draggable(handle, handle, function()
 		return true
 	end, function(point)
-		saved.handle = point
+		spots().handle = point
 	end)
 	draggable(shell.Header, drawer, function()
 		return layout.Mode == "Floating" and not saved.full
 	end, function(point)
-		saved.window = point
+		spots().window = point
 	end)
 	hoverBox(handle)
 	gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(applyLayout)
@@ -3525,6 +3546,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 	end
 	local function resetPosition()
 		saved.window, saved.handle, saved.full = nil, nil, false
+		table.clear(saved.vrSpots :: any)
 		setSize("Width", defaultLayout.Width)
 		setSize("Height", defaultLayout.Height)
 		overlays.All.resetPosition()

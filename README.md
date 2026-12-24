@@ -3,7 +3,7 @@
 A slide-in settings drawer for Roblox scripts, ported from [userscript-drawer-ui](https://github.com/stevennuggets/userscript-drawer-ui). One file, loaded with `loadstring`.
 
 ```lua
-local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.58.0/dist/DrawerUI.lua"))()
+local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.59.0/dist/DrawerUI.lua"))()
 
 local Window = DrawerUI:CreateWindow({ Title = "My menu", Store = DrawerUI.FileStore("my-menu") })
 local Main = Window:AddTab({ Name = "Main", Icon = "🏠" })
@@ -72,6 +72,7 @@ These are first-run values, which the user can change in the built-in tabs:
 | `SnapOverlays` | `true` |
 | `FloatInVR` | `true`; `false`: on the board with Roblox's menus, see [VR](#vr) |
 | `VROverlays` | `"View"`, `"Smooth"`, `"Away"`, `"Front"`, `"World"`, `"LeftHand"`, `"RightHand"`, `"LeftArm"`, `"RightArm"`, see [VR](#vr) |
+| `LookToShow` | `true`: on a hand or arm, overlays and messages only show while one looks at them |
 | `HandSize`, `ArmSize` | 65, 50 (%): how large they are on a hand or arm; 20 to 200. 100 is as large as the panel's board |
 | `TabIcons` | `"Emoji"` (each tab's own `Icon`), `"Outline"`, `"Filled"`, `"Tabler outline"`, `"Tabler filled"`, or the name of a folder, see [Icons](#icons) |
 | `KeyIcons` | `"Text"`, `"Dark"`, `"Light"`, or the name of a folder |
@@ -157,11 +158,13 @@ While the panel is closed, pinned overlays and messages are where the user picks
 | `"LeftHand"`, `"RightHand"` | small, above that controller |
 | `"LeftArm"`, `"RightArm"` | smaller, on the back of that wrist, like a watch |
 
-On a hand or an arm, they only show while one looks right at it, or it is turned to face the eyes. While that controller is off, they are in the view.
+On a hand or an arm, they only show while one looks right at it, or it is turned to face the eyes. "Hide unless looked at" in the Overlays tab, or `LookToShow`, turns that off. While that controller is off, they are in the view.
 
 In VR, the Overlays tab has a button "Arrange with the VR controllers", which the laser can press too. It does what [the one for a gamepad](#messages-and-overlays) does. With overlays on a hand or arm, all of them are there meanwhile. Hold the grip of the other hand to move and turn the whole board, and push the right stick up or down to make it larger or smaller. While the grip is held, Y puts it back as it was at first. The grip of the hand it is on picks the next overlay. The place and the size are the same in all games.
 
-This is remembered for each game. A game where nothing was picked yet starts with the last one picked in another.
+The window and the overlays have their own places in VR. Until they are moved there, they are where they are on the screen, but never over the edge of the board.
+
+Where pinned overlays go is remembered for each game. A game where nothing was picked yet starts with the last one picked in another.
 
 The setting "Separate from Roblox's menus" switches that off, for all of it at once. Then it is on the board with Roblox's and the game's menus, and goes away with them.
 
@@ -355,7 +358,6 @@ Write a Roblox script (for an executor) that uses the roblox-drawer-ui library f
 First read https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/main/README.md, mainly the "For AI assistants" section.
 - Start from its starter template and keep the loadstring line exactly as the template has it.
 - Keep all the built-in tabs from the template (Favorites, Layout, Overlays, Logs, Profiles, Sounds, Settings). They already let me collect my favorite controls in one tab, change the panel's shape, theme, gradients and rainbows, background image, icons, size, sounds and key, save themes, move, resize and restyle the overlays, choose where they are in VR and how large, and save several sets of settings, so don't build your own versions of those.
-- Don't set Mode, Edge, Tabs, TabSize, Theme, PadFocus, PadTabs or any gradient, rainbow, text outline, background image, icon, stick or VR option in CreateWindow: I want the library's default look, and can change all of it in the menu.
 - Follow every rule in its Rules list: its own Title, FileStore name and ToggleKey, a Flag on every setting, grey out what a switch turns off with Disabled, hide the options of a mode that isn't picked with Hidden, call apply() at startup and on change, clean up when the window is destroyed.
 - Put every option the script has in the panel, each with a sensible default. In a long tab, put what belongs together in an AddGroup.
 - Make every key the script uses an AddKeybind, and give each a gamepad button too with Pad, so I can play with either. VR controllers count as a gamepad without a D-pad.
@@ -419,7 +421,6 @@ First read https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/main
 - Controls that the old menu only showed for some choice or switch get a Hidden function that does the same. Ones it greyed out get Disabled.
 - Keep the old names, defaults, ranges, increments and options. If the old library had flags, keep the same names.
 - The one exception: combine a minimum and a maximum slider for the same thing into one AddRangeSlider, with the old two defaults as its Default. Make sure the script reads both ends from it.
-- Don't set Mode, Edge, Tabs, TabSize, Theme, PadFocus, PadTabs or any gradient, rainbow, text outline, background image, icon, stick or VR option in CreateWindow: I want the library's default look, and can change all of it in the menu.
 - Follow every rule in the README's Rules list.
 - If I give the script's link or file below, set AutoLoad in CreateWindow the way the README's "Auto load" section shows, else leave AutoLoad out.
 - If the script calls queue_on_teleport itself to start again, remove that when you set AutoLoad.
@@ -436,7 +437,7 @@ My script:
 Every built-in tab, with one control as an example. Fill in the tabs in the middle.
 
 ```lua
-local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.58.0/dist/DrawerUI.lua"))()
+local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.59.0/dist/DrawerUI.lua"))()
 
 local Window = DrawerUI:CreateWindow({
 	Title = "My script", -- unique per script: running it again replaces the window with this title
@@ -514,7 +515,7 @@ Mode:SetOptions({ "c", "d" }) -- change a dropdown's options later
 - Load the library with the template's line. Don't paste the library into the script.
 - Every script gets its own `Title`, `FileStore` name and `ToggleKey`. Two scripts with one title replace each other's window. Don't use `\` as the key (Roblox uses it), nor Escape (scripts can't take it over).
 - Add all seven built-in tabs to every script: Favorites before its own tabs, the others after them. Leave one out only if the user asks. Don't build your own theme, menu key, menu size, menu sounds, config, profile or log page, and don't draw your own HUD: use `AddOverlay`.
-- Leave `Mode`, `Edge`, `Tabs`, `TabSize`, `Theme`, `PadFocus`, `PadTabs` and the gradient, rainbow, text outline, background image and icon options out of `CreateWindow` unless the user asks for another look. Also `BlockSticks`, `IgnoreSticks`, `FloatInVR`, `VROverlays`, `HandSize` and `ArmSize`: the user changes them in the menu.
+- Leave `Mode`, `Edge`, `Tabs`, `TabSize`, `Theme`, `PadFocus`, `PadTabs` and the gradient, rainbow, text outline, background image and icon options out of `CreateWindow` unless the user asks for another look. Also `BlockSticks`, `IgnoreSticks`, `FloatInVR`, `VROverlays`, `LookToShow`, `HandSize` and `ArmSize`: the user changes them in the menu.
 - Give every setting a `Flag`, unique in the script. Without one it isn't saved, exported or part of a profile. Flags starting with `ui` belong to the panel.
 - Use one `AddRangeSlider` for a minimum and a maximum of the same thing, not two sliders. In a script that already uses this library, leave an existing pair as it is unless the user agrees: combining it loses both saved values.
 - Read the script's keys, mouse buttons and gamepad buttons only through `AddKeybind`, with `Pressed`, `Released` or `:IsHeld()`, so the user can change them. Don't read them from `UserInputService` or `ContextActionService`.
@@ -578,6 +579,7 @@ Settings saved by the other library aren't read. The user sets them once more, o
 
 A script keeps the version in its loadstring line until you change that line. From 1.6 or older, that line has `main` in it and always loads the newest version: replace it with the template's. When you update, check these:
 
+- **1.59:** none. New: "Hide unless looked at" (`LookToShow`) for overlays on a hand or arm. In VR, nothing hangs over the edge of the board any more, and what is moved there stays where it was on the screen.
 - **1.58:** none. New: in VR, holding the trigger and dragging scrolls the page.
 - **1.57:** none. New: in VR, the size of overlays on a hand or arm (`HandSize`, `ArmSize`; they start larger than before), and moving them there with the other hand. A floating window opens with an animation.
 - **1.56:** none. In VR, overlays on a hand only show while one looks at it. New: on an arm, like a watch.

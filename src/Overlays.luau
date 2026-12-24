@@ -154,6 +154,24 @@ local function middleOf(height: number): number
 	return if whole > height then whole / 2 - GuiService:GetGuiInset().Y else height / 2
 end
 
+-- Where the user put it. In VR it is where it is on a screen, until it is moved there.
+local function spotOf(state: Config.OverlayState): Config.Point?
+	if VR.On() and state.vrX and state.vrY then
+		return { x = state.vrX, y = state.vrY }
+	end
+	return if state.x and state.y then { x = state.x, y = state.y } else nil
+end
+local function keepSpot(state: Config.OverlayState, x: number, y: number)
+	if VR.On() then
+		state.vrX, state.vrY = x, y
+	else
+		state.x, state.y = x, y
+	end
+end
+local function forgetSpot(state: Config.OverlayState)
+	state.x, state.y, state.vrX, state.vrY = nil, nil, nil, nil
+end
+
 -- The usual look. The colors that are not in it are the theme's.
 local LOOK: { [string]: any } = {
 	TextSize = Config.Theme.TextSize.Small,
@@ -329,7 +347,7 @@ function Overlays.New(context: Context): Overlays
 		end,
 		resetPosition = function()
 			for _, state in context.saved do
-				state.x, state.y = nil, nil
+				forgetSpot(state)
 			end
 			changed()
 		end,
@@ -389,7 +407,7 @@ function Overlays.New(context: Context): Overlays
 			changed()
 		end
 		local function resetPosition()
-			state.x, state.y = nil, nil
+			forgetSpot(state)
 			changed()
 		end
 		overlay = {
@@ -440,7 +458,7 @@ function Overlays.New(context: Context): Overlays
 		context.draggable(ui.Frame, ui.Frame, function(at)
 			return context.isOpen() and not (ui.Resize.Visible and Builder.Covers(ui.Resize, at))
 		end, function(point)
-			state.x, state.y = point.x, point.y
+			keepSpot(state, point.x, point.y)
 		end, snapped, function(on)
 			context.setAside(on)
 			if not on then
@@ -449,9 +467,9 @@ function Overlays.New(context: Context): Overlays
 		end)
 		local function resize(width: number, height: number?, corner: Vector2?)
 			local grows = list.HorizontalAlignment == Enum.HorizontalAlignment.Left and list.VerticalAlignment == Enum.VerticalAlignment.Top
-			if corner and not grows and not state.x then
+			if corner and not grows and not spotOf(state) then
 				-- Lined up from the right or the bottom, it would grow away from the mouse
-				state.x, state.y = corner.X, corner.Y
+				keepSpot(state, corner.X, corner.Y)
 			end
 			set("Width", Config.CleanOverlay("Width", width))
 			if height then
@@ -485,6 +503,12 @@ function Overlays.New(context: Context): Overlays
 			paintControls()
 		end)
 		context.tip(ui.Frame, name, context.isOpen)
+		ui.Frame:GetPropertyChangedSignal("AbsoluteSize"):Connect(function()
+			local spot = spotOf(state)
+			if spot then
+				context.place(ui.Frame, spot) -- it grew or shrank with its text: still all in sight
+			end
+		end)
 		context.skin(ui.Frame)
 		paintPin()
 
@@ -501,12 +525,13 @@ function Overlays.New(context: Context): Overlays
 			move = function(to: Vector2, snap: boolean)
 				local point = { x = to.X, y = to.Y }
 				context.place(ui.Frame, if snap then snapped(point) else point)
-				state.x, state.y = ui.Frame.Position.X.Offset, ui.Frame.Position.Y.Offset
+				keepSpot(state, ui.Frame.Position.X.Offset, ui.Frame.Position.Y.Offset)
 				context.save()
 			end,
 			resize = resize,
 			reset = function()
-				state.x, state.y, state.Width, state.Height = nil, nil, nil, nil
+				forgetSpot(state)
+				state.Width, state.Height = nil, nil
 				changed()
 			end,
 			layout = function()
@@ -538,8 +563,9 @@ function Overlays.New(context: Context): Overlays
 				end
 				ui.Text.Font = if get("Bold") then Config.Theme.FontBold else Config.Theme.Font
 				ui.Text.TextXAlignment = (Enum.TextXAlignment :: any)[get("Align")]
-				if state.x and state.y then
-					context.place(ui.Frame, { x = state.x, y = state.y })
+				local spot = spotOf(state)
+				if spot then
+					context.place(ui.Frame, spot)
 				else
 					ui.Frame.Parent = context.container
 				end
