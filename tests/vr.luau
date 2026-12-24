@@ -550,21 +550,35 @@ h.test(function()
 	end
 	sticks("own board")
 	local dot = own:find("Dot")
+	local folder, cursor, theirs = env.Instance.new("Folder"), env.Instance.new("Part"), env.Instance.new("SurfaceGui")
+	folder.Name, cursor.Name, theirs.Enabled = "VRCoreEffectParts", "Cursor", true
+	folder.Parent, cursor.Parent, theirs.Parent = camera, folder, cursor
 	point(300)
+	is(theirs.Enabled, false, "Roblox's own dot is gone meanwhile")
 	is(`{dot.Visible} {math.round(dot.Position.X.Offset)} {math.round(dot.Position.Y.Offset)}`, "true 750 300", "a dot where the laser points at")
 	vr.hands.RightHand = CF.new(1, 5, 0) * CF.Angles(0, math.pi, 0)
 	frames(1)
-	is(dot.Visible, false, "not while it points away")
+	is(`{dot.Visible} {theirs.Enabled}`, "false true", "not while it points away: Roblox's is back")
 	point(300)
 	W:Close()
 	frames(1)
-	is(dot.Visible, false, "nor while the panel is closed")
+	is(`{dot.Visible} {theirs.Enabled}`, "false true", "nor while the panel is closed")
+	theirs.Enabled = false
 	W:Open()
 	frames(1)
+	W:Close()
+	frames(1)
+	is(theirs.Enabled, false, "one that Roblox hides itself stays hidden")
+	theirs.Enabled = true
+	W:Open()
+	frames(1)
+	is(theirs.Enabled, false, "hidden again")
 
 	-- off and on
 	click(setting:find("Separate from Roblox's menus"))
 	is(`{root:find("DrawerUI_v_VR")} {root:find("DrawerUI_v_VR_View")} {camera:find("DrawerUI_v_VR_View")} {camera:find("DrawerUI_v_VR")} {screen:find("Drawer") ~= nil} {screen:find("Clock") ~= nil}`, "nil nil nil nil true true", "switched off: all is on Roblox's board")
+	is(theirs.Enabled, true, "with Roblox's dot")
+	folder:Destroy()
 	is(W:IsOpen(), true, "still open")
 	own = screen
 	sticks("Roblox's board")

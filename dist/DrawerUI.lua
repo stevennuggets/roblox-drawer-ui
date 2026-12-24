@@ -376,7 +376,7 @@ local Config = (function()
 local HttpService = game:GetService("HttpService")
 
 
-local Config = { Version = "1.62.0" }
+local Config = { Version = "1.62.1" }
 
 local function palette(hex: { [string]: string }): { [string]: Color3 }
 	local colors = {}
@@ -1237,7 +1237,7 @@ type Layer = {
 	way: string?, -- nil: the panel's
 	root: Frame,
 	surface: SurfaceGui,
-	dot: Frame, -- Roblox's own is only on its board
+	dot: Frame, -- Roblox's own doesn't follow the laser there
 	part: Part?,
 	place: CFrame?, -- of the board, from where the headset's positions count from. It looks away from the player.
 	size: number, -- 1: as large as the panel's
@@ -1483,6 +1483,24 @@ function VR.Board(context: Context): Board
 			* CFrame.new(0, if typing then -1e4 else 0, -THICK / 2)
 			* CFrame.Angles(0, math.pi, 0)
 	end
+	-- Roblox's dot hangs somewhere behind the board, and shows through it. In a folder of its own under the camera.
+	local hiddenDot: SurfaceGui? = nil
+	local function hideRobloxDot(hide: boolean)
+		pcall(function() -- not every executor may
+			local camera = workspace.CurrentCamera
+			local parts = if camera and hide then camera:FindFirstChild("VRCoreEffectParts") else nil
+			local cursor = if parts then parts:FindFirstChild("Cursor") else nil
+			local gui = if cursor then cursor:FindFirstChildOfClass("SurfaceGui") else nil
+			if gui and gui.Enabled then
+				gui.Enabled = false
+				hiddenDot = gui
+			elseif not hide and hiddenDot then
+				hiddenDot.Enabled = true
+				hiddenDot = nil
+			end
+		end)
+	end
+
 	local function update(passed: number)
 		local camera, main = workspace.CurrentCamera, panel
 		if not camera or not main then
@@ -1510,6 +1528,7 @@ function VR.Board(context: Context): Board
 		for layer, far in hits do
 			layer.dot.Visible = far < nearest + BEHIND
 		end
+		hideRobloxDot(next(hits) ~= nil)
 		if context.dragging() then
 			local before = pointed
 			if point() ~= before then
@@ -1573,6 +1592,7 @@ function VR.Board(context: Context): Board
 			RunService:BindToRenderStep(step, Enum.RenderPriority.Last.Value + 1, update)
 		else
 			RunService:UnbindFromRenderStep(step)
+			hideRobloxDot(false)
 			context.root.Parent = context.gui
 			for way, layer in layers do
 				for _, child in layer.root:GetChildren() do
