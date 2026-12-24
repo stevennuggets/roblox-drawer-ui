@@ -348,17 +348,18 @@ Copy this into your AI chat and fill in the last three lines. If your AI can't o
 Write a Roblox script (for an executor) that uses the roblox-drawer-ui library for its menu.
 First read https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/main/README.md, mainly the "For AI assistants" section.
 - Start from its starter template and keep the loadstring line exactly as the template has it.
-- Keep all the built-in tabs from the template (Favorites, Layout, Overlays, Logs, Profiles, Sounds, Settings). They already let me collect my favorite controls in one tab, change the panel's shape, theme, gradients and rainbows, background image, icons, size, sounds and key, save themes, move, resize and restyle the overlays, and save several sets of settings, so don't build your own versions of those.
-- Don't set Mode, Edge, Tabs, TabSize, Theme, PadFocus, PadTabs or any gradient, rainbow, text outline, background image or icon option in CreateWindow: I want the library's default look, and can change all of it in the menu.
+- Keep all the built-in tabs from the template (Favorites, Layout, Overlays, Logs, Profiles, Sounds, Settings). They already let me collect my favorite controls in one tab, change the panel's shape, theme, gradients and rainbows, background image, icons, size, sounds and key, save themes, move, resize and restyle the overlays, choose where they are in VR, and save several sets of settings, so don't build your own versions of those.
+- Don't set Mode, Edge, Tabs, TabSize, Theme, PadFocus, PadTabs or any gradient, rainbow, text outline, background image, icon, stick or VR option in CreateWindow: I want the library's default look, and can change all of it in the menu.
 - Follow every rule in its Rules list: its own Title, FileStore name and ToggleKey, a Flag on every setting, grey out what a switch turns off with Disabled, hide the options of a mode that isn't picked with Hidden, call apply() at startup and on change, clean up when the window is destroyed.
 - Put every option the script has in the panel, each with a sensible default. In a long tab, put what belongs together in an AddGroup.
-- Make every key the script uses an AddKeybind, and give each a gamepad button too with Pad, so I can play with either.
+- Make every key the script uses an AddKeybind, and give each a gamepad button too with Pad, so I can play with either. VR controllers count as a gamepad without a D-pad.
+- The menu and the overlays already work in VR. Don't build a VR version of them, nor anything that blocks the sticks while the menu is open.
 - If the script plays sounds, such as a hit sound, make each one an AddSound, so I can pick another one.
 - If there is something worth seeing while playing (a counter, a status), show it in an overlay.
 - If I give the script's link or file below, set AutoLoad in CreateWindow the way the README's "Auto load" section shows, else leave AutoLoad out.
 - Give me the whole script in one code block.
 
-The game: <name or link>
+The game, and whether I play it in VR: <name or link, VR or not>
 It should: <what you want it to do>
 The script's link, or its file in my executor's workspace folder: <link, file name, or none>
 ```
@@ -375,13 +376,14 @@ First read https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/main
 - Don't lose my saved settings: keep the FileStore name, and every Flag and Default, as they are.
 - Don't combine separate minimum and maximum sliders into an AddRangeSlider, as that loses their saved values. List them at the end, so I can decide.
 - Add the built-in tabs it doesn't have yet, where the template has them: Favorites before the script's own tabs, then last Layout, Overlays, Logs, Profiles, Sounds, Settings.
-- If the script has its own controls for the panel's theme, rainbow, background image, icons, size, position or key, or for the look or place of an overlay, its own config or profile saving, or its own FPS counter, status window or menu sounds, replace them with the built-in tabs and overlays. Tell me which saved values that loses, if any.
+- If the script has its own controls for the panel's theme, rainbow, background image, icons, size, position or key, or for the look or place of an overlay, its own config or profile saving, or its own FPS counter, status window, menu sounds, VR menu or hand menu, or code that blocks the sticks while the menu is open, replace them with the built-in tabs and overlays. Tell me which saved values that loses, if any.
 - Give every setting a Flag, or profiles and saving will skip it.
 - In a tab with more than about eight controls, put what belongs together in an AddGroup, with Open = true for what is needed often. Keep the names of groups it already has.
 - Where options only make sense for one mode or choice, hide them the rest of the time with Hidden. Keep Disabled for what a switch nearby turns off.
 - Add gamepad support: give every AddKeybind a Pad. If the script reads keys, mouse buttons or gamepad buttons itself, make those AddKeybinds too, with the old key as Default and the old gamepad button as Pad.
+- If a Pad uses the D-pad, list it at the end with a suggestion that also works on VR controllers, which have none. Don't change its Default: I may be used to it.
 - If the script plays sounds in the game, such as a hit sound, make each one an AddSound with the old sound ID as its Default, and remove its own Sound object, sound list and volume slider. Tell me which saved values that loses, if any.
-- Use the library's default look: remove Mode, Edge, Tabs, TabSize, Theme, PadFocus, PadTabs and any gradient, rainbow, text outline, background image or icon option from CreateWindow if the script sets them.
+- Use the library's default look: remove Mode, Edge, Tabs, TabSize, Theme, PadFocus, PadTabs and any gradient, rainbow, text outline, background image, icon, stick or VR option from CreateWindow if the script sets them.
 - Fix anything that breaks the README's Rules list.
 - If I give the script's link or file below, set AutoLoad in CreateWindow the way the README's "Auto load" section shows, else leave AutoLoad out.
 - If the script calls queue_on_teleport itself to start again, remove that when you set AutoLoad.
@@ -402,15 +404,15 @@ Move my Roblox script below from its current UI to the roblox-drawer-ui library.
 First read https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/main/README.md, mainly the "For AI assistants" section and its "Moving from another library" table.
 - First list every control the old menu has (name, type, default, range or options, what it does). Then make sure each one is in the new menu.
 - Start from the README's starter template and keep its loadstring line exactly. Remove the old UI library, its loadstring line and any UI the script draws itself.
-- Keep every key the script uses for its features, also mouse buttons and keys you hold, as an AddKeybind with the old key as its Default, and the old gamepad button as its Pad. If it had no gamepad button, pick one. Only the key that opened the old menu goes.
-- Keep all the built-in tabs from the template (Favorites, Layout, Overlays, Logs, Profiles, Sounds, Settings). They replace the old menu's favorites, theme, saved themes, rainbow, background image, icon themes, menu key, menu sounds, config and profile pages, and its settings for a watermark's look or place, so don't port those.
+- Keep every key the script uses for its features, also mouse buttons and keys you hold, as an AddKeybind with the old key as its Default, and the old gamepad button as its Pad. If it had no gamepad button, pick one that VR controllers have too, so not the D-pad. Only the key that opened the old menu goes.
+- Keep all the built-in tabs from the template (Favorites, Layout, Overlays, Logs, Profiles, Sounds, Settings). They replace the old menu's favorites, theme, saved themes, rainbow, background image, icon themes, menu key, menu sounds, config and profile pages, its settings for a watermark's look or place, and its VR or hand version of the menu, so don't port those.
 - Make every sound the script plays in the game, such as a hit sound, an AddSound with the old sound ID as its Default. It replaces the old menu's list of sounds and volume slider for it.
 - Move on-screen counters, watermarks and status text into overlays, notifications into Window:Toast, and useful print() lines into Window:Log.
 - Turn the old menu's sections and group boxes into an AddGroup each, with Open = true unless it was folded.
 - Controls that the old menu only showed for some choice or switch get a Hidden function that does the same. Ones it greyed out get Disabled.
 - Keep the old names, defaults, ranges, increments and options. If the old library had flags, keep the same names.
 - The one exception: combine a minimum and a maximum slider for the same thing into one AddRangeSlider, with the old two defaults as its Default. Make sure the script reads both ends from it.
-- Don't set Mode, Edge, Tabs, TabSize, Theme, PadFocus, PadTabs or any gradient, rainbow, text outline, background image or icon option in CreateWindow: I want the library's default look, and can change all of it in the menu.
+- Don't set Mode, Edge, Tabs, TabSize, Theme, PadFocus, PadTabs or any gradient, rainbow, text outline, background image, icon, stick or VR option in CreateWindow: I want the library's default look, and can change all of it in the menu.
 - Follow every rule in the README's Rules list.
 - If I give the script's link or file below, set AutoLoad in CreateWindow the way the README's "Auto load" section shows, else leave AutoLoad out.
 - If the script calls queue_on_teleport itself to start again, remove that when you set AutoLoad.
@@ -461,7 +463,7 @@ Window:AddOverlay({ Name = "My script", Show = false, Text = function() return i
 
 -- The other built-in tabs, last
 Window:AddLayoutTab() -- drawer or floating window, tab bar, sizes
-Window:AddOverlaysTab() -- show and pin the overlays
+Window:AddOverlaysTab() -- show and pin the overlays, and where they are in VR
 Window:AddLogsTab()
 Window:AddProfilesTab() -- several sets of settings: switch, export, import
 Window:AddSoundsTab() -- pick the sound of each effect
@@ -505,11 +507,13 @@ Mode:SetOptions({ "c", "d" }) -- change a dropdown's options later
 - Load the library with the template's line. Don't paste the library into the script.
 - Every script gets its own `Title`, `FileStore` name and `ToggleKey`. Two scripts with one title replace each other's window. Don't use `\` as the key (Roblox uses it), nor Escape (scripts can't take it over).
 - Add all seven built-in tabs to every script: Favorites before its own tabs, the others after them. Leave one out only if the user asks. Don't build your own theme, menu key, menu size, menu sounds, config, profile or log page, and don't draw your own HUD: use `AddOverlay`.
-- Leave `Mode`, `Edge`, `Tabs`, `TabSize`, `Theme`, `PadFocus`, `PadTabs` and the gradient, rainbow, text outline, background image and icon options out of `CreateWindow` unless the user asks for another look.
+- Leave `Mode`, `Edge`, `Tabs`, `TabSize`, `Theme`, `PadFocus`, `PadTabs` and the gradient, rainbow, text outline, background image and icon options out of `CreateWindow` unless the user asks for another look. Also `BlockSticks`, `IgnoreSticks`, `FloatInVR` and `VROverlays`: the user changes them in the menu.
 - Give every setting a `Flag`, unique in the script. Without one it isn't saved, exported or part of a profile. Flags starting with `ui` belong to the panel.
 - Use one `AddRangeSlider` for a minimum and a maximum of the same thing, not two sliders. In a script that already uses this library, leave an existing pair as it is unless the user agrees: combining it loses both saved values.
 - Read the script's keys, mouse buttons and gamepad buttons only through `AddKeybind`, with `Pressed`, `Released` or `:IsHeld()`, so the user can change them. Don't read them from `UserInputService` or `ContextActionService`.
-- Give every `AddKeybind` a `Pad`, unique in the script. Games use most single buttons, and both would happen, so prefer two together, such as `"ButtonL1+ButtonX"`. For something held while aiming or moving, use one button that fits it, such as `"ButtonL2"`. Not `"DPadDown+ButtonR3"`, which opens the panel, nor `ButtonSelect` and `ButtonStart`, which are Roblox's.
+- Give every `AddKeybind` a `Pad`, unique in the script. Games use most single buttons, and both would happen, so prefer two together, such as `"ButtonL1+ButtonX"`. For something held while aiming or moving, use one button that fits it, such as `"ButtonL2"`. Not `"DPadDown+ButtonR3"`, which opens the panel, nor `ButtonSelect` and `ButtonStart`, which are Roblox's. VR controllers have no D-pad, their triggers (`ButtonL2`, `ButtonR2`) click with the laser, and `"ButtonL3+ButtonR3"` opens the panel there. So don't use the D-pad where another button fits, and for a game that is played in VR, none of these.
+- VR needs nothing from the script: the panel, overlays and messages show there, and the panel keeps the sticks from the game while it is open. Don't draw a menu or HUD on a part or a hand, and don't block the sticks for the menu. Don't put anything of your own into `Window.Gui`: in VR, what shows isn't in it.
+- If a feature needs to know where the player looks, use `workspace.CurrentCamera:GetRenderCFrame()`. In VR, the camera's `CFrame` leaves out the head's movements.
 - Set `AutoLoad` only to a link or file the user gave you: don't make one up. With it, don't call `queue_on_teleport` yourself, or the script runs twice.
 - Leave `Sounds` and `SoundVolume` out of `CreateWindow` unless the user asks for other sounds: don't make up sound IDs.
 - Play the script's own sounds only through `AddSound` and `:Play()`, so the user can change them. Don't create `Sound` objects. As `Default`, use a name from the built-in sounds, or an ID the user or the old script has: don't make one up.
@@ -543,6 +547,7 @@ Mode:SetOptions({ "c", "d" }) -- change a dropdown's options later
 | Input | `AddTextbox` |
 | Keybind | `AddKeybind`: its value is text like `"Ctrl+T"`, `"MouseButton2"` or `"MouseButton3"`, and `Pressed` runs once per press. |
 | Gamepad button | `Pad` of the same `AddKeybind` |
+| VR menu, hand menu, HUD on a part, blocking the sticks while the menu is open | nothing to do: the panel and `AddOverlay` do that in VR |
 | Keybind in hold mode | the same, with `:IsHeld()` in the loop, or `Pressed` and `Released` |
 | Keybind in toggle mode, or a key that switches a feature | `AddKeybind` with `Pressed = function() Switch:Set(not Switch:Get()) end`. Only the key that opened the old menu is replaced by `ToggleKey`; if both used the same key, give `ToggleKey` another one. |
 | Color picker | `AddColorPicker`. There is no transparency: add a slider for it. |
