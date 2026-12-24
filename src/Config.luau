@@ -4,7 +4,7 @@ local HttpService = game:GetService("HttpService")
 
 local Shades = require("./Shades")
 
-local Config = { Version = "1.61.0" }
+local Config = { Version = "1.62.0" }
 
 local function palette(hex: { [string]: string }): { [string]: Color3 }
 	local colors = {}
@@ -91,6 +91,7 @@ Config.Theme = {
 		Scrollbar = 4,
 		Handle = 32,
 		HandleMargin = 12,
+		Dot = 12, -- where the laser points at
 		Mover = 36, -- the bar below the panel in VR
 		MoverLine = Vector2.new(160, 8),
 		BoxFrom = 0.88, -- of its size, a floating window opens from there
@@ -119,6 +120,7 @@ Config.Theme = {
 	PadRepeat = 0.09, -- and then this often
 	PadDeadzone = 0.5,
 	PadDrift = 0.2, -- a stick that moves an overlay counts from here
+	PadScroll = 1200, -- the same for the page, with the right stick
 	PadSpeed = 700, -- pixels a second, for an overlay and a stick pushed all the way
 	ToastTime = 4,
 	ToastMax = 5,

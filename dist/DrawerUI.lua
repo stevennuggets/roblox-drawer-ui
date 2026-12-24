@@ -376,7 +376,7 @@ local Config = (function()
 local HttpService = game:GetService("HttpService")
 
 
-local Config = { Version = "1.61.0" }
+local Config = { Version = "1.62.0" }
 
 local function palette(hex: { [string]: string }): { [string]: Color3 }
 	local colors = {}
@@ -463,6 +463,7 @@ Config.Theme = {
 		Scrollbar = 4,
 		Handle = 32,
 		HandleMargin = 12,
+		Dot = 12, -- where the laser points at
 		Mover = 36, -- the bar below the panel in VR
 		MoverLine = Vector2.new(160, 8),
 		BoxFrom = 0.88, -- of its size, a floating window opens from there
@@ -491,6 +492,7 @@ Config.Theme = {
 	PadRepeat = 0.09, -- and then this often
 	PadDeadzone = 0.5,
 	PadDrift = 0.2, -- a stick that moves an overlay counts from here
+	PadScroll = 1200, -- the same for the page, with the right stick
 	PadSpeed = 700, -- pixels a second, for an overlay and a stick pushed all the way
 	ToastTime = 4,
 	ToastMax = 5,
@@ -1235,6 +1237,7 @@ type Layer = {
 	way: string?, -- nil: the panel's
 	root: Frame,
 	surface: SurfaceGui,
+	dot: Frame, -- Roblox's own is only on its board
 	part: Part?,
 	place: CFrame?, -- of the board, from where the headset's positions count from. It looks away from the player.
 	size: number, -- 1: as large as the panel's
@@ -1489,6 +1492,24 @@ function VR.Board(context: Context): Board
 		for _, layer in layers do
 			draw(layer, camera, passed)
 		end
+		-- The dot is on what the laser stops at. On all of them, if several are there: one could cover the other's.
+		local hits: { [Layer]: number }, nearest = {}, math.huge
+		local function look(layer: Layer)
+			local at, far = aim(layer)
+			local stops = layer.part ~= nil and layer.part.CanQuery and layer.surface.Enabled
+			if stops and at and at.X >= 0 and at.X <= PIXELS.X and at.Y >= 0 and at.Y <= PIXELS.Y then
+				hits[layer], nearest = far, math.min(nearest, far)
+				layer.dot.Position = UDim2.fromOffset(at.X, at.Y)
+			end
+			layer.dot.Visible = false
+		end
+		look(main)
+		for _, layer in layers do
+			look(layer)
+		end
+		for layer, far in hits do
+			layer.dot.Visible = far < nearest + BEHIND
+		end
 		if context.dragging() then
 			local before = pointed
 			if point() ~= before then
@@ -1507,10 +1528,22 @@ function VR.Board(context: Context): Board
 		new.ToolPunchThroughDistance = 1000 -- a click on it doesn't also use the tool in the player's hand
 		new.Parent = context.gui.Parent
 		root.Parent = new
+		local dot, round, edge = Instance.new("Frame"), Instance.new("UICorner"), Instance.new("UIStroke")
+		dot.Name = "Dot"
+		dot.AnchorPoint = Vector2.new(0.5, 0.5)
+		dot.Size = UDim2.fromOffset(Config.Theme.Size.Dot, Config.Theme.Size.Dot)
+		dot.BackgroundColor3 = Color3.fromRGB(0, 220, 90)
+		dot.BorderSizePixel = 0
+		dot.ZIndex = 100
+		dot.Visible = false
+		round.CornerRadius = UDim.new(1, 0)
+		edge.Thickness, edge.Color = 1.5, Color3.new() -- seen on any color
+		round.Parent, edge.Parent, dot.Parent = dot, dot, new
 		return {
 			way = way,
 			root = root,
 			surface = new,
+			dot = dot,
 			part = nil,
 			place = nil,
 			size = 1,
@@ -4939,6 +4972,7 @@ type Context = {
 	arrange: Arrange.Arrange,
 	moving: () -> boolean, -- the laser holds the panel in VR: the sticks tilt it
 	push: (stick: Enum.KeyCode, by: Vector3) -> (),
+	scroll: (by: Vector3) -> (), -- how far the right stick is pushed
 	isOpen: () -> boolean,
 	show: (open: boolean) -> (),
 	floats: () -> boolean, -- it is a window over the game, which goes on being played
@@ -4982,8 +5016,8 @@ local PAD_KEYS = {
 	Enum.KeyCode.DPadLeft,
 	Enum.KeyCode.DPadRight,
 	Enum.KeyCode.Thumbstick1,
-	-- Only kept from the game: the camera, and pressing the sticks
-	Enum.KeyCode.Thumbstick2,
+	Enum.KeyCode.Thumbstick2, -- scrolls. Not if the game has it too: it would turn the camera
+	-- Only kept from the game
 	Enum.KeyCode.ButtonL3,
 	Enum.KeyCode.ButtonR3,
 	-- Only for arranging the overlays, X for favorites and Y where it does something, else they are the game's
@@ -5210,6 +5244,8 @@ function Keys.New(context: Context): Keys
 		local ignored = look.IgnoreSticks and not arranging and not context.asking()
 		if key == Enum.KeyCode.Thumbstick1 then
 			pad.Input(key, false, Vector3.zero) -- until it counts, below: it would go on if a setting changes while it is held
+		elseif key == Enum.KeyCode.Thumbstick2 then
+			context.scroll(Vector3.zero) -- as well
 		end
 		if ofStick and not look.BlockSticks and not arranging and not moving and not context.asking() then
 			if isStick then
@@ -5253,6 +5289,9 @@ function Keys.New(context: Context): Keys
 		if moving and isStick then
 			context.push(key, input.Position)
 			return Enum.ContextActionResult.Sink
+		end
+		if key == Enum.KeyCode.Thumbstick2 and not ignored and not recording and not context.asking() then
+			context.scroll(input.Position)
 		end
 		if recording or (ofStick and (ignored or key ~= Enum.KeyCode.Thumbstick1)) then
 			return Enum.ContextActionResult.Sink
@@ -8137,7 +8176,7 @@ function BuiltinTabs.Settings(
 		})
 		add("AddToggle", "IgnoreSticks", {
 			Name = "Disable the sticks in this menu",
-			Info = "They don't move over the controls. Use the D-pad instead. In VR, use the laser: hold the trigger and drag to scroll.",
+			Info = "They don't move over the controls or scroll. Use the D-pad instead. In VR, use the laser: hold the trigger and drag to scroll.",
 		})
 	end
 	add("AddToggle", "FloatInVR", {
@@ -8173,6 +8212,7 @@ local Controller = (function()
 local ContentProvider = game:GetService("ContentProvider")
 local CoreGui = game:GetService("CoreGui")
 local GuiService = game:GetService("GuiService")
+local RunService = game:GetService("RunService")
 local TextService = game:GetService("TextService")
 local TweenService = game:GetService("TweenService")
 local UserInputService = game:GetService("UserInputService")
@@ -9275,6 +9315,39 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		end
 		return found
 	end
+	-- The right stick scrolls what the laser or the mouse is on, or the page
+	local mouseAt = Vector3.zero
+	local scrollBy = Vector2.zero
+	local scrolling: RBXScriptConnection? = nil
+	local function stopScroll()
+		scrollBy = Vector2.zero
+		if scrolling then
+			scrolling:Disconnect()
+			scrolling = nil
+		end
+	end
+	local function scrollStick(push: Vector3)
+		if push.Magnitude < Theme.PadDrift or not isOpen then
+			stopScroll()
+			return
+		end
+		scrollBy = if math.abs(push.X) > math.abs(push.Y) then Vector2.new(push.X, 0) else Vector2.new(0, -push.Y)
+		scrolling = scrolling or RunService.RenderStepped:Connect(function(seconds)
+			local axis = if scrollBy.X ~= 0 then Vector2.xAxis else Vector2.yAxis
+			local middle = scroll.AbsolutePosition + scroll.AbsoluteSize / 2
+			local focused = pad.Focused()
+			local point = if board.Floats() then board.Aim() else mouseAt
+			if focused and not VR.On() then -- in its column. It may be scrolled out of sight itself
+				point = Vector3.new(focused.AbsolutePosition.X + focused.AbsoluteSize.X / 2, middle.Y, 0)
+			end
+			local list = (if point then listAt(drawer, point, axis) else nil) or listAt(drawer, Vector3.new(middle.X, middle.Y, 0), axis)
+			if list and not drag then
+				local most = list.AbsoluteCanvasSize - list.AbsoluteWindowSize
+				local to = list.CanvasPosition + scrollBy * scrollBy.Magnitude * Theme.PadScroll * seconds
+				list.CanvasPosition = Vector2.new(math.clamp(to.X, 0, math.max(0, most.X)), math.clamp(to.Y, 0, math.max(0, most.Y)))
+			end
+		end)
+	end
 	-- In VR there is no wheel, and Roblox only scrolls with a finger: hold the trigger, and the page follows the laser
 	local pulledAt = 0
 	local function startPull(input: InputObject)
@@ -9821,6 +9894,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		local hold = isOpen and not board.Folded()
 		if hold ~= holding then
 			holding = hold
+			stopScroll() -- the stick isn't heard any more
 			holdCursor(hold)
 			keys.Hold(hold)
 		end
@@ -9956,6 +10030,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		arrange = arrange,
 		moving = board.Held,
 		push = board.Push,
+		scroll = scrollStick,
 		isOpen = function()
 			return isOpen and not board.Folded()
 		end,
@@ -10164,6 +10239,9 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 			end
 		end),
 		UserInputService.InputChanged:Connect(function(input)
+			if input.UserInputType == Enum.UserInputType.MouseMovement then
+				mouseAt = input.Position
+			end
 			if drag and not board.Floats() and isDragInput(input, Enum.UserInputType.MouseMovement) then
 				drag.move(input.Position)
 			elseif input.UserInputType == Enum.UserInputType.MouseWheel and isOpen and hovered and columns() then

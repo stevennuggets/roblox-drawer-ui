@@ -223,6 +223,29 @@ h.test(function()
 	is(push(left, 1), "Sink", "a question needs an answer")
 	W:Destroy()
 
+	-- the right stick scrolls, without VR too
+	W = run([[local W = DrawerUI:CreateWindow({ Title = "sticks", Store = false }) W:AddTab({ Name = "t" }):AddToggle({ Name = "x" }) W:AddSettingsTab() return W]])
+	W:Open()
+	local page = root:find("DrawerUI_sticks"):find("Scroll")
+	page.fake.AbsoluteSize, page.fake.AbsoluteWindowSize, page.fake.AbsoluteCanvasSize = roblox.Vector2.new(300, 700), roblox.Vector2.new(300, 700), roblox.Vector2.new(300, 1700)
+	root:find("DrawerUI_sticks"):find("Drawer").fake.AbsoluteSize = roblox.Vector2.new(300, 700)
+	local function down(y)
+		return bound["DrawerUI/sticks/Panel"].fn("", Enum.UserInputState.Change, { KeyCode = right, Position = roblox.Vector3.new(0, y, 0), UserInputType = Enum.UserInputType.Gamepad1 }).Name
+	end
+	down(0)
+	down(-1)
+	h.frame:Fire(0.1)
+	is(math.round(page.CanvasPosition.Y), 120, "the right stick scrolls")
+	down(-0.1)
+	h.frame:Fire(0.1)
+	is(math.round(page.CanvasPosition.Y), 120, "a drifting one doesn't")
+	down(-1)
+	W:Set("uiBlockSticks", false) -- while it is pushed
+	is(down(-1), "Pass", "with the game: only the camera")
+	h.frame:Fire(0.1)
+	is(math.round(page.CanvasPosition.Y), 120, "as it would do both")
+	W:Destroy()
+
 	-- the other way around: not in the panel
 	W = run([[local W = DrawerUI:CreateWindow({ Title = "sticks", Store = false }) local T = W:AddTab({ Name = "t" })
 		T:AddSlider({ Name = "s", Min = 0, Max = 1000, Flag = "s" }) W:AddSettingsTab() return W]])

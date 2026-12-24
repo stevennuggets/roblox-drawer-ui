@@ -150,6 +150,7 @@ type Layer = {
 	way: string?, -- nil: the panel's
 	root: Frame,
 	surface: SurfaceGui,
+	dot: Frame, -- Roblox's own is only on its board
 	part: Part?,
 	place: CFrame?, -- of the board, from where the headset's positions count from. It looks away from the player.
 	size: number, -- 1: as large as the panel's
@@ -404,6 +405,24 @@ function VR.Board(context: Context): Board
 		for _, layer in layers do
 			draw(layer, camera, passed)
 		end
+		-- The dot is on what the laser stops at. On all of them, if several are there: one could cover the other's.
+		local hits: { [Layer]: number }, nearest = {}, math.huge
+		local function look(layer: Layer)
+			local at, far = aim(layer)
+			local stops = layer.part ~= nil and layer.part.CanQuery and layer.surface.Enabled
+			if stops and at and at.X >= 0 and at.X <= PIXELS.X and at.Y >= 0 and at.Y <= PIXELS.Y then
+				hits[layer], nearest = far, math.min(nearest, far)
+				layer.dot.Position = UDim2.fromOffset(at.X, at.Y)
+			end
+			layer.dot.Visible = false
+		end
+		look(main)
+		for _, layer in layers do
+			look(layer)
+		end
+		for layer, far in hits do
+			layer.dot.Visible = far < nearest + BEHIND
+		end
 		if context.dragging() then
 			local before = pointed
 			if point() ~= before then
@@ -422,10 +441,22 @@ function VR.Board(context: Context): Board
 		new.ToolPunchThroughDistance = 1000 -- a click on it doesn't also use the tool in the player's hand
 		new.Parent = context.gui.Parent
 		root.Parent = new
+		local dot, round, edge = Instance.new("Frame"), Instance.new("UICorner"), Instance.new("UIStroke")
+		dot.Name = "Dot"
+		dot.AnchorPoint = Vector2.new(0.5, 0.5)
+		dot.Size = UDim2.fromOffset(Config.Theme.Size.Dot, Config.Theme.Size.Dot)
+		dot.BackgroundColor3 = Color3.fromRGB(0, 220, 90)
+		dot.BorderSizePixel = 0
+		dot.ZIndex = 100
+		dot.Visible = false
+		round.CornerRadius = UDim.new(1, 0)
+		edge.Thickness, edge.Color = 1.5, Color3.new() -- seen on any color
+		round.Parent, edge.Parent, dot.Parent = dot, dot, new
 		return {
 			way = way,
 			root = root,
 			surface = new,
+			dot = dot,
 			part = nil,
 			place = nil,
 			size = 1,

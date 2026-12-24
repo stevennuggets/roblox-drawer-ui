@@ -36,6 +36,7 @@ export type Context = {
 	arrange: Arrange.Arrange,
 	moving: () -> boolean, -- the laser holds the panel in VR: the sticks tilt it
 	push: (stick: Enum.KeyCode, by: Vector3) -> (),
+	scroll: (by: Vector3) -> (), -- how far the right stick is pushed
 	isOpen: () -> boolean,
 	show: (open: boolean) -> (),
 	floats: () -> boolean, -- it is a window over the game, which goes on being played
@@ -79,8 +80,8 @@ local PAD_KEYS = {
 	Enum.KeyCode.DPadLeft,
 	Enum.KeyCode.DPadRight,
 	Enum.KeyCode.Thumbstick1,
-	-- Only kept from the game: the camera, and pressing the sticks
-	Enum.KeyCode.Thumbstick2,
+	Enum.KeyCode.Thumbstick2, -- scrolls. Not if the game has it too: it would turn the camera
+	-- Only kept from the game
 	Enum.KeyCode.ButtonL3,
 	Enum.KeyCode.ButtonR3,
 	-- Only for arranging the overlays, X for favorites and Y where it does something, else they are the game's
@@ -307,6 +308,8 @@ function Keys.New(context: Context): Keys
 		local ignored = look.IgnoreSticks and not arranging and not context.asking()
 		if key == Enum.KeyCode.Thumbstick1 then
 			pad.Input(key, false, Vector3.zero) -- until it counts, below: it would go on if a setting changes while it is held
+		elseif key == Enum.KeyCode.Thumbstick2 then
+			context.scroll(Vector3.zero) -- as well
 		end
 		if ofStick and not look.BlockSticks and not arranging and not moving and not context.asking() then
 			if isStick then
@@ -350,6 +353,9 @@ function Keys.New(context: Context): Keys
 		if moving and isStick then
 			context.push(key, input.Position)
 			return Enum.ContextActionResult.Sink
+		end
+		if key == Enum.KeyCode.Thumbstick2 and not ignored and not recording and not context.asking() then
+			context.scroll(input.Position)
 		end
 		if recording or (ofStick and (ignored or key ~= Enum.KeyCode.Thumbstick1)) then
 			return Enum.ContextActionResult.Sink

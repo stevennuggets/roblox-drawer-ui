@@ -3,6 +3,7 @@
 local ContentProvider = game:GetService("ContentProvider")
 local CoreGui = game:GetService("CoreGui")
 local GuiService = game:GetService("GuiService")
+local RunService = game:GetService("RunService")
 local TextService = game:GetService("TextService")
 local TweenService = game:GetService("TweenService")
 local UserInputService = game:GetService("UserInputService")
@@ -1124,6 +1125,39 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		end
 		return found
 	end
+	-- The right stick scrolls what the laser or the mouse is on, or the page
+	local mouseAt = Vector3.zero
+	local scrollBy = Vector2.zero
+	local scrolling: RBXScriptConnection? = nil
+	local function stopScroll()
+		scrollBy = Vector2.zero
+		if scrolling then
+			scrolling:Disconnect()
+			scrolling = nil
+		end
+	end
+	local function scrollStick(push: Vector3)
+		if push.Magnitude < Theme.PadDrift or not isOpen then
+			stopScroll()
+			return
+		end
+		scrollBy = if math.abs(push.X) > math.abs(push.Y) then Vector2.new(push.X, 0) else Vector2.new(0, -push.Y)
+		scrolling = scrolling or RunService.RenderStepped:Connect(function(seconds)
+			local axis = if scrollBy.X ~= 0 then Vector2.xAxis else Vector2.yAxis
+			local middle = scroll.AbsolutePosition + scroll.AbsoluteSize / 2
+			local focused = pad.Focused()
+			local point = if board.Floats() then board.Aim() else mouseAt
+			if focused and not VR.On() then -- in its column. It may be scrolled out of sight itself
+				point = Vector3.new(focused.AbsolutePosition.X + focused.AbsoluteSize.X / 2, middle.Y, 0)
+			end
+			local list = (if point then listAt(drawer, point, axis) else nil) or listAt(drawer, Vector3.new(middle.X, middle.Y, 0), axis)
+			if list and not drag then
+				local most = list.AbsoluteCanvasSize - list.AbsoluteWindowSize
+				local to = list.CanvasPosition + scrollBy * scrollBy.Magnitude * Theme.PadScroll * seconds
+				list.CanvasPosition = Vector2.new(math.clamp(to.X, 0, math.max(0, most.X)), math.clamp(to.Y, 0, math.max(0, most.Y)))
+			end
+		end)
+	end
 	-- In VR there is no wheel, and Roblox only scrolls with a finger: hold the trigger, and the page follows the laser
 	local pulledAt = 0
 	local function startPull(input: InputObject)
@@ -1670,6 +1704,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		local hold = isOpen and not board.Folded()
 		if hold ~= holding then
 			holding = hold
+			stopScroll() -- the stick isn't heard any more
 			holdCursor(hold)
 			keys.Hold(hold)
 		end
@@ -1805,6 +1840,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		arrange = arrange,
 		moving = board.Held,
 		push = board.Push,
+		scroll = scrollStick,
 		isOpen = function()
 			return isOpen and not board.Folded()
 		end,
@@ -2013,6 +2049,9 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 			end
 		end),
 		UserInputService.InputChanged:Connect(function(input)
+			if input.UserInputType == Enum.UserInputType.MouseMovement then
+				mouseAt = input.Position
+			end
 			if drag and not board.Floats() and isDragInput(input, Enum.UserInputType.MouseMovement) then
 				drag.move(input.Position)
 			elseif input.UserInputType == Enum.UserInputType.MouseWheel and isOpen and hovered and columns() then
