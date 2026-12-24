@@ -566,6 +566,20 @@ h.test(function()
 	camera.HeadScale, beam.Range = 2, 50
 	frames(1)
 	is(math.abs(beam.Range - far * 2) < 0.01, true, "also for a player of another size")
+	-- a game lends its camera to the gun until the next frame, when clicks are looked for
+	local usual, seen = camera.CFrame, camera.CFrame:ToObjectSpace(board.CFrame)
+	local function stands(origin) local now = origin:ToObjectSpace(board.CFrame) return near(now.Position, seen.Position) and near(now.LookVector, seen.LookVector) and near(now.UpVector, seen.UpVector) end
+	camera.CFrame = usual * CF.new(3, 1, -2) * CF.Angles(0, 0.5, 0)
+	is(stands(camera.CFrame), false, "the camera is away")
+	h.beat:Fire(0.02)
+	is(stands(camera.CFrame), true, "the board went along, so the laser hits the same spot")
+	local eyes = vr.hands.Head
+	camera.HeadLocked, camera.CFrame = false, usual * (eyes.Rotation + eyes.Position * 2)
+	h.beat:Fire(0.02)
+	is(stands(usual), true, "also if the game adds the head's movements itself")
+	camera.HeadLocked, camera.CFrame = true, usual
+	frames(1)
+	is(stands(usual), true, "and it is drawn where it was")
 	camera.HeadScale, beam.Range = 1, 50
 	is(`{dot.Visible} {math.round(dot.Position.X.Offset)} {math.round(dot.Position.Y.Offset)}`, "true 750 300", "a dot where the laser points at")
 	vr.hands.RightHand = CF.new(1, 5, 0) * CF.Angles(0, math.pi, 0)
@@ -591,6 +605,7 @@ h.test(function()
 	click(setting:find("Separate from Roblox's menus"))
 	is(`{root:find("DrawerUI_v_VR")} {root:find("DrawerUI_v_VR_View")} {camera:find("DrawerUI_v_VR_View")} {camera:find("DrawerUI_v_VR")} {screen:find("Drawer") ~= nil} {screen:find("Clock") ~= nil}`, "nil nil nil nil true true", "switched off: all is on Roblox's board")
 	is(theirs.Enabled, true, "with Roblox's dot")
+	h.beat:Fire(0.02)
 	folder:Destroy()
 	is(W:IsOpen(), true, "still open")
 	own = screen

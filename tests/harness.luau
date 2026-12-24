@@ -158,7 +158,7 @@ vr.hands, vr.GuiInputUserCFrame = {}, roblox.Enum.UserCFrame.RightHand
 vr.GetUserCFrame = function(self, which) return self.hands[which.Name] or roblox.CFrame.new() end
 vr.GetUserCFrameEnabled = function(self, which) return self.hands[which.Name] ~= nil end
 vr.GetPropertyChangedSignal = function() return vr.changed end
-local run_ = { RenderStepped = signal(), steps = {} }
+local run_ = { RenderStepped = signal(), Heartbeat = signal(), steps = {} }
 function run_.BindToRenderStep(self, name, _, fn) assert(not self.steps[name], name) self.steps[name] = self.RenderStepped:Connect(fn) end
 function run_.UnbindFromRenderStep(self, name) self.steps[name]:Disconnect() self.steps[name] = nil end
 local chat = { IsFocused = false } -- Roblox's own chat box
@@ -285,6 +285,6 @@ local function test(body)
 end
 
 return {
-	env = env, services = services, root = root, bound = bound, input = input, gui = gui, frame = run_.RenderStepped, files = files, printed = printed,
+	env = env, services = services, root = root, bound = bound, input = input, gui = gui, frame = run_.RenderStepped, beat = run_.Heartbeat, files = files, printed = printed,
 	loudness = loudness, played = played, chat = chat, vr = vr, camera = camera, steps = run_.steps, signal = signal, genv = genv, run = run, key = key, click = click, open = open, within = within, hintsIn = hintsIn, is = is, test = test,
 }

@@ -376,7 +376,7 @@ local Config = (function()
 local HttpService = game:GetService("HttpService")
 
 
-local Config = { Version = "1.63.0" }
+local Config = { Version = "1.63.1" }
 
 local function palette(hex: { [string]: string }): { [string]: Color3 }
 	local colors = {}
@@ -1251,6 +1251,7 @@ type Layer = {
 	dot: Frame, -- Roblox's own doesn't follow the laser there
 	part: Part?,
 	place: CFrame?, -- of the board, from where the headset's positions count from. It looks away from the player.
+	stands: CFrame?, -- the board as it is drawn, from there
 	size: number, -- 1: as large as the panel's
 	following: boolean,
 	fixed: number, -- 0 to 1: how far it is on its way to the view or the hand
@@ -1265,6 +1266,7 @@ function VR.Board(context: Context): Board
 	local told = false -- by Roblox. Else the menu button is all there is to go by.
 	local pressedAt = 0
 	local connections: { RBXScriptConnection } = {}
+	local following: RBXScriptConnection? = nil
 	local panel: Layer? = nil
 	local layers: { [string]: Layer } = {} -- the overlays', by way
 	local arranging = false
@@ -1388,6 +1390,33 @@ function VR.Board(context: Context): Board
 		return at:Lerp(to, 1 - math.exp(-20 * passed)) -- a hand shakes
 	end
 
+	-- Where the headset's positions count from, in the game
+	local function originOf(camera: Camera): CFrame
+		if camera.HeadLocked then
+			return camera.CFrame
+		end
+		local head = VRService:GetUserCFrame(Enum.UserCFrame.Head) -- the game adds its movements itself
+		return camera.CFrame * (head.Rotation + head.Position * camera.HeadScale):Inverse()
+	end
+	-- Roblox finds out what a click hits before the next frame is drawn. A game may have moved its camera until then, for
+	-- example to the gun, and the laser with it: then the boards go along, or the click would land next to the dot.
+	local function follow()
+		local camera = workspace.CurrentCamera
+		if not camera then
+			return
+		end
+		local origin = originOf(camera)
+		local function move(layer: Layer?)
+			if layer and layer.part and layer.stands then
+				layer.part.CFrame = origin * layer.stands
+			end
+		end
+		move(panel)
+		for _, layer in layers do
+			move(layer)
+		end
+	end
+
 	local function draw(layer: Layer, camera: Camera, passed: number)
 		local gui = layer.surface
 		gui.Parent = context.gui.Parent
@@ -1407,10 +1436,7 @@ function VR.Board(context: Context): Board
 			head = CFrame.new(head.Position) * CFrame.Angles(0, turn, 0)
 		end
 		local scale = camera.HeadScale
-		local origin = camera.CFrame
-		if not camera.HeadLocked then -- the game adds the head's movements itself
-			origin *= (real.Rotation + real.Position * scale):Inverse()
-		end
+		local origin = originOf(camera)
 
 		local kept: { number }? = context.worn[how]
 		if solid then
@@ -1505,6 +1531,7 @@ function VR.Board(context: Context): Board
 			-- Out of sight while Roblox's keyboard is up, as Roblox does with its own board: the keyboard is behind it
 			* CFrame.new(0, if typing then -1e4 else 0, -THICK / 2)
 			* CFrame.Angles(0, math.pi, 0)
+		layer.stands = origin:ToObjectSpace(board.CFrame)
 	end
 	-- Roblox measures its laser at another time of the frame, when the camera can be somewhere else. Then it goes through
 	-- the board, and its dot hangs somewhere behind, and shows through it. far: where the board is, in studs
@@ -1639,8 +1666,12 @@ function VR.Board(context: Context): Board
 			panel = newLayer(context.root, nil)
 			-- After everything that moves the camera, or it would shake, and after Roblox's laser: it was done at 5000
 			RunService:BindToRenderStep(step, 5000, update)
+			following = RunService.Heartbeat:Connect(follow)
 		else
 			RunService:UnbindFromRenderStep(step)
+			if following then
+				following:Disconnect()
+			end
 			stopLaser(nil)
 			endMotion()
 			context.root.Parent = context.gui
