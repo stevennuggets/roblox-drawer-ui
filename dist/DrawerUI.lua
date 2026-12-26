@@ -376,7 +376,7 @@ local Config = (function()
 local HttpService = game:GetService("HttpService")
 
 
-local Config = { Version = "1.76.1" }
+local Config = { Version = "1.77.0" }
 
 local function palette(hex: { [string]: string }): { [string]: Color3 }
 	local colors = {}
@@ -542,6 +542,7 @@ type Saved = {
 	sections: { [string]: boolean }, -- open or collapsed, by tab name, or "tab/group"
 	favorites: { [string]: boolean }, -- by "tab/control" or "tab/group/control"
 	worn: { [string]: { number } }, -- in VR, where the user put the panel, and the overlays on a hand or arm. See VR.Context
+	sides: { [string]: string }, -- in VR, the tab picked for the window at each side, see Dashboard.luau
 	profile: string, -- the one in use
 	profiles: { [string]: { [string]: any } }, -- the values of the script's own controls, by flag
 }
@@ -729,6 +730,12 @@ function Config.CleanSaved(raw: any): Saved
 			worn[way] = table.clone(numbers)
 		end
 	end
+	local sides: { [string]: string } = {}
+	for way, tab in if type(saved.sides) == "table" then saved.sides else {} do
+		if type(way) == "string" and type(tab) == "string" then
+			sides[way] = tab
+		end
+	end
 	local spots = if type(saved.vrSpots) == "table" then saved.vrSpots else {}
 	local profiles: { [string]: { [string]: any } } = {}
 	for name, values in if type(saved.profiles) == "table" then saved.profiles else {} do
@@ -754,6 +761,7 @@ function Config.CleanSaved(raw: any): Saved
 		overlays = overlays,
 		overlayLook = overlayLook,
 		vrOverlays = vrOverlays,
+		sides = sides,
 		worn = worn,
 		sections = switches(saved.sections),
 		favorites = switches(saved.favorites),
@@ -1163,8 +1171,10 @@ type Context = {
 	root: Frame, -- what is in it, and goes to the board of its own
 	solid: () -> boolean, -- there is something to click on that board
 	wide: () -> boolean, -- it is VR.Wide times as large, around the same middle: for a window, which can go past the root
-	-- There is something at that point of the board of VR.Keyboard or VR.Bar. Else the laser goes on
+	-- There is something at that point of the board of VR.Keyboard, or of one that hangs on the panel. Else the laser goes on
 	on: (way: string, at: Vector3) -> boolean,
+	shows: (way: string) -> boolean, -- one that hangs on the panel
+	window: () -> (Vector2, Vector2), -- where the panel is on its board, and how large, in pixels
 	covers: (at: Vector3) -> boolean, -- while it is, whether there is something at that point. Else the laser goes on
 	how: () -> string, -- one of VR.Ways: where it is while there is not. That is for the messages.
 	size: (key: string) -> number, -- HandSize or ArmSize, in percent of the board in front of the player
@@ -1213,6 +1223,7 @@ type Board = {
 	Push: (stick: Enum.KeyCode, by: Vector3) -> (), -- while it does
 	Home: () -> (), -- in front of the player again, and following when they look away
 	At: (input: InputObject) -> Vector3, -- where it is, as AbsolutePosition counts
+	Pointed: () -> string?, -- the way of the board that At is on. nil: the panel's
 	Destroy: () -> (),
 }
 
@@ -1224,12 +1235,13 @@ local SIZE = Vector2.new(2.5, 1.875)
 local DISTANCE = 2.3
 local PIXELS = Vector2.new(1024, 768)
 VR.Wide = 2
-VR.Keyboard, VR.Bar = "Keyboard", "Bar" -- the ways of the boards for Keyboard.luau and Dashboard.luau
+VR.Keyboard = "Keyboard" -- the way of the board for Keyboard.luau
 -- Below the panel and nearer, leaning back to be looked down at
-local BELOW: { [string]: CFrame } = {
-	[VR.Keyboard] = CFrame.new(0, -0.8, -1.7) * CFrame.Angles(math.rad(-25), 0, 0),
-	[VR.Bar] = CFrame.new(0, -1.15, -1.9) * CFrame.Angles(math.rad(-30), 0, 0),
-}
+local KEYS_AT = CFrame.new(0, -0.8, -1.7) * CFrame.Angles(math.rad(-25), 0, 0)
+-- Those for Dashboard.luau hang on the panel and go where it goes: a window on each side, and a bar below
+VR.Left, VR.Right, VR.Bar = "SideLeft", "SideRight", "Bar"
+local HANGS: { [string]: boolean } = { [VR.Left] = true, [VR.Right] = true, [VR.Bar] = true }
+local SIDE_GAP = 0.06 -- studs
 local BEHIND = 0.05 -- the overlays are that much farther away than the panel, which has to be in front
 local THICK = 0.05
 local LOST = 10 -- farther away than this, what stays in the game comes back when the panel opens
@@ -1332,6 +1344,7 @@ function VR.Board(context: Context): Board
 	local stretch: ((left: Vector3, right: Vector3) -> ())? = nil
 	local growing: number? = nil -- a size without rounding, while that changes
 	local pointed = Vector3.zero
+	local pointer: Layer? = nil -- the board that is on
 	local motion: Motion? = nil
 	local moved, opens = 0, false -- how far that is, and which way
 	local step = `{context.gui.Name}/Board`
@@ -1363,6 +1376,23 @@ function VR.Board(context: Context): Board
 		end
 	end))
 
+	-- Like three monitors: each side one is turned to a player who sits in front of the middle one
+	local function hang(way: string, main: CFrame, factor: number): CFrame
+		local size, stud = Config.Theme.Size, SIZE.X / PIXELS.X
+		local from, large = context.window()
+		local at = (from + large / 2 - PIXELS * factor / 2) * stud
+		local half = large / 2 * stud
+		local middle = main * CFrame.new(at.X, -at.Y, 0)
+		if way == VR.Bar then -- past what moves the panel
+			local under = size.Mover + Config.Theme.Space.Small + size.Dashboard.Y / 2
+			return middle * CFrame.new(0, -half.Y - under * stud, 0.05) * CFrame.Angles(math.rad(-15), 0, 0)
+		end
+		local side = if way == VR.Left then -1 else 1
+		local turn = math.clamp(2 * math.atan(half.X / DISTANCE), math.rad(20), math.rad(60))
+		local arm = CFrame.new(side * (half.X + SIDE_GAP / 2), 0, 0)
+		return middle * arm * CFrame.Angles(0, -side * turn, 0) * arm
+	end
+
 	-- What the laser points at, and how far away that is. Roblox tells positions on the screen, which there is none of here.
 	local function aim(layer: Layer, by: Enum.UserCFrame?): (Vector3?, number)
 		local place = layer.place
@@ -1378,9 +1408,19 @@ function VR.Board(context: Context): Board
 		end
 		return nil, math.huge
 	end
+	-- On the panel or a window beside it. What is dragged stays on the one it is on.
 	local function point(): Vector3
 		if panel then
-			pointed = aim(panel) or pointed
+			if not context.dragging() then
+				pointer = panel
+				for way, layer in layers do
+					local at = if HANGS[way] then aim(layer) else nil
+					if at and context.on(way, at) then
+						pointer = layer
+					end
+				end
+			end
+			pointed = aim(pointer or panel) or pointed
 		end
 		return pointed
 	end
@@ -1489,8 +1529,8 @@ function VR.Board(context: Context): Board
 			how = "View"
 		end
 		local head = real
-		local below: CFrame? = BELOW[how]
-		if below or how == "Away" or how == "Front" or how == "World" then -- upright, whichever way the head is tilted
+		local isKeyboard, hangs = how == VR.Keyboard, HANGS[how] == true
+		if isKeyboard or how == "Away" or how == "Front" or how == "World" then -- upright, whichever way the head is tilted
 			local _, turn = head:ToOrientation()
 			head = CFrame.new(head.Position) * CFrame.Angles(0, turn, 0)
 		end
@@ -1501,7 +1541,7 @@ function VR.Board(context: Context): Board
 		if solid then
 			kept = if context.open() then context.worn.Panel else nil
 		end
-		local home = head * (if below then below elseif kept and not worn then placeOf(kept) else CFrame.new(0, 0, -DISTANCE - (if isPanel then 0 else BEHIND)))
+		local home = head * (if isKeyboard then KEYS_AT elseif kept and not worn then placeOf(kept) else CFrame.new(0, 0, -DISTANCE - (if isPanel then 0 else BEHIND)))
 		local at = layer.place or home
 		if how == "World" and layer.spot then
 			local from = origin:ToObjectSpace(layer.spot)
@@ -1519,6 +1559,8 @@ function VR.Board(context: Context): Board
 		local grabbed = layer.grabbed
 		if isPanel and held then
 			at = carry(held, at, head, passed)
+		elseif hangs and panel and panel.place then
+			at = hang(how, panel.place, panel.factor)
 		elseif grabbed then
 			at = VRService:GetUserCFrame(grabber(how)) * grabbed
 			context.worn[how] = numbersOf(if worn
@@ -1527,7 +1569,7 @@ function VR.Board(context: Context): Board
 			layer.fixed, layer.spot = 1, nil
 		elseif how == "Smooth" then
 			at = at:Lerp(home, 1 - math.exp(-6 * passed))
-		elseif (how == "Away" or below) and not (solid and kept) and not (isPanel and motion) then
+		elseif (how == "Away" or isKeyboard) and not (solid and kept) and not (isPanel and motion) then
 			local off = (at.Position - home.Position).Magnitude
 			layer.following = off > LAG or (layer.following and off > 0.05)
 			if layer.following and not (isPanel and context.dragging()) then
@@ -1555,7 +1597,10 @@ function VR.Board(context: Context): Board
 		end
 		local waited = layer.shown > 0 or layer.faced >= look.LookDelay -- turned back while it fades out: no need to wait again
 		local shows = not worn or (layer.seen and waited) or not look.LookToShow or (arranging and not isPanel)
-		local by = if worn and not context.still() then math.min(passed, 1 / 30) / Config.Theme.BoardFades else 1
+		if hangs then
+			shows = context.shows(how)
+		end
+		local by = if (worn or hangs) and not context.still() then math.min(passed, 1 / 30) / Config.Theme.BoardFades else 1
 		layer.shown = math.clamp(layer.shown + (if shows then by else -by), 0, 1)
 		gui.Enabled = context.gui.Enabled and layer.shown > 0
 		layer.fader.GroupTransparency = 1 - layer.shown
@@ -1578,7 +1623,7 @@ function VR.Board(context: Context): Board
 		end
 		assert(board)
 		-- The laser goes by what can be found by a ray, and so may the game's weapons
-		board.CanQuery = if isPanel then context.solid() and not arranging else arranging or below ~= nil
+		board.CanQuery = if isPanel then context.solid() and not arranging else arranging or isKeyboard or hangs
 		local shown, large = at, layer.size
 		if isPanel and motion then
 			local part = motion.run(moved)
@@ -1589,7 +1634,7 @@ function VR.Board(context: Context): Board
 				large *= math.max(part, 0.01)
 			end
 		end
-		local factor = if isPanel and context.wide() then VR.Wide else 1
+		local factor = if (isPanel or how == VR.Left or how == VR.Right) and context.wide() then VR.Wide else 1
 		if layer.factor ~= factor then
 			layer.factor = factor
 			gui.CanvasSize = PIXELS * factor
@@ -1660,9 +1705,9 @@ function VR.Board(context: Context): Board
 		local function touch(layer: Layer)
 			local at, far = aim(layer)
 			local part, size = layer.part, PIXELS * layer.factor
-			local past = layer.factor > 1 and not (at and context.covers(at)) and not context.dragging()
-			if part and (past or (layer.way and BELOW[layer.way] and not (at and context.on(layer.way, at)))) then
-				part.CanQuery = false -- next to the window, the keyboard or the bar it isn't in the way of the game
+			local past = layer == main and layer.factor > 1 and not (at and context.covers(at)) and not context.dragging()
+			if part and (past or (layer.way and (layer.way == VR.Keyboard or HANGS[layer.way]) and not (at and context.on(layer.way, at)))) then
+				part.CanQuery = false -- next to a window, the keyboard or the bar it isn't in the way of the game
 			end
 			local stops = part ~= nil and part.CanQuery and layer.surface.Enabled
 			if stops and at and at.X >= 0 and at.X <= size.X and at.Y >= 0 and at.Y <= size.Y then
@@ -1685,11 +1730,9 @@ function VR.Board(context: Context): Board
 				stretch(left, right)
 			end
 		end
-		if context.dragging() then
-			local before = pointed
-			if point() ~= before then
-				context.drag(pointed)
-			end
+		local before = pointed
+		if point() ~= before and context.dragging() then -- always, so that a drag starts on the board it is on
+			context.drag(pointed)
 		end
 	end
 
@@ -1778,7 +1821,7 @@ function VR.Board(context: Context): Board
 			end
 			if panel then
 				remove(panel)
-				panel = nil
+				panel, pointer = nil, nil
 			end
 		end
 		context.changed()
@@ -1924,6 +1967,10 @@ function VR.Board(context: Context): Board
 		end,
 		At = function(input)
 			return if panel then point() else input.Position
+		end,
+		Pointed = function()
+			point()
+			return if pointer then pointer.way else nil
 		end,
 		Destroy = function()
 			for _, connection in connections do
@@ -3195,9 +3242,41 @@ function Builder.Dashboard(): Dashboard
 		Size = UDim2.fromOffset(Size.Dashboard.X, Size.Dashboard.Y),
 		BackgroundTransparency = 0,
 		BackgroundColor3 = "Background",
-		Visible = false,
 	}, { corner(4), border(), padding(Space.Small, Space.Row * 2), time, date, close })
 	return { Frame = whole, Time = time, Date = date, Close = close }
+end
+
+-- A window beside the menu in VR, for one more tab
+type Side = { Frame: TextButton, Scale: UIScale, Title: TextLabel, Back: TextButton, Next: TextButton, List: ScrollingFrame }
+
+function Builder.Side(): Side
+	local back, next_ = windowButton("Back", "◀"), windowButton("Next", "▶")
+	back.AnchorPoint, back.Position = Vector2.new(0, 0.5), UDim2.new(0, Space.Page, 0.5, 0)
+	next_.AnchorPoint, next_.Position = Vector2.new(1, 0.5), UDim2.new(1, -Space.Page, 0.5, 0)
+	local besides = (Size.CloseButton + Space.Page * 2) * 2
+	local title = label({
+		Name = "Title",
+		AnchorPoint = Vector2.new(0.5, 0),
+		Position = UDim2.fromScale(0.5, 0),
+		Size = UDim2.new(1, -besides, 1, 0),
+		Font = Theme.FontBold,
+		TextSize = Theme.TextSize.Title,
+		TextXAlignment = Enum.TextXAlignment.Center,
+		TextTruncate = Enum.TextTruncate.AtEnd,
+		Text = "",
+	})
+	local cards = scroller("List", { padding(Space.Page, Space.Page), list(Space.Small) })
+	cards.Position, cards.Size = UDim2.fromOffset(0, Size.Header), UDim2.new(1, 0, 1, -Size.Header)
+	local scale = Instance.new("UIScale")
+	local whole = button({
+		Name = "Side",
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 0.5),
+		BackgroundTransparency = 0,
+		BackgroundColor3 = "Background",
+		ClipsDescendants = true,
+	}, { corner(), border(), scale, frame({ Name = "Header", Size = UDim2.new(1, 0, 0, Size.Header) }, { back, title, next_ }), cards })
+	return { Frame = whole, Scale = scale, Title = title, Back = back, Next = next_, List = cards }
 end
 
 -- One key of the keyboard on the screen. width: in keys. text: what it writes, or says. upper: with Shift
@@ -4939,8 +5018,8 @@ return Cursor
 end)()
 
 local Dashboard = (function()
--- In VR, the menu as a headset's own: while it is open, the game goes dark, the game's UI is out of the way, and a bar
--- with the time is below it.
+-- In VR, the menu as a headset's own: while it is open, the game goes dark, the game's UI is out of the way, a bar with
+-- the time is below it, and a window on each side shows another tab.
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 
@@ -4949,23 +5028,44 @@ local Theme = Config.Theme
 
 local Dashboard = {}
 
+-- way: VR.Left or VR.Right. tab: the one it shows, nil if there are none left for it
+type Side = { way: string, ui: Builder.Side, tab: string? }
 type Context = {
-	look: { DashboardDark: number },
+	look: { Dashboard: boolean, DashboardDark: number, DashboardWindows: boolean },
 	board: VR.Board,
 	bar: Builder.Dashboard,
+	picked: { [string]: string }, -- the tab the user picked for each side. Saved
+	save: () -> (),
+	tabs: () -> { string }, -- all of them, in order
+	current: () -> string?, -- the one in the middle
+	full: () -> boolean, -- the one in the middle takes up all there is
+	empty: (tab: string) -> boolean, -- not worth a window by itself
+	changed: () -> (), -- a window has another tab
 	skin: (root: Instance) -> (),
 	tween: (instance: Instance, info: TweenInfo, goal: { [string]: any }) -> Tween,
 	covered: () -> boolean, -- something else is where the bar goes
 }
 type Dashboard = {
-	Show: (on: boolean) -> (), -- also after a setting or the theme changed
-	Covers: (point: Vector3) -> boolean, -- there, on its own board
+	Sides: { Side },
+	Show: (on: boolean, minimized: boolean) -> (), -- also after a setting changed
+	Shows: (way: string) -> boolean, -- that board, now
+	Covers: (way: string, point: Vector3) -> boolean, -- there is something, there
+	Arrange: (size: UDim2, scale: number) -> (), -- picks the tabs, for windows as large as the middle one
+	ListOf: (tab: string) -> ScrollingFrame?, -- where its card goes, if a window at the side has it
+	Swap: (tab: string) -> boolean, -- it goes to the middle, and the one from there takes its place. False: no need
+	Step: (side: Side, by: number) -> (), -- to the next tab that no window has
+	SideOf: (object: Instance) -> Side?, -- the window it is in
+	Paint: () -> (), -- the theme changed
 	Destroy: () -> (),
 }
 
 function Dashboard.New(context: Context): Dashboard
 	local board, bar = context.board, context.bar
-	local shown = false
+	local shown, folded = false, false
+	local sides: { Side } = {
+		{ way = VR.Left, ui = Builder.Side(), tab = nil },
+		{ way = VR.Right, ui = Builder.Side(), tab = nil },
+	}
 	local connections: { RBXScriptConnection } = {}
 	local hidden: { [LayerCollector]: boolean } = {} -- the game's, that were on
 
@@ -5026,7 +5126,6 @@ function Dashboard.New(context: Context): Dashboard
 				end
 			end
 			darken(context.look.DashboardDark / 100)
-			bar.Frame.Visible = not context.covered()
 			clock()
 		end)
 	end
@@ -5039,27 +5138,142 @@ function Dashboard.New(context: Context): Dashboard
 			object.Enabled = true
 		end
 		table.clear(hidden)
-		bar.Frame.Visible = false
 	end
 
+	-- --- the windows at the sides ---
+	local function three(): boolean
+		return context.look.Dashboard and context.look.DashboardWindows and board.Floats() and not context.full()
+	end
+	local function free(tab: string, but: Side): boolean
+		for _, side in sides do
+			if side ~= but and side.tab == tab then
+				return false
+			end
+		end
+		return tab ~= context.current()
+	end
+	local function set(side: Side, tab: string?)
+		if side.tab ~= tab then
+			side.tab = tab
+			side.ui.Title.Text = tab or ""
+			side.ui.List.CanvasPosition = Vector2.zero
+		end
+	end
+	local function pick(side: Side, tab: string?)
+		set(side, tab)
+		if tab then
+			context.picked[side.way] = tab
+			context.save()
+		end
+	end
+	local function shows(way: string): boolean
+		if way == VR.Bar then
+			return shown and not context.covered()
+		end
+		for _, side in sides do
+			if side.way == way then
+				return shown and not folded and side.tab ~= nil and three()
+			end
+		end
+		return false
+	end
+	local function frameOf(way: string): GuiObject
+		for _, side in sides do
+			if side.way == way then
+				return side.ui.Frame
+			end
+		end
+		return bar.Frame
+	end
+	local function paint()
+		context.skin(bar.Frame)
+		for _, side in sides do
+			context.skin(side.ui.Frame)
+		end
+	end
+	paint()
+
 	return {
-		Show = function(on)
-			if on then
-				if not shown then
-					bar.Frame.Parent = board.Layer(VR.Bar)
-					board.Reset(VR.Bar) -- in front of where the player looks now
-					start()
-				end
-				context.skin(bar.Frame)
-			elseif shown then
+		Sides = sides,
+		Show = function(on, minimized)
+			folded = minimized
+			-- Without a board of their own, they would be left on the panel's
+			bar.Frame.Parent = if board.Floats() then (if on then board.Layer(VR.Bar) else bar.Frame.Parent) else nil
+			for _, side in sides do
+				local frame = side.ui.Frame
+				frame.Parent = if board.Floats() then (if on and three() then board.Layer(side.way) else frame.Parent) else nil
+			end
+			if on and not shown then
+				start()
+			elseif shown and not on then
 				stop()
 				darken(0)
 			end
 			shown = on
 		end,
-		Covers = function(point)
-			return bar.Frame.Visible and Builder.Covers(bar.Frame, point)
+		Shows = shows,
+		Covers = function(way, point)
+			return shows(way) and Builder.Covers(frameOf(way), point)
 		end,
+		Arrange = function(size, scale)
+			local tabs = context.tabs()
+			for _, side in sides do
+				local ui = side.ui
+				ui.Frame.Size = size
+				ui.Scale.Scale = scale
+				local wanted, now = context.picked[side.way], side.tab
+				local new: string? = nil
+				for _, tab in { wanted or "", now or "" } do -- while the script still adds tabs, the one picked may not be there yet
+					if not new and table.find(tabs, tab) and free(tab, side) then
+						new = tab
+					end
+				end
+				for _, tab in tabs do
+					if not new and free(tab, side) and not context.empty(tab) then
+						new = tab
+					end
+				end
+				set(side, new)
+			end
+		end,
+		ListOf = function(tab)
+			for _, side in if three() then sides else {} do
+				if side.tab == tab then
+					return side.ui.List
+				end
+			end
+			return nil
+		end,
+		Swap = function(tab)
+			for _, side in if three() then sides else {} do
+				if side.tab == tab then
+					pick(side, context.current())
+					return true
+				end
+			end
+			return false
+		end,
+		Step = function(side, by)
+			local tabs = context.tabs()
+			local at = table.find(tabs, side.tab or "") or 1
+			for steps = 1, #tabs - 1 do
+				local tab = tabs[(at - 1 + by * steps) % #tabs + 1]
+				if free(tab, side) then
+					pick(side, tab)
+					context.changed()
+					return
+				end
+			end
+		end,
+		SideOf = function(object)
+			for _, side in sides do
+				if object == side.ui.Frame or object:IsDescendantOf(side.ui.Frame) then
+					return side
+				end
+			end
+			return nil
+		end,
+		Paint = paint,
 		Destroy = function()
 			if shown then
 				stop()
@@ -5069,6 +5283,9 @@ function Dashboard.New(context: Context): Dashboard
 				effect:Destroy()
 			end
 			bar.Frame:Destroy()
+			for _, side in sides do
+				side.ui.Frame:Destroy()
+			end
 		end,
 	}
 end
@@ -8386,6 +8603,7 @@ type Look = {
 	FloatInVR: boolean,
 	Dashboard: boolean,
 	DashboardDark: number,
+	DashboardWindows: boolean,
 	VROverlays: string,
 	LookToShow: boolean,
 	LookAngle: number,
@@ -9401,6 +9619,13 @@ function BuiltinTabs.Settings(
 			return not VR.On() or not look.FloatInVR
 		end,
 	})
+	add("AddToggle", "DashboardWindows", {
+		Name = "Three windows",
+		Info = "A window on each side of this menu shows another tab. The arrows in it change which one.",
+		Hidden = function()
+			return not VR.On() or not look.FloatInVR or not look.Dashboard
+		end,
+	})
 	add("AddSlider", "DashboardDark", {
 		Name = "How dark", Min = VR.Dark.Min, Max = VR.Dark.Max, Increment = VR.Dark.Increment, Suffix = "%",
 		Hidden = function()
@@ -9730,6 +9955,7 @@ type WindowOptions = {
 	FloatInVR: boolean?, -- default true: with a headset, all of it is on a board of its own, not on the one with Roblox's menus
 	Dashboard: boolean?, -- default false: there, while the panel is open, the game goes dark and its own UI is hidden
 	DashboardDark: number?, -- percent, default 85
+	DashboardWindows: boolean?, -- default true: with that, a window on each side shows another tab
 	VROverlays: string?, -- there, where the overlays are: one of VR.Ways, default "View"
 	LookToShow: boolean?, -- default true: there, on a hand or arm, they only show while turned to face the view
 	LookAngle: number?, -- up to how many degrees off, 10 to 80, default 35
@@ -9901,6 +10127,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		FloatInVR = true,
 		Dashboard = false,
 		DashboardDark = 85,
+		DashboardWindows = true,
 		VROverlays = "View",
 		LookToShow = true,
 		LookAngle = 35,
@@ -10152,6 +10379,28 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 	color.Accent = look.Accent
 
 	local following = false -- the tab bar and the panes scroll as one
+	local dashboard: Dashboard.Dashboard? = nil
+	-- Where the card of a tab goes that has a window at the side in VR
+	local function beside(tab: string): ScrollingFrame?
+		return if dashboard then dashboard.ListOf(tab) else nil
+	end
+	local function sides(): { Dashboard.Side }
+		return if dashboard then dashboard.Sides else {}
+	end
+	-- What is on a board: the panel, or such a window. nil: the bar
+	local function windowAt(way: string?): GuiObject?
+		for _, side in sides() do
+			if side.way == way then
+				return side.ui.Frame
+			end
+		end
+		return if way then nil else drawer
+	end
+	-- What a control is on
+	local function windowOf(object: Instance): GuiObject?
+		local side = if dashboard then dashboard.SideOf(object) else nil
+		return if side then side.ui.Frame elseif object:IsDescendantOf(drawer) then drawer else nil
+	end
 
 	local function sideBar(): boolean
 		return layout.Tabs == "Left" or layout.Tabs == "Right"
@@ -10372,7 +10621,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 
 	local function paintFade()
 		local typing = UserInputService:GetFocusedTextBox()
-		local inUse = hovered or saved.full or pad.Active() or drag ~= nil or (typing ~= nil and typing:IsDescendantOf(drawer))
+		local inUse = hovered or saved.full or pad.Active() or drag ~= nil or (typing ~= nil and windowOf(typing) ~= nil)
 		tween(shell.Fader, Theme.Tween.Fade, { GroupTransparency = if inUse then 0 else 1 - layout.Opacity / 100 })
 	end
 
@@ -10393,6 +10642,9 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		scroll.ScrollingEnabled = enabled
 		for _, section in sections do
 			section.pane.ScrollingEnabled = enabled
+		end
+		for _, side in sides() do
+			side.ui.List.ScrollingEnabled = enabled
 		end
 	end
 	local tipFor: GuiObject? = nil
@@ -10496,7 +10748,10 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 				if tipFor ~= object or (when and not when()) then
 					return
 				end
-				local screen, at, size = gui.AbsoluteSize, object.AbsolutePosition - gui.AbsolutePosition, object.AbsoluteSize
+				local window = windowOf(object)
+				local root = if window and window ~= drawer then window.Parent :: GuiObject else gui -- on the board it is on
+				shell.Tip.Parent = root
+				local screen, at, size = root.AbsoluteSize, object.AbsolutePosition - root.AbsolutePosition, object.AbsoluteSize
 				local right, above = at.X > screen.X / 2, at.Y + size.Y > screen.Y * 0.8
 				shell.Tip.Text = text
 				shell.Tip.AnchorPoint = Vector2.new(if right then 1 else 0, if above then 1 else 0)
@@ -10527,11 +10782,10 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		local right = gui.AbsoluteSize.X - left
 		return Vector2.new(if left + width / 2 < gui.AbsoluteSize.X / 2 then (left + width) / width else -right / width, 0)
 	end
-	local dashboard: Dashboard.Dashboard? = nil
 	local function showMover()
 		shell.Mover.Visible = isOpen and not aside and board.Floats()
 		if dashboard then
-			dashboard.Show(shell.Mover.Visible and look.Dashboard)
+			dashboard.Show(shell.Mover.Visible and look.Dashboard, layout.Mode == "Floating" and saved.minimized)
 		end
 	end
 	local function setAside(on: boolean)
@@ -10625,11 +10879,16 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 			local axis = if scrollBy.X ~= 0 then Vector2.xAxis else Vector2.yAxis
 			local middle = scroll.AbsolutePosition + scroll.AbsoluteSize / 2
 			local focused = pad.Focused()
-			local point = if board.Floats() then board.Aim() else mouseAt
+			local side = if board.Floats() then board.Pointed() else nil
+			local root = windowAt(side) or drawer
+			local point = if board.Floats() then board.Aim(side) else mouseAt
 			if focused and not VR.On() then -- in its column. It may be scrolled out of sight itself
 				point = Vector3.new(focused.AbsolutePosition.X + focused.AbsoluteSize.X / 2, middle.Y, 0)
 			end
-			local list = (if point then listAt(drawer, point, axis) else nil) or listAt(drawer, Vector3.new(middle.X, middle.Y, 0), axis)
+			local list = if point then listAt(root, point, axis) else nil
+			if not list and root == drawer then
+				list = listAt(drawer, Vector3.new(middle.X, middle.Y, 0), axis)
+			end
 			if list and not drag then
 				local most = list.AbsoluteCanvasSize - list.AbsoluteWindowSize
 				local to = list.CanvasPosition + scrollBy * scrollBy.Magnitude * Theme.PadScroll * seconds
@@ -10640,8 +10899,9 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 	-- In VR there is no wheel, and Roblox only scrolls with a finger: hold the trigger, and the page follows the laser
 	local pulledAt = 0
 	local function startPull(input: InputObject)
-		local from = at(input)
-		if not Builder.Covers(drawer, from) then
+		local from, side = at(input), board.Pointed()
+		local root = windowAt(side)
+		if not root or not Builder.Covers(root, from) then
 			return -- the trigger is the game's
 		end
 		local list: ScrollingFrame? = nil
@@ -10652,7 +10912,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 				local by = Vector2.new(position.X - from.X, position.Y - from.Y)
 				if not list and by.Magnitude >= Theme.Size.PullStart then
 					axis = if math.abs(by.X) > math.abs(by.Y) then Vector2.xAxis else Vector2.yAxis
-					list = listAt(drawer, from, axis)
+					list = listAt(root, from, axis)
 					if list then
 						from, by, start = position, Vector2.zero, list.CanvasPosition
 						shell.Veil.Active = true -- what is let go on must not count as clicked
@@ -10718,7 +10978,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		saved = saved.favorites,
 		sections = sections,
 		together = function(tab)
-			return query == "" and (currentTab == tab or columns() or not layout.Pages)
+			return query == "" and (currentTab == tab or columns() or not layout.Pages or beside(tab) ~= nil)
 		end,
 		focused = function()
 			return pad.Focused()
@@ -11084,12 +11344,19 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 
 		-- panes side by side, or one column of cards
 		local cols, fixed = columns(), layout.TabSize == "Fixed"
-		following = cols and layout.Follow and not upright
+		local gone = 0 -- to the windows at the sides
+		if dashboard then
+			dashboard.Arrange(drawer.Size, scale)
+			for _, tab in tabs do
+				gone += if beside(tab.name) then 1 else 0
+			end
+		end
+		following = cols and layout.Follow and not upright and gone == 0
 		scroll.ScrollingDirection = if cols then Enum.ScrollingDirection.X else Enum.ScrollingDirection.Y
 		scroll.AutomaticCanvasSize = if cols then Enum.AutomaticSize.X else Enum.AutomaticSize.Y
 		shell.List.FillDirection = if cols then Enum.FillDirection.Horizontal else Enum.FillDirection.Vertical
 		local above = #sections[1].slots > 0 -- controls above the tabs, with a pane of their own but no tab
-		local panes = #tabs + (if above then 1 else 0)
+		local panes = #tabs - gone + (if above then 1 else 0)
 		local paneWidth = if not fixed
 			then Config.Share(width - (if upright then bar else 0) - space.Page * 2, panes, space.Small, layout.PaneMin)
 			else math.max(if following then layout.TabWidth else layout.PaneWidth, layout.PaneMin)
@@ -11114,7 +11381,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		favorites.Place()
 		for _, section in sections do
 			section.pane.Size = UDim2.new(0, paneWidth, 1, 0)
-			local parent_ = if cols then section.pane else scroll
+			local parent_ = beside(section.name) or (if cols then section.pane else scroll)
 			if section.card.Parent ~= parent_ then
 				section.card.Parent = parent_
 			end
@@ -11190,8 +11457,12 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 				at = index
 			end
 		end
-		if at then
-			tabs[(at - 1 + by) % #tabs + 1].select()
+		for steps = 1, if at then #tabs - 1 else 0 do
+			local tab = tabs[((at :: number) - 1 + by * steps) % #tabs + 1]
+			if not beside(tab.name) then
+				tab.select()
+				return
+			end
 		end
 	end
 
@@ -11231,7 +11502,13 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 			if way == VR.Keyboard then
 				return keyboard.Covers(point)
 			end
-			return dashboard ~= nil and dashboard.Covers(point)
+			return dashboard ~= nil and dashboard.Covers(way, point)
+		end,
+		shows = function(way)
+			return dashboard ~= nil and dashboard.Shows(way)
+		end,
+		window = function()
+			return drawer.AbsolutePosition, drawer.AbsoluteSize
 		end,
 		covers = function(point)
 			return Builder.Covers(gui, point) or Builder.Covers(drawer, point) or Builder.Covers(shell.Mover, point)
@@ -11317,15 +11594,18 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 			overlays.Layout()
 			hovered = false
 			for off, object in table.clone(hovers) do
-				if object == shell.Mover or object:IsDescendantOf(drawer) then
+				if object == shell.Mover or windowOf(object) then
 					off()
 				elseif object.Parent == nil then
 					hovers[off] = nil -- destroyed under the mouse
 				end
 			end
 			keyboard.Leave(drawer)
+			for _, side in sides() do
+				keyboard.Leave(side.ui.Frame)
+			end
 			local typing = UserInputService:GetFocusedTextBox()
-			if typing and typing:IsDescendantOf(drawer) then
+			if typing and windowOf(typing) then
 				typing:ReleaseFocus()
 			end
 		end
@@ -11484,6 +11764,13 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 				return true
 			end
 			local on = point and (Builder.Covers(drawer, point) or Builder.Covers(shell.Mover, point))
+			local beside_ = dashboard
+			for _, side in if beside_ then beside_.Sides else {} do
+				local there = board.Aim(side.way, hand)
+				if there and beside_ and beside_.Covers(side.way, there) then
+					on = true
+				end
+			end
 			if not on and floats() and not pad.Active() then
 				return false -- the game's, next to a window
 			elseif not drag then
@@ -11614,6 +11901,9 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		keys.Bind()
 		board.Float(look.FloatInVR)
 		keyboard.Paint()
+		if dashboard then
+			dashboard.Paint()
+		end
 		showHandle()
 		applyLayout()
 	end
@@ -11697,22 +11987,63 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 			show(false)
 		end)
 	end
-	dashboard = Dashboard.New({ look = look, board = board, bar = bar, skin = skin, tween = tween, covered = keyboard.Active })
+	local besides = Dashboard.New({
+		look = look,
+		board = board,
+		bar = bar,
+		picked = saved.sides,
+		save = queueSave,
+		tabs = function()
+			local names = {}
+			for _, tab in tabs do
+				table.insert(names, tab.name)
+			end
+			return names
+		end,
+		current = function()
+			return currentTab
+		end,
+		full = function()
+			return saved.full
+		end,
+		empty = function(tab)
+			return tab == favorites.Tab() and not favorites.Any()
+		end,
+		changed = applyLayout,
+		skin = skin,
+		tween = tween,
+		covered = keyboard.Active,
+	})
+	dashboard = besides
+	for _, side in besides.Sides do
+		for by, button in { [-1] = side.ui.Back, [1] = side.ui.Next } do
+			windowButton(button, function()
+				return false
+			end, function()
+				besides.Step(side, by)
+			end)
+		end
+	end
 	handle.Activated:Connect(function()
 		if os.clock() - draggedAt > 0.25 then
 			show(true)
 		end
 	end)
-	drawer.MouseEnter:Connect(function()
-		hovered = true
-		paintFade()
-		drawHints()
-	end)
-	drawer.MouseLeave:Connect(function()
-		hovered = false
-		paintFade()
-		drawHints()
-	end)
+	local on: GuiObject? = nil
+	for _, object in { drawer, besides.Sides[1].ui.Frame, besides.Sides[2].ui.Frame } :: { GuiObject } do
+		object.MouseEnter:Connect(function()
+			on, hovered = object, true
+			paintFade()
+			drawHints()
+		end)
+		object.MouseLeave:Connect(function()
+			if on == object then -- else it is on the next one already
+				hovered = false
+				paintFade()
+				drawHints()
+			end
+		end)
+	end
 	resizer(shell.Grip, function()
 		return EDGES[layout.Edge].grow
 	end)
@@ -11894,7 +12225,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		end
 		local at = tabs[1]
 		for _, tab in tabs do
-			if tab.card.AbsolutePosition.Y <= scroll.AbsolutePosition.Y + Theme.Size.Control then
+			if not beside(tab.name) and tab.card.AbsolutePosition.Y <= scroll.AbsolutePosition.Y + Theme.Size.Control then
 				at = tab
 			end
 		end
@@ -13082,7 +13413,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 
 		-- A long list of sections can be collapsed one by one; pages, panes and search results can't
 		local function collapses(): boolean
-			return not layout.Pages and not columns() and query == ""
+			return not layout.Pages and not columns() and query == "" and not beside(name)
 		end
 		local function expanded(): boolean
 			local open = saved.sections[name]
@@ -13114,7 +13445,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		local record: TabRecord
 		local function paintTab()
 			local cols = columns()
-			local on = if cols then inView(pane) else currentTab == name
+			local on = if cols and not beside(name) then inView(pane) else currentTab == name
 			local hit = query == "" or section.hit
 			ui.Arrow.Text = if not collapses() then "" elseif expanded() then "▽" else "▷"
 			built.Button.BackgroundTransparency = if (specs.Background or hasImage) and not (on or hot) then 1 else 0
@@ -13127,8 +13458,9 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 			end
 			built.Mark.BackgroundTransparency = if on then 0 else 1
 			-- while searching, every section with a match shows
-			card.Visible = if query ~= "" then hit else on or cols or not layout.Pages
-			pane.Visible = cols and hit
+			local aside_ = beside(name) ~= nil
+			card.Visible = if query ~= "" then hit else on or cols or not layout.Pages or aside_
+			pane.Visible = cols and hit and not aside_
 		end
 		local function layoutTab(tabSize: Vector2, showName: boolean)
 			local size, side = Theme.Size, layout.Tabs
@@ -13196,6 +13528,11 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 			end)
 		end
 		local function selectByUser()
+			if dashboard and dashboard.Swap(name) then
+				light(name)
+				applyLayout()
+				scroll.CanvasPosition = Vector2.zero
+			end
 			select()
 			sounds.Play("Tab")
 			saved.page = name
@@ -13412,6 +13749,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 				end)
 				saved.values.uiMode = nil -- see usualMode
 				table.clear(saved.worn)
+				table.clear(saved.sides)
 				table.clear(saved.vrOverlays) -- in all games. After its control, which adds this one
 				overlays.Reset()
 				queueSave()

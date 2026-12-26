@@ -713,9 +713,41 @@ function Builder.Dashboard(): Dashboard
 		Size = UDim2.fromOffset(Size.Dashboard.X, Size.Dashboard.Y),
 		BackgroundTransparency = 0,
 		BackgroundColor3 = "Background",
-		Visible = false,
 	}, { corner(4), border(), padding(Space.Small, Space.Row * 2), time, date, close })
 	return { Frame = whole, Time = time, Date = date, Close = close }
+end
+
+-- A window beside the menu in VR, for one more tab
+export type Side = { Frame: TextButton, Scale: UIScale, Title: TextLabel, Back: TextButton, Next: TextButton, List: ScrollingFrame }
+
+function Builder.Side(): Side
+	local back, next_ = windowButton("Back", "◀"), windowButton("Next", "▶")
+	back.AnchorPoint, back.Position = Vector2.new(0, 0.5), UDim2.new(0, Space.Page, 0.5, 0)
+	next_.AnchorPoint, next_.Position = Vector2.new(1, 0.5), UDim2.new(1, -Space.Page, 0.5, 0)
+	local besides = (Size.CloseButton + Space.Page * 2) * 2
+	local title = label({
+		Name = "Title",
+		AnchorPoint = Vector2.new(0.5, 0),
+		Position = UDim2.fromScale(0.5, 0),
+		Size = UDim2.new(1, -besides, 1, 0),
+		Font = Theme.FontBold,
+		TextSize = Theme.TextSize.Title,
+		TextXAlignment = Enum.TextXAlignment.Center,
+		TextTruncate = Enum.TextTruncate.AtEnd,
+		Text = "",
+	})
+	local cards = scroller("List", { padding(Space.Page, Space.Page), list(Space.Small) })
+	cards.Position, cards.Size = UDim2.fromOffset(0, Size.Header), UDim2.new(1, 0, 1, -Size.Header)
+	local scale = Instance.new("UIScale")
+	local whole = button({
+		Name = "Side",
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 0.5),
+		BackgroundTransparency = 0,
+		BackgroundColor3 = "Background",
+		ClipsDescendants = true,
+	}, { corner(), border(), scale, frame({ Name = "Header", Size = UDim2.new(1, 0, 0, Size.Header) }, { back, title, next_ }), cards })
+	return { Frame = whole, Scale = scale, Title = title, Back = back, Next = next_, List = cards }
 end
 
 -- One key of the keyboard on the screen. width: in keys. text: what it writes, or says. upper: with Shift

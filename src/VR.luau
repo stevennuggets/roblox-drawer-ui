@@ -47,8 +47,10 @@ export type Context = {
 	root: Frame, -- what is in it, and goes to the board of its own
 	solid: () -> boolean, -- there is something to click on that board
 	wide: () -> boolean, -- it is VR.Wide times as large, around the same middle: for a window, which can go past the root
-	-- There is something at that point of the board of VR.Keyboard or VR.Bar. Else the laser goes on
+	-- There is something at that point of the board of VR.Keyboard, or of one that hangs on the panel. Else the laser goes on
 	on: (way: string, at: Vector3) -> boolean,
+	shows: (way: string) -> boolean, -- one that hangs on the panel
+	window: () -> (Vector2, Vector2), -- where the panel is on its board, and how large, in pixels
 	covers: (at: Vector3) -> boolean, -- while it is, whether there is something at that point. Else the laser goes on
 	how: () -> string, -- one of VR.Ways: where it is while there is not. That is for the messages.
 	size: (key: string) -> number, -- HandSize or ArmSize, in percent of the board in front of the player
@@ -97,6 +99,7 @@ export type Board = {
 	Push: (stick: Enum.KeyCode, by: Vector3) -> (), -- while it does
 	Home: () -> (), -- in front of the player again, and following when they look away
 	At: (input: InputObject) -> Vector3, -- where it is, as AbsolutePosition counts
+	Pointed: () -> string?, -- the way of the board that At is on. nil: the panel's
 	Destroy: () -> (),
 }
 
@@ -108,12 +111,13 @@ local SIZE = Vector2.new(2.5, 1.875)
 local DISTANCE = 2.3
 local PIXELS = Vector2.new(1024, 768)
 VR.Wide = 2
-VR.Keyboard, VR.Bar = "Keyboard", "Bar" -- the ways of the boards for Keyboard.luau and Dashboard.luau
+VR.Keyboard = "Keyboard" -- the way of the board for Keyboard.luau
 -- Below the panel and nearer, leaning back to be looked down at
-local BELOW: { [string]: CFrame } = {
-	[VR.Keyboard] = CFrame.new(0, -0.8, -1.7) * CFrame.Angles(math.rad(-25), 0, 0),
-	[VR.Bar] = CFrame.new(0, -1.15, -1.9) * CFrame.Angles(math.rad(-30), 0, 0),
-}
+local KEYS_AT = CFrame.new(0, -0.8, -1.7) * CFrame.Angles(math.rad(-25), 0, 0)
+-- Those for Dashboard.luau hang on the panel and go where it goes: a window on each side, and a bar below
+VR.Left, VR.Right, VR.Bar = "SideLeft", "SideRight", "Bar"
+local HANGS: { [string]: boolean } = { [VR.Left] = true, [VR.Right] = true, [VR.Bar] = true }
+local SIDE_GAP = 0.06 -- studs
 local BEHIND = 0.05 -- the overlays are that much farther away than the panel, which has to be in front
 local THICK = 0.05
 local LOST = 10 -- farther away than this, what stays in the game comes back when the panel opens
@@ -216,6 +220,7 @@ function VR.Board(context: Context): Board
 	local stretch: ((left: Vector3, right: Vector3) -> ())? = nil
 	local growing: number? = nil -- a size without rounding, while that changes
 	local pointed = Vector3.zero
+	local pointer: Layer? = nil -- the board that is on
 	local motion: Motion? = nil
 	local moved, opens = 0, false -- how far that is, and which way
 	local step = `{context.gui.Name}/Board`
@@ -247,6 +252,23 @@ function VR.Board(context: Context): Board
 		end
 	end))
 
+	-- Like three monitors: each side one is turned to a player who sits in front of the middle one
+	local function hang(way: string, main: CFrame, factor: number): CFrame
+		local size, stud = Config.Theme.Size, SIZE.X / PIXELS.X
+		local from, large = context.window()
+		local at = (from + large / 2 - PIXELS * factor / 2) * stud
+		local half = large / 2 * stud
+		local middle = main * CFrame.new(at.X, -at.Y, 0)
+		if way == VR.Bar then -- past what moves the panel
+			local under = size.Mover + Config.Theme.Space.Small + size.Dashboard.Y / 2
+			return middle * CFrame.new(0, -half.Y - under * stud, 0.05) * CFrame.Angles(math.rad(-15), 0, 0)
+		end
+		local side = if way == VR.Left then -1 else 1
+		local turn = math.clamp(2 * math.atan(half.X / DISTANCE), math.rad(20), math.rad(60))
+		local arm = CFrame.new(side * (half.X + SIDE_GAP / 2), 0, 0)
+		return middle * arm * CFrame.Angles(0, -side * turn, 0) * arm
+	end
+
 	-- What the laser points at, and how far away that is. Roblox tells positions on the screen, which there is none of here.
 	local function aim(layer: Layer, by: Enum.UserCFrame?): (Vector3?, number)
 		local place = layer.place
@@ -262,9 +284,19 @@ function VR.Board(context: Context): Board
 		end
 		return nil, math.huge
 	end
+	-- On the panel or a window beside it. What is dragged stays on the one it is on.
 	local function point(): Vector3
 		if panel then
-			pointed = aim(panel) or pointed
+			if not context.dragging() then
+				pointer = panel
+				for way, layer in layers do
+					local at = if HANGS[way] then aim(layer) else nil
+					if at and context.on(way, at) then
+						pointer = layer
+					end
+				end
+			end
+			pointed = aim(pointer or panel) or pointed
 		end
 		return pointed
 	end
@@ -373,8 +405,8 @@ function VR.Board(context: Context): Board
 			how = "View"
 		end
 		local head = real
-		local below: CFrame? = BELOW[how]
-		if below or how == "Away" or how == "Front" or how == "World" then -- upright, whichever way the head is tilted
+		local isKeyboard, hangs = how == VR.Keyboard, HANGS[how] == true
+		if isKeyboard or how == "Away" or how == "Front" or how == "World" then -- upright, whichever way the head is tilted
 			local _, turn = head:ToOrientation()
 			head = CFrame.new(head.Position) * CFrame.Angles(0, turn, 0)
 		end
@@ -385,7 +417,7 @@ function VR.Board(context: Context): Board
 		if solid then
 			kept = if context.open() then context.worn.Panel else nil
 		end
-		local home = head * (if below then below elseif kept and not worn then placeOf(kept) else CFrame.new(0, 0, -DISTANCE - (if isPanel then 0 else BEHIND)))
+		local home = head * (if isKeyboard then KEYS_AT elseif kept and not worn then placeOf(kept) else CFrame.new(0, 0, -DISTANCE - (if isPanel then 0 else BEHIND)))
 		local at = layer.place or home
 		if how == "World" and layer.spot then
 			local from = origin:ToObjectSpace(layer.spot)
@@ -403,6 +435,8 @@ function VR.Board(context: Context): Board
 		local grabbed = layer.grabbed
 		if isPanel and held then
 			at = carry(held, at, head, passed)
+		elseif hangs and panel and panel.place then
+			at = hang(how, panel.place, panel.factor)
 		elseif grabbed then
 			at = VRService:GetUserCFrame(grabber(how)) * grabbed
 			context.worn[how] = numbersOf(if worn
@@ -411,7 +445,7 @@ function VR.Board(context: Context): Board
 			layer.fixed, layer.spot = 1, nil
 		elseif how == "Smooth" then
 			at = at:Lerp(home, 1 - math.exp(-6 * passed))
-		elseif (how == "Away" or below) and not (solid and kept) and not (isPanel and motion) then
+		elseif (how == "Away" or isKeyboard) and not (solid and kept) and not (isPanel and motion) then
 			local off = (at.Position - home.Position).Magnitude
 			layer.following = off > LAG or (layer.following and off > 0.05)
 			if layer.following and not (isPanel and context.dragging()) then
@@ -439,7 +473,10 @@ function VR.Board(context: Context): Board
 		end
 		local waited = layer.shown > 0 or layer.faced >= look.LookDelay -- turned back while it fades out: no need to wait again
 		local shows = not worn or (layer.seen and waited) or not look.LookToShow or (arranging and not isPanel)
-		local by = if worn and not context.still() then math.min(passed, 1 / 30) / Config.Theme.BoardFades else 1
+		if hangs then
+			shows = context.shows(how)
+		end
+		local by = if (worn or hangs) and not context.still() then math.min(passed, 1 / 30) / Config.Theme.BoardFades else 1
 		layer.shown = math.clamp(layer.shown + (if shows then by else -by), 0, 1)
 		gui.Enabled = context.gui.Enabled and layer.shown > 0
 		layer.fader.GroupTransparency = 1 - layer.shown
@@ -462,7 +499,7 @@ function VR.Board(context: Context): Board
 		end
 		assert(board)
 		-- The laser goes by what can be found by a ray, and so may the game's weapons
-		board.CanQuery = if isPanel then context.solid() and not arranging else arranging or below ~= nil
+		board.CanQuery = if isPanel then context.solid() and not arranging else arranging or isKeyboard or hangs
 		local shown, large = at, layer.size
 		if isPanel and motion then
 			local part = motion.run(moved)
@@ -473,7 +510,7 @@ function VR.Board(context: Context): Board
 				large *= math.max(part, 0.01)
 			end
 		end
-		local factor = if isPanel and context.wide() then VR.Wide else 1
+		local factor = if (isPanel or how == VR.Left or how == VR.Right) and context.wide() then VR.Wide else 1
 		if layer.factor ~= factor then
 			layer.factor = factor
 			gui.CanvasSize = PIXELS * factor
@@ -544,9 +581,9 @@ function VR.Board(context: Context): Board
 		local function touch(layer: Layer)
 			local at, far = aim(layer)
 			local part, size = layer.part, PIXELS * layer.factor
-			local past = layer.factor > 1 and not (at and context.covers(at)) and not context.dragging()
-			if part and (past or (layer.way and BELOW[layer.way] and not (at and context.on(layer.way, at)))) then
-				part.CanQuery = false -- next to the window, the keyboard or the bar it isn't in the way of the game
+			local past = layer == main and layer.factor > 1 and not (at and context.covers(at)) and not context.dragging()
+			if part and (past or (layer.way and (layer.way == VR.Keyboard or HANGS[layer.way]) and not (at and context.on(layer.way, at)))) then
+				part.CanQuery = false -- next to a window, the keyboard or the bar it isn't in the way of the game
 			end
 			local stops = part ~= nil and part.CanQuery and layer.surface.Enabled
 			if stops and at and at.X >= 0 and at.X <= size.X and at.Y >= 0 and at.Y <= size.Y then
@@ -569,11 +606,9 @@ function VR.Board(context: Context): Board
 				stretch(left, right)
 			end
 		end
-		if context.dragging() then
-			local before = pointed
-			if point() ~= before then
-				context.drag(pointed)
-			end
+		local before = pointed
+		if point() ~= before and context.dragging() then -- always, so that a drag starts on the board it is on
+			context.drag(pointed)
 		end
 	end
 
@@ -662,7 +697,7 @@ function VR.Board(context: Context): Board
 			end
 			if panel then
 				remove(panel)
-				panel = nil
+				panel, pointer = nil, nil
 			end
 		end
 		context.changed()
@@ -808,6 +843,10 @@ function VR.Board(context: Context): Board
 		end,
 		At = function(input)
 			return if panel then point() else input.Position
+		end,
+		Pointed = function()
+			point()
+			return if pointer then pointer.way else nil
 		end,
 		Destroy = function()
 			for _, connection in connections do

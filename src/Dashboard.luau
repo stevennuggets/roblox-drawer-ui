@@ -1,6 +1,6 @@
 --!strict
--- In VR, the menu as a headset's own: while it is open, the game goes dark, the game's UI is out of the way, and a bar
--- with the time is below it.
+-- In VR, the menu as a headset's own: while it is open, the game goes dark, the game's UI is out of the way, a bar with
+-- the time is below it, and a window on each side shows another tab.
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 
@@ -12,23 +12,44 @@ local Theme = Config.Theme
 
 local Dashboard = {}
 
+-- way: VR.Left or VR.Right. tab: the one it shows, nil if there are none left for it
+export type Side = { way: string, ui: Builder.Side, tab: string? }
 export type Context = {
-	look: { DashboardDark: number },
+	look: { Dashboard: boolean, DashboardDark: number, DashboardWindows: boolean },
 	board: VR.Board,
 	bar: Builder.Dashboard,
+	picked: { [string]: string }, -- the tab the user picked for each side. Saved
+	save: () -> (),
+	tabs: () -> { string }, -- all of them, in order
+	current: () -> string?, -- the one in the middle
+	full: () -> boolean, -- the one in the middle takes up all there is
+	empty: (tab: string) -> boolean, -- not worth a window by itself
+	changed: () -> (), -- a window has another tab
 	skin: (root: Instance) -> (),
 	tween: (instance: Instance, info: TweenInfo, goal: { [string]: any }) -> Tween,
 	covered: () -> boolean, -- something else is where the bar goes
 }
 export type Dashboard = {
-	Show: (on: boolean) -> (), -- also after a setting or the theme changed
-	Covers: (point: Vector3) -> boolean, -- there, on its own board
+	Sides: { Side },
+	Show: (on: boolean, minimized: boolean) -> (), -- also after a setting changed
+	Shows: (way: string) -> boolean, -- that board, now
+	Covers: (way: string, point: Vector3) -> boolean, -- there is something, there
+	Arrange: (size: UDim2, scale: number) -> (), -- picks the tabs, for windows as large as the middle one
+	ListOf: (tab: string) -> ScrollingFrame?, -- where its card goes, if a window at the side has it
+	Swap: (tab: string) -> boolean, -- it goes to the middle, and the one from there takes its place. False: no need
+	Step: (side: Side, by: number) -> (), -- to the next tab that no window has
+	SideOf: (object: Instance) -> Side?, -- the window it is in
+	Paint: () -> (), -- the theme changed
 	Destroy: () -> (),
 }
 
 function Dashboard.New(context: Context): Dashboard
 	local board, bar = context.board, context.bar
-	local shown = false
+	local shown, folded = false, false
+	local sides: { Side } = {
+		{ way = VR.Left, ui = Builder.Side(), tab = nil },
+		{ way = VR.Right, ui = Builder.Side(), tab = nil },
+	}
 	local connections: { RBXScriptConnection } = {}
 	local hidden: { [LayerCollector]: boolean } = {} -- the game's, that were on
 
@@ -89,7 +110,6 @@ function Dashboard.New(context: Context): Dashboard
 				end
 			end
 			darken(context.look.DashboardDark / 100)
-			bar.Frame.Visible = not context.covered()
 			clock()
 		end)
 	end
@@ -102,27 +122,142 @@ function Dashboard.New(context: Context): Dashboard
 			object.Enabled = true
 		end
 		table.clear(hidden)
-		bar.Frame.Visible = false
 	end
 
+	-- --- the windows at the sides ---
+	local function three(): boolean
+		return context.look.Dashboard and context.look.DashboardWindows and board.Floats() and not context.full()
+	end
+	local function free(tab: string, but: Side): boolean
+		for _, side in sides do
+			if side ~= but and side.tab == tab then
+				return false
+			end
+		end
+		return tab ~= context.current()
+	end
+	local function set(side: Side, tab: string?)
+		if side.tab ~= tab then
+			side.tab = tab
+			side.ui.Title.Text = tab or ""
+			side.ui.List.CanvasPosition = Vector2.zero
+		end
+	end
+	local function pick(side: Side, tab: string?)
+		set(side, tab)
+		if tab then
+			context.picked[side.way] = tab
+			context.save()
+		end
+	end
+	local function shows(way: string): boolean
+		if way == VR.Bar then
+			return shown and not context.covered()
+		end
+		for _, side in sides do
+			if side.way == way then
+				return shown and not folded and side.tab ~= nil and three()
+			end
+		end
+		return false
+	end
+	local function frameOf(way: string): GuiObject
+		for _, side in sides do
+			if side.way == way then
+				return side.ui.Frame
+			end
+		end
+		return bar.Frame
+	end
+	local function paint()
+		context.skin(bar.Frame)
+		for _, side in sides do
+			context.skin(side.ui.Frame)
+		end
+	end
+	paint()
+
 	return {
-		Show = function(on)
-			if on then
-				if not shown then
-					bar.Frame.Parent = board.Layer(VR.Bar)
-					board.Reset(VR.Bar) -- in front of where the player looks now
-					start()
-				end
-				context.skin(bar.Frame)
-			elseif shown then
+		Sides = sides,
+		Show = function(on, minimized)
+			folded = minimized
+			-- Without a board of their own, they would be left on the panel's
+			bar.Frame.Parent = if board.Floats() then (if on then board.Layer(VR.Bar) else bar.Frame.Parent) else nil
+			for _, side in sides do
+				local frame = side.ui.Frame
+				frame.Parent = if board.Floats() then (if on and three() then board.Layer(side.way) else frame.Parent) else nil
+			end
+			if on and not shown then
+				start()
+			elseif shown and not on then
 				stop()
 				darken(0)
 			end
 			shown = on
 		end,
-		Covers = function(point)
-			return bar.Frame.Visible and Builder.Covers(bar.Frame, point)
+		Shows = shows,
+		Covers = function(way, point)
+			return shows(way) and Builder.Covers(frameOf(way), point)
 		end,
+		Arrange = function(size, scale)
+			local tabs = context.tabs()
+			for _, side in sides do
+				local ui = side.ui
+				ui.Frame.Size = size
+				ui.Scale.Scale = scale
+				local wanted, now = context.picked[side.way], side.tab
+				local new: string? = nil
+				for _, tab in { wanted or "", now or "" } do -- while the script still adds tabs, the one picked may not be there yet
+					if not new and table.find(tabs, tab) and free(tab, side) then
+						new = tab
+					end
+				end
+				for _, tab in tabs do
+					if not new and free(tab, side) and not context.empty(tab) then
+						new = tab
+					end
+				end
+				set(side, new)
+			end
+		end,
+		ListOf = function(tab)
+			for _, side in if three() then sides else {} do
+				if side.tab == tab then
+					return side.ui.List
+				end
+			end
+			return nil
+		end,
+		Swap = function(tab)
+			for _, side in if three() then sides else {} do
+				if side.tab == tab then
+					pick(side, context.current())
+					return true
+				end
+			end
+			return false
+		end,
+		Step = function(side, by)
+			local tabs = context.tabs()
+			local at = table.find(tabs, side.tab or "") or 1
+			for steps = 1, #tabs - 1 do
+				local tab = tabs[(at - 1 + by * steps) % #tabs + 1]
+				if free(tab, side) then
+					pick(side, tab)
+					context.changed()
+					return
+				end
+			end
+		end,
+		SideOf = function(object)
+			for _, side in sides do
+				if object == side.ui.Frame or object:IsDescendantOf(side.ui.Frame) then
+					return side
+				end
+			end
+			return nil
+		end,
+		Paint = paint,
 		Destroy = function()
 			if shown then
 				stop()
@@ -132,6 +267,9 @@ function Dashboard.New(context: Context): Dashboard
 				effect:Destroy()
 			end
 			bar.Frame:Destroy()
+			for _, side in sides do
+				side.ui.Frame:Destroy()
+			end
 		end,
 	}
 end

@@ -3,7 +3,7 @@
 A slide-in settings drawer for Roblox scripts, ported from [userscript-drawer-ui](https://github.com/stevennuggets/userscript-drawer-ui). One file, loaded with `loadstring`.
 
 ```lua
-local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.76.1/dist/DrawerUI.lua"))()
+local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.77.0/dist/DrawerUI.lua"))()
 
 local Window = DrawerUI:CreateWindow({ Title = "My menu", Store = DrawerUI.FileStore("my-menu") })
 local Main = Window:AddTab({ Name = "Main", Icon = "🏠" })
@@ -73,7 +73,7 @@ These are first-run values, which the user can change in the built-in tabs:
 | `OverlaysKey` | `"None"`; the shortcut that turns all overlays on or off, like `ToggleKey`. Needs the Overlays tab |
 | `SnapOverlays` | `true` |
 | `FloatInVR` | `true`; `false`: on the board with Roblox's menus, see [VR](#vr) |
-| `Dashboard`, `DashboardDark` | `false`, 85 (%): in VR, the game goes dark while the panel is open, see [VR](#vr) |
+| `Dashboard`, `DashboardDark`, `DashboardWindows` | `false`, 85 (%), `true`: in VR, the game goes dark while the panel is open, with a window on each side for two more tabs, see [VR](#vr) |
 | `VROverlays` | `"View"`, `"Smooth"`, `"Away"`, `"Front"`, `"World"`, `"LeftHand"`, `"RightHand"`, `"LeftArm"`, `"RightArm"`, see [VR](#vr) |
 | `LookToShow` | `true`: on a hand or arm, overlays and messages only show while they are turned to face the view |
 | `LookAngle`, `LookDelay` | 35 (degrees they can be turned away and still show; 10 to 80), 2 (seconds they have to face the view first; 0 to 5) |
@@ -197,7 +197,9 @@ The window and the overlays have their own places in VR. Until they are moved th
 
 Which place each overlay has is remembered for each game. A game where nothing was picked yet starts with the last one picked in another.
 
-"Dark around this menu" in Settings (`Dashboard`) makes it like the menu of the headset itself: while the panel is open, the game goes dark, the game's own UI is hidden, and a bar with the time, the date and a button to close is below the panel. "How dark" goes from 0 to 100% (`DashboardDark`). Closing the panel brings the game's UI back. Roblox's own menus, and signs in the game world that always show on top, stay. It needs "Separate from Roblox's menus".
+"Dark around this menu" in Settings (`Dashboard`) makes it like the menu of the headset itself: while the panel is open, the game goes dark, the game's own UI is hidden, and a bar with the time, the date and a button to close is under the panel, and moves with it. "How dark" goes from 0 to 100% (`DashboardDark`). Closing the panel brings the game's UI back. Roblox's own menus, and signs in the game world that always show on top, stay. It needs "Separate from Roblox's menus".
+
+With that comes "Three windows" (`DashboardWindows`): like three monitors, a window on each side of the panel shows another tab, turned toward the player. ◀ and ▶ in a side window change its tab, and a tab picked in the panel that a side window has swaps with the one in the middle. They are as large as the panel, and move with it. Minimized or in full screen, there is only the panel. The laser works on all three, the highlight of a gamepad only on the middle one.
 
 The setting "Separate from Roblox's menus" switches that off, for all of it at once. Then it is on the board with Roblox's and the game's menus, and goes away with them.
 
@@ -470,7 +472,7 @@ My script:
 Every built-in tab, with one control as an example. Fill in the tabs in the middle.
 
 ```lua
-local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.76.1/dist/DrawerUI.lua"))()
+local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.77.0/dist/DrawerUI.lua"))()
 
 local Window = DrawerUI:CreateWindow({
 	Title = "My script", -- unique per script: running it again replaces the window with this title
@@ -548,7 +550,7 @@ Mode:SetOptions({ "c", "d" }) -- change a dropdown's options later
 - Load the library with the template's line. Don't paste the library into the script.
 - Every script gets its own `Title`, `FileStore` name and `ToggleKey`. Two scripts with one title replace each other's window. Don't use `\` as the key (Roblox uses it), nor Escape (scripts can't take it over).
 - Add all seven built-in tabs to every script: Favorites before its own tabs, the others after them. Leave one out only if the user asks. Don't build your own theme, menu key, menu size, menu sounds, config, profile or log page, and don't draw your own HUD: use `AddOverlay`.
-- Leave `Mode`, `Edge`, `Tabs`, `TabSize`, `Theme`, `PadFocus`, `PadTabs` and the gradient, rainbow, text outline, background image and icon options out of `CreateWindow` unless the user asks for another look. Also `BlockSticks`, `IgnoreSticks`, `Keyboard`, `ChatKey`, `GripMoves`, `FloatInVR`, `Dashboard`, `DashboardDark`, `VROverlays`, `LookToShow`, `LookAngle`, `LookDelay`, `ShowOverlays`, `OverlaysKey`, `HandSize` and `ArmSize`: the user changes them in the menu.
+- Leave `Mode`, `Edge`, `Tabs`, `TabSize`, `Theme`, `PadFocus`, `PadTabs` and the gradient, rainbow, text outline, background image and icon options out of `CreateWindow` unless the user asks for another look. Also `BlockSticks`, `IgnoreSticks`, `Keyboard`, `ChatKey`, `GripMoves`, `FloatInVR`, `Dashboard`, `DashboardDark`, `DashboardWindows`, `VROverlays`, `LookToShow`, `LookAngle`, `LookDelay`, `ShowOverlays`, `OverlaysKey`, `HandSize` and `ArmSize`: the user changes them in the menu.
 - Give every setting a `Flag`, unique in the script. Without one it isn't saved, exported or part of a profile. Flags starting with `ui` belong to the panel.
 - Use one `AddRangeSlider` for a minimum and a maximum of the same thing, not two sliders. In a script that already uses this library, leave an existing pair as it is unless the user agrees: combining it loses both saved values.
 - Read the script's keys, mouse buttons and gamepad buttons only through `AddKeybind`, with `Pressed`, `Released` or `:IsHeld()`, so the user can change them. Don't read them from `UserInputService` or `ContextActionService`.
@@ -612,6 +614,7 @@ Settings saved by the other library aren't read. The user sets them once more, o
 
 A script keeps the version in its loadstring line until you change that line. From 1.6 or older, that line has `main` in it and always loads the newest version: replace it with the template's. When you update, check these:
 
+- **1.77:** none. New: with "Dark around this menu" in VR, a window on each side of the panel shows another tab. Option: `DashboardWindows`.
 - **1.76:** none. New: in VR, "Dark around this menu" darkens the game and hides its UI while the panel is open. Options: `Dashboard`, `DashboardDark`.
 - **1.75:** none. New: a [keyboard](#keyboard) on the screen for a gamepad and VR, for every text box and the chat. Options: `Keyboard`, `ChatKey`.
 - **1.74:** none. New: a switch in the header, `||`, shows the tabs side by side in any window that is wide enough.
