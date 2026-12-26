@@ -376,7 +376,7 @@ local Config = (function()
 local HttpService = game:GetService("HttpService")
 
 
-local Config = { Version = "1.65.0" }
+local Config = { Version = "1.66.0" }
 
 local function palette(hex: { [string]: string }): { [string]: Color3 }
 	local colors = {}
@@ -1139,7 +1139,7 @@ type Context = {
 	how: () -> string, -- one of VR.Ways: where it is while there is not. That is for the messages.
 	size: (key: string) -> number, -- HandSize or ArmSize, in percent of the board in front of the player
 	resize: (key: string, percent: number?) -> (), -- nil: as it was at first
-	hides: () -> boolean, -- on a hand or arm, it only shows while it is looked at
+	hides: () -> boolean, -- on a hand or arm, it only shows while it is parallel to the view
 	open: () -> boolean, -- the panel is
 	-- Where the user put it, by way: position and orientation from the controller. "Panel": where the open panel is, from
 	-- a player who looks straight at it. The other ways: from the head. Saved
@@ -1213,8 +1213,7 @@ function VR.SizeOf(way: string): string?
 	return if worn then worn.size else nil
 end
 
--- There, it only shows while one looks right at it, or it is mostly parallel to the view. As cosines of the angles.
-local LOOKED_AT = 0.9 -- 26 degrees: a glance at the hand takes in the wrist
+-- There, it only shows while it is mostly parallel to the view. As cosines of the angles.
 local PARALLEL = 0.8 -- 37 degrees
 local SLACK = 0.05 -- that much more to go away again, or it would flicker at the edge
 
@@ -1262,7 +1261,7 @@ type Layer = {
 	following: boolean,
 	fixed: number, -- 0 to 1: how far it is on its way to the view or the hand
 	spot: CFrame?, -- where it stays in the game
-	seen: boolean, -- on a hand or arm: it is looked at
+	seen: boolean, -- on a hand or arm: it is parallel to the view
 	recall: boolean, -- if it is lost, it comes back
 	grabbed: CFrame?, -- where it is, from the hand that holds it
 }
@@ -1497,8 +1496,7 @@ function VR.Board(context: Context): Board
 		layer.place = at
 		layer.size = if worn then 1 + (context.size(worn.size) / 100 - 1) * layer.fixed else 1
 		if worn then
-			local look, slack = head.LookVector, if layer.seen then SLACK else 0
-			layer.seen = (at.Position - head.Position).Unit:Dot(look) > LOOKED_AT - slack or at.LookVector:Dot(look) > PARALLEL - slack
+			layer.seen = at.LookVector:Dot(head.LookVector) > PARALLEL - (if layer.seen then SLACK else 0)
 		end
 		gui.Enabled = context.gui.Enabled and (not worn or layer.seen or not context.hides() or (arranging and not isPanel))
 
@@ -7756,8 +7754,8 @@ function BuiltinTabs.Overlays(
 		}))
 	end
 	tab:AddToggle(field(look, defaults, "LookToShow", function() end, { -- read all the time
-		Name = "Hide unless looked at",
-		Info = "On a hand or arm, overlays and messages only show while you look at them, or turn them to face you. Off: they always show.",
+		Name = "Hide unless facing you",
+		Info = "On a hand or arm, overlays and messages only show while you turn them to face you. Off: they always show.",
 		Hidden = function()
 			return noBoards() or not uses(function(way)
 				return VR.SizeOf(way) ~= nil
@@ -8639,7 +8637,7 @@ type WindowOptions = {
 	SnapOverlays: boolean?, -- default true
 	FloatInVR: boolean?, -- default true: with a headset, all of it is on a board of its own, not on the one with Roblox's menus
 	VROverlays: string?, -- there, where the overlays are: one of VR.Ways, default "View"
-	LookToShow: boolean?, -- default true: there, on a hand or arm, they only show while one looks at them
+	LookToShow: boolean?, -- default true: there, on a hand or arm, they only show while turned to face the view
 	HandSize: number?, -- there, on a hand: in percent of the panel's board, 20 to 200
 	ArmSize: number?,
 	TabIcons: string?, -- "Emoji" (default) | "Outline" | "Filled" | "Tabler outline" | "Tabler filled", or a folder in DrawerUI/icons/tabs

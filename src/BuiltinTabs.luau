@@ -465,8 +465,8 @@ function BuiltinTabs.Overlays(
 		}))
 	end
 	tab:AddToggle(field(look, defaults, "LookToShow", function() end, { -- read all the time
-		Name = "Hide unless looked at",
-		Info = "On a hand or arm, overlays and messages only show while you look at them, or turn them to face you. Off: they always show.",
+		Name = "Hide unless facing you",
+		Info = "On a hand or arm, overlays and messages only show while you turn them to face you. Off: they always show.",
 		Hidden = function()
 			return noBoards() or not uses(function(way)
 				return VR.SizeOf(way) ~= nil

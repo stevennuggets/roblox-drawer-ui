@@ -316,7 +316,7 @@ export type WindowOptions = {
 	SnapOverlays: boolean?, -- default true
 	FloatInVR: boolean?, -- default true: with a headset, all of it is on a board of its own, not on the one with Roblox's menus
 	VROverlays: string?, -- there, where the overlays are: one of VR.Ways, default "View"
-	LookToShow: boolean?, -- default true: there, on a hand or arm, they only show while one looks at them
+	LookToShow: boolean?, -- default true: there, on a hand or arm, they only show while turned to face the view
 	HandSize: number?, -- there, on a hand: in percent of the panel's board, 20 to 200
 	ArmSize: number?,
 	TabIcons: string?, -- "Emoji" (default) | "Outline" | "Filled" | "Tabler outline" | "Tabler filled", or a folder in DrawerUI/icons/tabs

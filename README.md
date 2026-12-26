@@ -3,7 +3,7 @@
 A slide-in settings drawer for Roblox scripts, ported from [userscript-drawer-ui](https://github.com/stevennuggets/userscript-drawer-ui). One file, loaded with `loadstring`.
 
 ```lua
-local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.65.0/dist/DrawerUI.lua"))()
+local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.66.0/dist/DrawerUI.lua"))()
 
 local Window = DrawerUI:CreateWindow({ Title = "My menu", Store = DrawerUI.FileStore("my-menu") })
 local Main = Window:AddTab({ Name = "Main", Icon = "🏠" })
@@ -72,7 +72,7 @@ These are first-run values, which the user can change in the built-in tabs:
 | `SnapOverlays` | `true` |
 | `FloatInVR` | `true`; `false`: on the board with Roblox's menus, see [VR](#vr) |
 | `VROverlays` | `"View"`, `"Smooth"`, `"Away"`, `"Front"`, `"World"`, `"LeftHand"`, `"RightHand"`, `"LeftArm"`, `"RightArm"`, see [VR](#vr) |
-| `LookToShow` | `true`: on a hand or arm, overlays and messages only show while one looks at them |
+| `LookToShow` | `true`: on a hand or arm, overlays and messages only show while they are turned to face the view |
 | `HandSize`, `ArmSize` | 65, 50 (%): how large they are on a hand or arm; 20 to 200. 100 is as large as the panel's board |
 | `TabIcons` | `"Emoji"` (each tab's own `Icon`), `"Outline"`, `"Filled"`, `"Tabler outline"`, `"Tabler filled"`, or the name of a folder, see [Icons](#icons) |
 | `KeyIcons` | `"Text"`, `"Dark"`, `"Light"`, or the name of a folder |
@@ -160,7 +160,7 @@ The overlays don't go where the panel goes. They are where the user picks in the
 | `"LeftHand"`, `"RightHand"` | small, above that controller |
 | `"LeftArm"`, `"RightArm"` | smaller, on the back of that wrist, like a watch |
 
-On a hand or an arm, they only show while one looks right at it, or it is turned to face the eyes. "Hide unless looked at" in the Overlays tab, or `LookToShow`, turns that off. While that controller is off, they are in the view.
+On a hand or an arm, they only show while it is turned to face the view: looking at it from the side is not enough. "Hide unless facing you" in the Overlays tab, or `LookToShow`, turns that off. While that controller is off, they are in the view.
 
 "In VR, one by one" in the Overlays tab puts a single overlay somewhere else than the others: one on the left hand, one in the view, one at a spot in the game. Those in the same place share a board.
 
@@ -441,7 +441,7 @@ My script:
 Every built-in tab, with one control as an example. Fill in the tabs in the middle.
 
 ```lua
-local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.65.0/dist/DrawerUI.lua"))()
+local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.66.0/dist/DrawerUI.lua"))()
 
 local Window = DrawerUI:CreateWindow({
 	Title = "My script", -- unique per script: running it again replaces the window with this title
@@ -583,6 +583,7 @@ Settings saved by the other library aren't read. The user sets them once more, o
 
 A script keeps the version in its loadstring line until you change that line. From 1.6 or older, that line has `main` in it and always loads the newest version: replace it with the template's. When you update, check these:
 
+- **1.66:** none. Overlays on a hand or arm only show while turned to face the view, no longer when looked at from the side. The switch for it (`LookToShow`) is now called "Hide unless facing you".
 - **1.65:** none. New: in VR, holding the grip while the laser is on the panel moves it.
 - **1.64:** none. New: button pictures for the Quest and Vive controllers. In VR, `Auto` shows the Quest ones.
 - **1.63.1:** none. In VR, clicks land where the dot is, also in a game that moves its camera between two frames.
