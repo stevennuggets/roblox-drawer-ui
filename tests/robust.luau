@@ -246,6 +246,28 @@ h.test(function()
 	is(math.round(page.CanvasPosition.Y), 120, "as it would do both")
 	W:Destroy()
 
+	-- panes side by side, one with a scroll bar under the mouse: Roblox counts the 5 px of the bar as more to see sideways
+	W = run([[local W = DrawerUI:CreateWindow({ Title = "sticks", Store = false, Columns = true }) W:AddTab({ Name = "t" }):AddToggle({ Name = "x" }) W:AddSettingsTab() return W]])
+	W:Open()
+	local row = root:find("DrawerUI_sticks"):find("Scroll")
+	local pane = row:find("t pane")
+	local V2 = roblox.Vector2
+	for _, list in { row, pane } do list.fake.AbsolutePosition = V2.zero end
+	row.fake.AbsoluteSize, row.fake.AbsoluteWindowSize, row.fake.AbsoluteCanvasSize = V2.new(1205, 651), V2.new(1205, 646), V2.new(4935, 651)
+	pane.fake.AbsoluteSize, pane.fake.AbsoluteWindowSize, pane.fake.AbsoluteCanvasSize = V2.new(400, 626), V2.new(395, 626), V2.new(400, 1924)
+	local function pushed(x, y)
+		row.CanvasPosition, pane.CanvasPosition = V2.zero, V2.zero
+		bound["DrawerUI/sticks/Panel"].fn("", Enum.UserInputState.Change, { KeyCode = right, Position = roblox.Vector3.new(x, y, 0), UserInputType = Enum.UserInputType.Gamepad1 })
+		h.frame:Fire(0.1)
+		return `{math.round(row.CanvasPosition.X)},{math.round(row.CanvasPosition.Y)} {math.round(pane.CanvasPosition.X)},{math.round(pane.CanvasPosition.Y)}`
+	end
+	pushed(0, 0)
+	is(pushed(1, 0), "120,0 0,0", "sideways moves the row of panes, also on a pane")
+	is(pushed(0, -1), "0,0 0,120", "down moves the pane")
+	pane.fake.AbsoluteWindowSize, pane.fake.AbsoluteCanvasSize = V2.new(400, 626), V2.new(400, 626)
+	is(pushed(0, -1), "0,0 0,0", "a pane that shows everything: nothing moves, not the row by its bar either")
+	W:Destroy()
+
 	-- saved, and given by a script, before there was one for each stick
 	h.files["DrawerUI/old.json"] = [[{"values":{"uiIgnoreSticks":true,"uiBlockSticks":false}}]]
 	W = run([[local W = DrawerUI:CreateWindow({ Title = "old", Store = DrawerUI.FileStore("old") }) W:AddTab({ Name = "t" }) W:AddSettingsTab() return W]])

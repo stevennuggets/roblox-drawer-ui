@@ -1167,13 +1167,15 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 	-- The innermost list at a point that has more to show in that direction
 	local function listAt(parent: Instance, point: Vector3, axis: Vector2): ScrollingFrame?
 		local found: ScrollingFrame? = nil
+		local way = if axis.X ~= 0 then Enum.ScrollingDirection.X else Enum.ScrollingDirection.Y
 		for _, child in parent:GetChildren() do
 			if not child:IsA("GuiObject") or not child.Visible then
 				continue
 			elseif not child:IsA("ScrollingFrame") then
 				found = listAt(child, point, axis) or found
 			elseif Builder.Covers(child, point) then
-				local more = (child.AbsoluteCanvasSize - child.AbsoluteWindowSize):Dot(axis) > 0
+				-- The way it scrolls: across, its own bar counts as a few pixels more
+				local more = child.ScrollingDirection == way and (child.AbsoluteCanvasSize - child.AbsoluteWindowSize):Dot(axis) > 0
 				found = listAt(child, point, axis) or (if more then child else found)
 			end
 		end
