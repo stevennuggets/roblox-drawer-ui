@@ -4,7 +4,7 @@ local HttpService = game:GetService("HttpService")
 
 local Shades = require("./Shades")
 
-local Config = { Version = "1.73.0" }
+local Config = { Version = "1.74.0" }
 
 local function palette(hex: { [string]: string }): { [string]: Color3 }
 	local colors = {}
@@ -154,6 +154,7 @@ export type Saved = {
 	handle: Point?,
 	vrSpots: { window: Point?, handle: Point? }, -- the same in VR, once they were dragged there
 	full: boolean,
+	panes: boolean?, -- side by side: nil until the user picks, which is only in fullscreen
 	minimized: boolean, -- this and fade: only while floating
 	fade: boolean,
 	overlays: { [string]: OverlayState }, -- by name
@@ -369,6 +370,7 @@ function Config.CleanSaved(raw: any): Saved
 		handle = cleanPoint(saved.handle),
 		vrSpots = { window = cleanPoint(spots.window), handle = cleanPoint(spots.handle) },
 		full = saved.full == true,
+		panes = Config.CleanBoolean(saved.panes),
 		minimized = saved.minimized == true,
 		fade = saved.fade == true,
 		overlays = overlays,

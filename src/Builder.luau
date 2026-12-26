@@ -121,10 +121,12 @@ export type Shell = {
 	Image: ImageLabel, -- behind all of it
 	Scale: UIScale,
 	Header: Frame,
+	Title: TextLabel,
 	Status: TextLabel,
 	Tip: TextLabel,
 	Minimize: TextButton,
 	Fade: TextButton,
+	Panes: TextButton,
 	Full: TextButton,
 	Close: TextButton,
 	Search: Frame,
@@ -278,6 +280,7 @@ function Builder.Shell(title: string, showHints: boolean, showSearch: boolean): 
 	}), { corner(), border(), padding(0, Space.Row) })
 
 	local minimize, fade, full = windowButton("Minimize", "–"), windowButton("Fade", "◊"), windowButton("Full", "■")
+	local panes = windowButton("Panes", "||")
 	local close = windowButton("Close", "×")
 	close.Modal = true -- frees the mouse in first person and shift lock while the drawer is open
 	local buttons = list(Space.Tiny, {
@@ -285,7 +288,7 @@ function Builder.Shell(title: string, showHints: boolean, showSearch: boolean): 
 		HorizontalAlignment = Enum.HorizontalAlignment.Right,
 		VerticalAlignment = Enum.VerticalAlignment.Center,
 	})
-	local buttonsWidth = Size.CloseButton * 4 + Space.Tiny * 3
+	local buttonsWidth = Size.CloseButton * 5 + Space.Tiny * 4
 
 	local status = label({
 		Name = "Status",
@@ -296,6 +299,14 @@ function Builder.Shell(title: string, showHints: boolean, showSearch: boolean): 
 		TextTruncate = Enum.TextTruncate.AtEnd,
 		Text = "",
 	})
+	local heading = label({
+		Name = "Title",
+		Position = UDim2.fromOffset(Space.Row, 0), -- its size: applyLayout
+		Font = Theme.FontBold,
+		TextSize = Theme.TextSize.Title,
+		TextTruncate = Enum.TextTruncate.AtEnd,
+		Text = title,
+	})
 	local header = frame({
 		Name = "Header",
 		Size = UDim2.new(1, 0, 0, Size.Header),
@@ -303,21 +314,13 @@ function Builder.Shell(title: string, showHints: boolean, showSearch: boolean): 
 		BackgroundColor3 = "Card",
 		Surface = "Card",
 	}, {
-		label({
-			Name = "Title",
-			Position = UDim2.fromOffset(Space.Row, 0),
-			Size = UDim2.new(1, -(buttonsWidth + Space.Page + Space.Row * 2), 0, Size.Header),
-			Font = Theme.FontBold,
-			TextSize = Theme.TextSize.Title,
-			TextTruncate = Enum.TextTruncate.AtEnd,
-			Text = title,
-		}),
+		heading,
 		frame({
 			Name = "Buttons",
 			AnchorPoint = Vector2.new(1, 0),
 			Position = UDim2.new(1, -Space.Page, 0, 0),
 			Size = UDim2.new(0, buttonsWidth, 0, Size.Header),
-		}, { buttons, minimize, fade, full, close }),
+		}, { buttons, minimize, fade, panes, full, close }),
 		status,
 		line(UDim2.new(1, 0, 0, 1), UDim2.new(0, 0, 1, -1)),
 	})
@@ -503,10 +506,12 @@ function Builder.Shell(title: string, showHints: boolean, showSearch: boolean): 
 		Image = image,
 		Scale = scale,
 		Header = header,
+		Title = heading,
 		Status = status,
 		Tip = tip,
 		Minimize = minimize,
 		Fade = fade,
+		Panes = panes,
 		Full = full,
 		Close = close,
 		Search = search,

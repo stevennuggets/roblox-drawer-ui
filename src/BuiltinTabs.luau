@@ -153,7 +153,7 @@ function BuiltinTabs.Layout(tab: any, layout: Layout, defaults: Layout, apply: (
 		Name = "One page per tab", Disabled = columns,
 		Info = "Off: all sections in one scrolling list, and tabs scroll to them. Side-by-side panes always show every page.",
 	})
-	tab:AddLabel("A top or bottom drawer, and fullscreen, show every section side by side:")
+	tab:AddLabel("A top or bottom drawer, and fullscreen, show every section side by side. So does a wide window or drawer, with || at the top:")
 	add("AddToggle", "Follow", {
 		Name = "Panes follow the tab size (top / bottom bar)",
 		Info = "Each pane is as wide as its tab and sits right under it. Needs the tab bar on top or bottom.",

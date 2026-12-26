@@ -3,7 +3,7 @@
 A slide-in settings drawer for Roblox scripts, ported from [userscript-drawer-ui](https://github.com/stevennuggets/userscript-drawer-ui). One file, loaded with `loadstring`.
 
 ```lua
-local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.73.0/dist/DrawerUI.lua"))()
+local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.74.0/dist/DrawerUI.lua"))()
 
 local Window = DrawerUI:CreateWindow({ Title = "My menu", Store = DrawerUI.FileStore("my-menu") })
 local Main = Window:AddTab({ Name = "Main", Icon = "🏠" })
@@ -41,7 +41,7 @@ loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-
 | `OnToggle(open)` | the panel opened or closed |
 | `OnDestroy()` | the window goes away, or the script was run again: clean up here |
 | `AutoLoad` | a link to your script, or code that runs it: see [Auto load](#auto-load) |
-| `Columns` | `true` / `false`: always / never show every section side by side |
+| `Columns` | `true` / `false`: always / never show every section side by side, without the switch for it |
 | `Gamepad`, `TabKeys`, `Hints`, `Handle` | `false` turns off the gamepad, Q / E, the bar with the keys, or the button that opens the panel (it still shows when the user clears the open key) |
 | `Parent` | see [Executor or Studio](#executor-or-studio) |
 
@@ -137,7 +137,7 @@ Running a script again replaces its window (matched by `Title`). The window stay
 
 Drag the drawer's inner edge, or a floating window's corner, to resize it; double-click there for the default size. ■ is fullscreen. A floating window moves by its header, – minimizes it, and ◊ fades it while the mouse is elsewhere. The open button can be dragged too.
 
-A top or bottom drawer, and fullscreen, show every section side by side, each scrolling on its own. Ctrl + wheel scrolls them sideways.
+A top or bottom drawer, and fullscreen, show every section side by side, each scrolling on its own. When a window or a side drawer is wide enough for two, it has a switch for that: `||`. It counts for fullscreen too. Ctrl + wheel scrolls them sideways.
 
 Over a floating window, Q / E, B and Escape only count while the mouse is on it, so the game keeps its keys.
 
@@ -446,7 +446,7 @@ My script:
 Every built-in tab, with one control as an example. Fill in the tabs in the middle.
 
 ```lua
-local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.73.0/dist/DrawerUI.lua"))()
+local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.74.0/dist/DrawerUI.lua"))()
 
 local Window = DrawerUI:CreateWindow({
 	Title = "My script", -- unique per script: running it again replaces the window with this title
@@ -588,6 +588,7 @@ Settings saved by the other library aren't read. The user sets them once more, o
 
 A script keeps the version in its loadstring line until you change that line. From 1.6 or older, that line has `main` in it and always loads the newest version: replace it with the template's. When you update, check these:
 
+- **1.74:** none. New: a switch in the header, `||`, shows the tabs side by side in any window that is wide enough.
 - **1.73:** none. In VR, a panel that is separate from Roblox's menus is a floating window unless the script or the user picked a `Mode`.
 - **1.72:** none. New: in VR, holding the panel with both grips stretches it.
 - **1.71:** none. New: in VR, a floating window that is separate from Roblox's menus can be up to twice as wide and high.

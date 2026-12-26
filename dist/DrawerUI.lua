@@ -376,7 +376,7 @@ local Config = (function()
 local HttpService = game:GetService("HttpService")
 
 
-local Config = { Version = "1.73.0" }
+local Config = { Version = "1.74.0" }
 
 local function palette(hex: { [string]: string }): { [string]: Color3 }
 	local colors = {}
@@ -526,6 +526,7 @@ type Saved = {
 	handle: Point?,
 	vrSpots: { window: Point?, handle: Point? }, -- the same in VR, once they were dragged there
 	full: boolean,
+	panes: boolean?, -- side by side: nil until the user picks, which is only in fullscreen
 	minimized: boolean, -- this and fade: only while floating
 	fade: boolean,
 	overlays: { [string]: OverlayState }, -- by name
@@ -741,6 +742,7 @@ function Config.CleanSaved(raw: any): Saved
 		handle = cleanPoint(saved.handle),
 		vrSpots = { window = cleanPoint(spots.window), handle = cleanPoint(spots.handle) },
 		full = saved.full == true,
+		panes = Config.CleanBoolean(saved.panes),
 		minimized = saved.minimized == true,
 		fade = saved.fade == true,
 		overlays = overlays,
@@ -2584,10 +2586,12 @@ type Shell = {
 	Image: ImageLabel, -- behind all of it
 	Scale: UIScale,
 	Header: Frame,
+	Title: TextLabel,
 	Status: TextLabel,
 	Tip: TextLabel,
 	Minimize: TextButton,
 	Fade: TextButton,
+	Panes: TextButton,
 	Full: TextButton,
 	Close: TextButton,
 	Search: Frame,
@@ -2741,6 +2745,7 @@ function Builder.Shell(title: string, showHints: boolean, showSearch: boolean): 
 	}), { corner(), border(), padding(0, Space.Row) })
 
 	local minimize, fade, full = windowButton("Minimize", "–"), windowButton("Fade", "◊"), windowButton("Full", "■")
+	local panes = windowButton("Panes", "||")
 	local close = windowButton("Close", "×")
 	close.Modal = true -- frees the mouse in first person and shift lock while the drawer is open
 	local buttons = list(Space.Tiny, {
@@ -2748,7 +2753,7 @@ function Builder.Shell(title: string, showHints: boolean, showSearch: boolean): 
 		HorizontalAlignment = Enum.HorizontalAlignment.Right,
 		VerticalAlignment = Enum.VerticalAlignment.Center,
 	})
-	local buttonsWidth = Size.CloseButton * 4 + Space.Tiny * 3
+	local buttonsWidth = Size.CloseButton * 5 + Space.Tiny * 4
 
 	local status = label({
 		Name = "Status",
@@ -2759,6 +2764,14 @@ function Builder.Shell(title: string, showHints: boolean, showSearch: boolean): 
 		TextTruncate = Enum.TextTruncate.AtEnd,
 		Text = "",
 	})
+	local heading = label({
+		Name = "Title",
+		Position = UDim2.fromOffset(Space.Row, 0), -- its size: applyLayout
+		Font = Theme.FontBold,
+		TextSize = Theme.TextSize.Title,
+		TextTruncate = Enum.TextTruncate.AtEnd,
+		Text = title,
+	})
 	local header = frame({
 		Name = "Header",
 		Size = UDim2.new(1, 0, 0, Size.Header),
@@ -2766,21 +2779,13 @@ function Builder.Shell(title: string, showHints: boolean, showSearch: boolean): 
 		BackgroundColor3 = "Card",
 		Surface = "Card",
 	}, {
-		label({
-			Name = "Title",
-			Position = UDim2.fromOffset(Space.Row, 0),
-			Size = UDim2.new(1, -(buttonsWidth + Space.Page + Space.Row * 2), 0, Size.Header),
-			Font = Theme.FontBold,
-			TextSize = Theme.TextSize.Title,
-			TextTruncate = Enum.TextTruncate.AtEnd,
-			Text = title,
-		}),
+		heading,
 		frame({
 			Name = "Buttons",
 			AnchorPoint = Vector2.new(1, 0),
 			Position = UDim2.new(1, -Space.Page, 0, 0),
 			Size = UDim2.new(0, buttonsWidth, 0, Size.Header),
-		}, { buttons, minimize, fade, full, close }),
+		}, { buttons, minimize, fade, panes, full, close }),
 		status,
 		line(UDim2.new(1, 0, 0, 1), UDim2.new(0, 0, 1, -1)),
 	})
@@ -2966,10 +2971,12 @@ function Builder.Shell(title: string, showHints: boolean, showSearch: boolean): 
 		Image = image,
 		Scale = scale,
 		Header = header,
+		Title = heading,
 		Status = status,
 		Tip = tip,
 		Minimize = minimize,
 		Fade = fade,
+		Panes = panes,
 		Full = full,
 		Close = close,
 		Search = search,
@@ -7545,7 +7552,7 @@ function BuiltinTabs.Layout(tab: any, layout: Layout, defaults: Layout, apply: (
 		Name = "One page per tab", Disabled = columns,
 		Info = "Off: all sections in one scrolling list, and tabs scroll to them. Side-by-side panes always show every page.",
 	})
-	tab:AddLabel("A top or bottom drawer, and fullscreen, show every section side by side:")
+	tab:AddLabel("A top or bottom drawer, and fullscreen, show every section side by side. So does a wide window or drawer, with || at the top:")
 	add("AddToggle", "Follow", {
 		Name = "Panes follow the tab size (top / bottom bar)",
 		Info = "Each pane is as wide as its tab and sits right under it. Needs the tab bar on top or bottom.",
@@ -9209,10 +9216,30 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 
 	local following = false -- the tab bar and the panes scroll as one
 
+	local function sideBar(): boolean
+		return layout.Tabs == "Left" or layout.Tabs == "Right"
+	end
+	-- The tab bar's size across
+	local function barSize(): number
+		local size = Theme.Size
+		return if #tabs < 2 then 0 elseif sideBar() and layout.TabNames then size.NamedTab + size.TabBar - size.Tab.X else size.TabBar
+	end
+	-- Whether the header has a switch for the panes: two fit, and nothing else says how it is
+	local function paneSwitch(): boolean
+		local across = layout.Mode == "Drawer" and (layout.Edge == "Top" or layout.Edge == "Bottom")
+		if options.Columns ~= nil or #tabs < 2 or (across and not saved.full) then
+			return false
+		end
+		local space = Theme.Space
+		local room = drawer.Size.X.Offset - space.Page * 2 - (if sideBar() then barSize() else 0)
+		return room >= layout.PaneMin * 2 + space.Small
+	end
 	-- Every section side by side, each in its own pane
 	local function columns(): boolean
 		if options.Columns ~= nil then
 			return options.Columns
+		elseif saved.panes ~= nil and paneSwitch() then
+			return saved.panes
 		end
 		return saved.full or (layout.Mode == "Drawer" and (layout.Edge == "Top" or layout.Edge == "Bottom"))
 	end
@@ -9361,7 +9388,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 			return 1 - look.TextOutlineOpacity / 100
 		end,
 	})
-	longText.Watch(shell.Header:FindFirstChild("Title") :: TextLabel, shell.Header)
+	longText.Watch(shell.Title, shell.Header)
 	longText.Watch(shell.Status, shell.Header)
 
 	local function hoverRow(row: GuiObject)
@@ -9820,9 +9847,6 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 	})
 
 	-- --- gamepad ---
-	local function sideBar(): boolean
-		return layout.Tabs == "Left" or layout.Tabs == "Right"
-	end
 	local applyLook: () -> ()
 	local icons = Icons.New({
 		look = look,
@@ -10078,6 +10102,11 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		shell.OverlayList.VerticalAlignment = if overDown then Enum.VerticalAlignment.Bottom else Enum.VerticalAlignment.Top
 		shell.Minimize.Visible = floating and not full
 		shell.Fade.Visible = floating
+		local switch = paneSwitch() and not minimized
+		shell.Panes.Visible = switch
+		local buttons = if switch then 5 else 4
+		local besides = size.CloseButton * buttons + space.Tiny * (buttons - 1) + space.Page + space.Row * 2
+		shell.Title.Size = UDim2.new(1, -besides, 0, size.Header)
 		shell.Corner.Visible = floating and not full and not minimized
 		shell.Grip.Visible = not floating and not full
 		shell.Grip.AnchorPoint = if across then Vector2.new(0, 0.5) else Vector2.new(0.5, 0)
@@ -10090,7 +10119,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		-- the tab bar takes one side of the drawer, the page the rest
 		local side = layout.Tabs
 		local upright = sideBar()
-		local bar = if #tabs < 2 then 0 elseif upright and layout.TabNames then size.NamedTab + size.TabBar - size.Tab.X else size.TabBar
+		local bar = barSize()
 		local last = side == "Right" or side == "Bottom" -- the bar comes after the page
 		local along = if last then 1 else 0
 		shell.Tabs.Visible, shell.Divider.Visible = bar > 0, bar > 0
@@ -10671,10 +10700,23 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 	tip(shell.Mover, "Hold the trigger to move and tilt it. Press twice to put it back in front of you.")
 	tip(shell.Minimize, "Minimize")
 	tip(shell.Fade, "Fade while the mouse is elsewhere")
+	tip(shell.Panes, "Show the tabs side by side")
 	tip(shell.Full, "Fullscreen")
 	tip(shell.Close, "Close")
 	windowSwitch(shell.Minimize, "minimized")
 	windowSwitch(shell.Fade, "fade")
+	local paintPanes = windowButton(shell.Panes, columns, function()
+		saved.panes = not columns()
+		queueSave()
+		applyLayout()
+	end)
+	local lit = columns()
+	table.insert(refreshers, function()
+		if columns() ~= lit then -- also by fullscreen
+			lit = columns()
+			paintPanes()
+		end
+	end)
 	windowSwitch(shell.Full, "full")
 	windowButton(shell.Close, function()
 		return false
@@ -12372,7 +12414,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 				end
 			end,
 			Reset = function()
-				saved.minimized, saved.fade = false, false
+				saved.minimized, saved.fade, saved.panes = false, false, nil
 				table.clear(saved.sections)
 				table.clear(saved.favorites)
 				resetPosition()
