@@ -254,6 +254,26 @@ function Builder.Picture(): ImageLabel
 end
 
 -- Sizes and positions that depend on the layout (which edge, where the tabs go) are the controller's: see applyLayout
+-- Below a window in VR, to move it with the laser
+local function newMover(): (TextButton, Frame)
+	local moverLine = frame({
+		Name = "Line",
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 0.5),
+		Size = UDim2.fromOffset(Size.MoverLine.X, Size.MoverLine.Y),
+		BackgroundTransparency = 0,
+		BackgroundColor3 = "Muted",
+	}, { build(Instance.new("UICorner"), { CornerRadius = UDim.new(1, 0) }) })
+	return button({
+		Name = "Mover",
+		AnchorPoint = Vector2.new(0.5, 0),
+		Size = UDim2.fromOffset(Size.MoverLine.X + Size.Mover, Size.Mover),
+		Selectable = false,
+		ZIndex = 3,
+	}, { moverLine }),
+		moverLine
+end
+
 function Builder.Shell(title: string, showHints: boolean, showSearch: boolean): Shell
 	local dim = button({
 		Name = "Dim",
@@ -383,23 +403,8 @@ function Builder.Shell(title: string, showHints: boolean, showSearch: boolean): 
 	local gripLine = frame({ Name = "Line", BackgroundColor3 = "Accent" })
 	local grip = button({ Name = "Grip", Selectable = false, ZIndex = 5 }, { gripLine })
 	local resizeCorner = cornerGrip("Corner")
-	-- Below the panel in VR, to move all of it with the laser
-	local moverLine = frame({
-		Name = "Line",
-		AnchorPoint = Vector2.new(0.5, 0.5),
-		Position = UDim2.fromScale(0.5, 0.5),
-		Size = UDim2.fromOffset(Size.MoverLine.X, Size.MoverLine.Y),
-		BackgroundTransparency = 0,
-		BackgroundColor3 = "Muted",
-	}, { build(Instance.new("UICorner"), { CornerRadius = UDim.new(1, 0) }) })
-	local mover = button({
-		Name = "Mover",
-		AnchorPoint = Vector2.new(0.5, 0),
-		Size = UDim2.fromOffset(Size.MoverLine.X + Size.Mover, Size.Mover),
-		Selectable = false,
-		Visible = false,
-		ZIndex = 3,
-	}, { moverLine })
+	local mover, moverLine = newMover()
+	mover.Visible = false
 
 	-- Lies over the control a gamepad is on
 	local ringStroke = border()
@@ -718,18 +723,14 @@ function Builder.Dashboard(): Dashboard
 end
 
 -- A window beside the menu in VR, for one more tab
-export type Side = { Frame: TextButton, Scale: UIScale, Title: TextLabel, Back: TextButton, Next: TextButton, List: ScrollingFrame }
+export type Side = { Frame: TextButton, Scale: UIScale, Title: TextLabel, List: ScrollingFrame, Mover: TextButton, MoverLine: Frame }
 
 function Builder.Side(): Side
-	local back, next_ = windowButton("Back", "◀"), windowButton("Next", "▶")
-	back.AnchorPoint, back.Position = Vector2.new(0, 0.5), UDim2.new(0, Space.Page, 0.5, 0)
-	next_.AnchorPoint, next_.Position = Vector2.new(1, 0.5), UDim2.new(1, -Space.Page, 0.5, 0)
-	local besides = (Size.CloseButton + Space.Page * 2) * 2
 	local title = label({
 		Name = "Title",
 		AnchorPoint = Vector2.new(0.5, 0),
 		Position = UDim2.fromScale(0.5, 0),
-		Size = UDim2.new(1, -besides, 1, 0),
+		Size = UDim2.new(1, -Space.Page * 2, 1, 0),
 		Font = Theme.FontBold,
 		TextSize = Theme.TextSize.Title,
 		TextXAlignment = Enum.TextXAlignment.Center,
@@ -746,8 +747,9 @@ function Builder.Side(): Side
 		BackgroundTransparency = 0,
 		BackgroundColor3 = "Background",
 		ClipsDescendants = true,
-	}, { corner(), border(), scale, frame({ Name = "Header", Size = UDim2.new(1, 0, 0, Size.Header) }, { back, title, next_ }), cards })
-	return { Frame = whole, Scale = scale, Title = title, Back = back, Next = next_, List = cards }
+	}, { corner(), border(), scale, frame({ Name = "Header", Size = UDim2.new(1, 0, 0, Size.Header) }, { title }), cards })
+	local mover, moverLine = newMover()
+	return { Frame = whole, Scale = scale, Title = title, List = cards, Mover = mover, MoverLine = moverLine }
 end
 
 -- One key of the keyboard on the screen. width: in keys. text: what it writes, or says. upper: with Shift

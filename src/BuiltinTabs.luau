@@ -82,7 +82,6 @@ export type Look = {
 	FloatInVR: boolean,
 	Dashboard: boolean,
 	DashboardDark: number,
-	DashboardWindows: boolean,
 	VROverlays: string,
 	LookToShow: boolean,
 	LookAngle: number,
@@ -1096,13 +1095,6 @@ function BuiltinTabs.Settings(
 		Info = "Like the menu button on a headset: while this menu is open, the game goes dark, its own UI is hidden, and a bar with the time shows below",
 		Hidden = function()
 			return not VR.On() or not look.FloatInVR
-		end,
-	})
-	add("AddToggle", "DashboardWindows", {
-		Name = "Three windows",
-		Info = "A window on each side of this menu shows another tab. The arrows in it change which one.",
-		Hidden = function()
-			return not VR.On() or not look.FloatInVR or not look.Dashboard
 		end,
 	})
 	add("AddSlider", "DashboardDark", {

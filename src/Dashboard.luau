@@ -1,6 +1,6 @@
 --!strict
 -- In VR, the menu as a headset's own: while it is open, the game goes dark, the game's UI is out of the way, a bar with
--- the time is below it, and a window on each side shows another tab.
+-- the time is below it, and a script can have a window on each side, see TabOptions.Side.
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 
@@ -12,19 +12,13 @@ local Theme = Config.Theme
 
 local Dashboard = {}
 
--- way: VR.Left or VR.Right. tab: the one it shows, nil if there are none left for it
+-- way: VR.Left or VR.Right. tab: the one it is for, nil if the script has none
 export type Side = { way: string, ui: Builder.Side, tab: string? }
 export type Context = {
-	look: { Dashboard: boolean, DashboardDark: number, DashboardWindows: boolean },
+	look: { Dashboard: boolean, DashboardDark: number },
 	board: VR.Board,
 	bar: Builder.Dashboard,
-	picked: { [string]: string }, -- the tab the user picked for each side. Saved
-	save: () -> (),
-	tabs: () -> { string }, -- all of them, in order
-	current: () -> string?, -- the one in the middle
 	full: () -> boolean, -- the one in the middle takes up all there is
-	empty: (tab: string) -> boolean, -- not worth a window by itself
-	changed: () -> (), -- a window has another tab
 	skin: (root: Instance) -> (),
 	tween: (instance: Instance, info: TweenInfo, goal: { [string]: any }) -> Tween,
 	covered: () -> boolean, -- something else is where the bar goes
@@ -34,10 +28,9 @@ export type Dashboard = {
 	Show: (on: boolean, minimized: boolean) -> (), -- also after a setting changed
 	Shows: (way: string) -> boolean, -- that board, now
 	Covers: (way: string, point: Vector3) -> boolean, -- there is something, there
-	Arrange: (size: UDim2, scale: number) -> (), -- picks the tabs, for windows as large as the middle one
+	Use: (side: string, tab: string) -> (), -- "Left" or "Right"
+	Arrange: (size: UDim2, scale: number) -> (), -- as large as the middle one
 	ListOf: (tab: string) -> ScrollingFrame?, -- where its card goes, if a window at the side has it
-	Swap: (tab: string) -> boolean, -- it goes to the middle, and the one from there takes its place. False: no need
-	Step: (side: Side, by: number) -> (), -- to the next tab that no window has
 	SideOf: (object: Instance) -> Side?, -- the window it is in
 	Paint: () -> (), -- the theme changed
 	Destroy: () -> (),
@@ -126,29 +119,7 @@ function Dashboard.New(context: Context): Dashboard
 
 	-- --- the windows at the sides ---
 	local function three(): boolean
-		return context.look.Dashboard and context.look.DashboardWindows and board.Floats() and not context.full()
-	end
-	local function free(tab: string, but: Side): boolean
-		for _, side in sides do
-			if side ~= but and side.tab == tab then
-				return false
-			end
-		end
-		return tab ~= context.current()
-	end
-	local function set(side: Side, tab: string?)
-		if side.tab ~= tab then
-			side.tab = tab
-			side.ui.Title.Text = tab or ""
-			side.ui.List.CanvasPosition = Vector2.zero
-		end
-	end
-	local function pick(side: Side, tab: string?)
-		set(side, tab)
-		if tab then
-			context.picked[side.way] = tab
-			context.save()
-		end
+		return context.look.Dashboard and board.Floats() and not context.full()
 	end
 	local function shows(way: string): boolean
 		if way == VR.Bar then
@@ -161,18 +132,11 @@ function Dashboard.New(context: Context): Dashboard
 		end
 		return false
 	end
-	local function frameOf(way: string): GuiObject
-		for _, side in sides do
-			if side.way == way then
-				return side.ui.Frame
-			end
-		end
-		return bar.Frame
-	end
 	local function paint()
 		context.skin(bar.Frame)
 		for _, side in sides do
 			context.skin(side.ui.Frame)
+			context.skin(side.ui.Mover)
 		end
 	end
 	paint()
@@ -186,6 +150,7 @@ function Dashboard.New(context: Context): Dashboard
 			for _, side in sides do
 				local frame = side.ui.Frame
 				frame.Parent = if board.Floats() then (if on and three() then board.Layer(side.way) else frame.Parent) else nil
+				side.ui.Mover.Parent = frame.Parent
 			end
 			if on and not shown then
 				start()
@@ -197,27 +162,26 @@ function Dashboard.New(context: Context): Dashboard
 		end,
 		Shows = shows,
 		Covers = function(way, point)
-			return shows(way) and Builder.Covers(frameOf(way), point)
+			if not shows(way) then
+				return false
+			end
+			for _, side in sides do
+				if side.way == way then
+					return Builder.Covers(side.ui.Frame, point) or Builder.Covers(side.ui.Mover, point)
+				end
+			end
+			return Builder.Covers(bar.Frame, point)
+		end,
+		Use = function(name, tab)
+			local side = if name == "Left" then sides[1] else sides[2]
+			assert(name == "Left" or name == "Right", "DrawerUI: Side is Left or Right")
+			assert(not side.tab, `DrawerUI: "{side.tab}" is at the {name} already`)
+			side.tab, side.ui.Title.Text = tab, tab
 		end,
 		Arrange = function(size, scale)
-			local tabs = context.tabs()
 			for _, side in sides do
-				local ui = side.ui
-				ui.Frame.Size = size
-				ui.Scale.Scale = scale
-				local wanted, now = context.picked[side.way], side.tab
-				local new: string? = nil
-				for _, tab in { wanted or "", now or "" } do -- while the script still adds tabs, the one picked may not be there yet
-					if not new and table.find(tabs, tab) and free(tab, side) then
-						new = tab
-					end
-				end
-				for _, tab in tabs do
-					if not new and free(tab, side) and not context.empty(tab) then
-						new = tab
-					end
-				end
-				set(side, new)
+				side.ui.Frame.Size, side.ui.Scale.Scale = size, scale
+				side.ui.Mover.Position = UDim2.new(0.5, 0, 0.5, size.Y.Offset * scale / 2)
 			end
 		end,
 		ListOf = function(tab)
@@ -228,30 +192,9 @@ function Dashboard.New(context: Context): Dashboard
 			end
 			return nil
 		end,
-		Swap = function(tab)
-			for _, side in if three() then sides else {} do
-				if side.tab == tab then
-					pick(side, context.current())
-					return true
-				end
-			end
-			return false
-		end,
-		Step = function(side, by)
-			local tabs = context.tabs()
-			local at = table.find(tabs, side.tab or "") or 1
-			for steps = 1, #tabs - 1 do
-				local tab = tabs[(at - 1 + by * steps) % #tabs + 1]
-				if free(tab, side) then
-					pick(side, tab)
-					context.changed()
-					return
-				end
-			end
-		end,
 		SideOf = function(object)
 			for _, side in sides do
-				if object == side.ui.Frame or object:IsDescendantOf(side.ui.Frame) then
+				if object == side.ui.Frame or object == side.ui.Mover or object:IsDescendantOf(side.ui.Frame) then
 					return side
 				end
 			end
@@ -269,6 +212,7 @@ function Dashboard.New(context: Context): Dashboard
 			bar.Frame:Destroy()
 			for _, side in sides do
 				side.ui.Frame:Destroy()
+				side.ui.Mover:Destroy()
 			end
 		end,
 	}

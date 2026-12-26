@@ -21,8 +21,8 @@ h.test(function()
 	local W = env.loadstring([[local DrawerUI = loadstring(game:HttpGet(""))()
 		local W = DrawerUI:CreateWindow({ Title = "d", Store = false })
 		W:AddTab({ Name = "Main" })
-		W:AddTab({ Name = "Aim" }):AddSlider({ Name = "Speed", Min = 0, Max = 100, Flag = "speed", Default = 0 })
-		W:AddOverlaysTab() W:AddSettingsTab() return W]])()
+		W:AddTab({ Name = "Aim", Side = "Left" }):AddSlider({ Name = "Speed", Min = 0, Max = 100, Flag = "speed", Default = 0 })
+		W:AddTab({ Name = "Map", Side = "Right" }) W:AddOverlaysTab() W:AddSettingsTab() return W]])()
 	task.wait(0.05)
 	local function frame() h.frame:Fire(0.016) task.wait(0.02) end
 	local function dark() return camera:FindFirstChild("DrawerUI_Dark") end
@@ -74,8 +74,16 @@ h.test(function()
 	local function surface(way) return root:find(`DrawerUI_d_VR_Side{way}`) end
 	local function title(way) return surface(way):find("Title").Text end
 	local function holds(way, tab) return surface(way):find("List"):find(tab) ~= nil end
-	is(`{title("Left")} {title("Right")}`, "Aim Overlays", "the next tabs, one on each side")
-	is(`{holds("Left", "Aim")} {holds("Right", "Overlays")} {drawer:find("Pages"):find("Main") ~= nil}`, "true true true", "with what is in them")
+	is(`{title("Left")} {title("Right")}`, "Aim Map", "a tab for each side")
+	local function tabs()
+		local names = {}
+		for _, name in { "Main", "Aim", "Map", "Overlays", "Settings" } do
+			if drawer:find("Tabs"):find(name).Visible then table.insert(names, name) end
+		end
+		return table.concat(names, " ")
+	end
+	is(tabs(), "Main Overlays Settings", "all others stay in the menu")
+	is(`{holds("Left", "Aim")} {holds("Right", "Map")} {drawer:find("Pages"):find("Main") ~= nil}`, "true true true", "with what is in them")
 	local left, right = surface("Left").Adornee, surface("Right").Adornee
 	is(near(left.Position.X, -right.Position.X) and right.Position.X > 0.8, true, "as far to both sides")
 	is(near(left.Position.Y, main.Position.Y), true, "as high")
@@ -106,26 +114,104 @@ h.test(function()
 	pointAt(left, -300, 0)
 	is(left.CanQuery, false, "next to it, the laser goes on")
 
+	-- each moves by itself, on a dome around the player
+	local eyes = V3.new(0, 5, 0)
+	local function faces(part)
+		return near((part.Position - eyes).Magnitude, (main.Position - eyes).Magnitude) and part.CFrame.LookVector:Dot((eyes - part.Position).Unit) > 0.999
+	end
+	local function where(part) -- in degrees, to the right and up
+		local from = part.Position - eyes
+		return math.deg(math.atan2(from.X, -from.Z)), math.deg(math.asin(from.Y / from.Magnitude))
+	end
+	local function look(right, up) -- where the hand points at
+		vr.hands.RightHand = CF.new(eyes) * CF.Angles(0, -math.rad(right), 0) * CF.Angles(math.rad(up), 0, 0)
+		frame()
+	end
+	local function hold(object)
+		task.wait(0.35) -- not twice
+		object.InputBegan:Fire(press)
+	end
+	local function drop()
+		h.services.UserInputService.InputEnded:Fire(press)
+		frame()
+	end
+	local home, height = where(left)
+	local rightAt, mainAt = where(right), where(main)
+	is(faces(left) and faces(right) and faces(main), true, "as far away, and all turned to the player")
+	look(home, -20)
+	hold(surface("Left"):find("Mover"))
+	look(home - 20, 10)
+	local x, y = where(left)
+	is(`{math.round(x - home)} {math.round(y - height)} {faces(left)}`, "-20 30 true", "one goes along the dome")
+	is(near(where(right), rightAt) and near(where(main), mainAt), true, "the others stay")
+	drop()
+	look(0, 0)
+	is(math.round((where(left)) - home), -20, "and it stays there")
+	W:Close() frame() W:Open() frame()
+	is(math.round((where(left)) - home), -20, "also the next time")
+	look(home - 20, 10)
+	hold(surface("Left"):find("Mover"))
+	look(home + 2, -18)
+	x, y = where(left)
+	is(near(x, home) and near(y, height), true, "near the menu, it snaps to its side")
+	drop()
+	look(0, -20)
+	hold(root:find("Mover"))
+	look(0, 30)
+	x, y = where(main)
+	is(`{math.round(y)} {faces(main)} {near(where(left), home)}`, "50 true true", "so does the menu, without the others")
+	look(0.5, -19)
+	x, y = where(main)
+	is(near(x, 0) and near(y, 0), true, "and snaps between them")
+	drop()
+	look(home, -20)
+	hold(surface("Left"):find("Mover"))
+	look(home - 30, 0)
+	drop()
+	look(home - 30, 0)
+	surface("Left"):find("Mover").InputBegan:Fire(press)
+	drop()
+	surface("Left"):find("Mover").InputBegan:Fire(press)
+	drop()
+	is(near(where(left), home), true, "pressed twice, it is back")
+	-- by a grip
+	local Input, Key = h.services.UserInputService, env.Enum.KeyCode
+	local function pad(state, code, position)
+		local event = { UserInputType = env.Enum.UserInputType.Gamepad1, KeyCode = code, Position = position or V3.zero }
+		h.bound["DrawerUI/d/Panel"].fn("", env.Enum.UserInputState[state], event)
+		if state == "Begin" then Input.InputBegan:Fire(event, true) elseif state == "End" then Input.InputEnded:Fire(event) end
+	end
+	look(home, 0)
+	pad("Begin", Key.ButtonR1)
+	pad("Begin", Key.ButtonL1) -- stretches only the menu
+	look(home - 15, 0)
+	is(`{math.round((where(left)) - home)} {near(where(main), mainAt)}`, "-15 true", "a grip takes the one it points at")
+	local function away(part) return (part.Position - eyes).Magnitude end
+	local far = away(left)
+	pad("Change", Key.Thumbstick2, V3.new(0, 1, 0))
+	for _ = 1, 10 do frame() end
+	pad("Change", Key.Thumbstick2, V3.zero)
+	is(away(left) > far + 0.1 and near(away(left), away(main)) and near(away(right), away(main)), true, "the stick makes the dome larger, for all")
+	pad("End", Key.ButtonL1)
+	pad("End", Key.ButtonR1)
+	local now = away(main)
+	W:Close() frame() W:Open() frame()
+	is(near(away(main), now) and near(away(left), now), true, "and that is kept")
+	W:ResetPosition()
+	drawer.fake.AbsolutePosition = middle - V2.new(200, 250)
+	W:Close() frame() W:Open() frame() frame()
+	is(near(where(left), home) and near(away(left), far), true, "until the position is reset")
+
 	-- which tabs
-	click(surface("Left"):find("Next"))
+	click(drawer:find("Tabs"):find("Settings"))
+	is(`{title("Left")} {title("Right")} {tabs()}`, "Aim Map Main Overlays Settings", "another tab in the menu changes nothing at the sides")
+	W:Set("uiDashboard", false)
 	frame()
-	is(`{title("Left")} {title("Right")}`, "Settings Overlays", "the arrows skip those that show")
-	is(drawer:find("Pages"):find("Aim") ~= nil, true, "the one before is back in the menu")
-	click(surface("Left"):find("Back"))
-	is(title("Left"), "Aim", "and back")
+	is(`{holds("Left", "Aim")} {drawer:find("Pages"):find("Aim") ~= nil} {tabs()}`, "false true Main Aim Map Overlays Settings", "without it, tabs like the others")
 	click(drawer:find("Tabs"):find("Aim"))
+	W:Set("uiDashboard", true)
 	frame()
-	is(`{title("Left")} {holds("Left", "Main")} {drawer:find("Pages"):find("Aim") ~= nil}`, "Main true true", "picked in the menu, they swap")
-	click(drawer:find("Tabs"):find("Main"))
-	is(title("Left"), "Aim", "back again")
-
-	W:Set("uiDashboardWindows", false)
-	frame()
-	is(`{holds("Left", "Aim")} {surface("Left").Enabled} {drawer:find("Pages"):find("Aim") ~= nil} {bar().Parent ~= nil}`, "false false true true", "one window, if that is picked")
-	W:Set("uiDashboardWindows", true)
-	frame()
-	is(`{title("Left")} {surface("Left").Enabled}`, "Aim true", "three again")
-
+	is(`{holds("Left", "Aim")} {drawer:find("Pages"):find("Main").Visible}`, "true true", "the one open goes to the side: the menu shows another")
 	click(drawer:find("Full"))
 	frame()
 	is(`{surface("Left").Enabled} {drawer:find("Pages"):find("Aim") ~= nil}`, "false true", "one, as large as it gets")
@@ -151,24 +237,16 @@ h.test(function()
 	W:Destroy()
 	is(`{dark()} {health.Enabled}`, "nil true", "gone with the window")
 
-	-- the tabs picked are kept
-	local function again(text)
-		h.files["DrawerUI/s.json"] = text
-		local new = env.loadstring([[local DrawerUI = loadstring(game:HttpGet(""))()
-			local W = DrawerUI:CreateWindow({ Title = "s", Store = DrawerUI.FileStore("s"), Dashboard = true })
-			for _, name in { "A", "B", "C", "D" } do W:AddTab({ Name = name }) end
-			W:Open() return W]])()
-		task.wait(0.05)
-		frame()
-		local shows = {}
-		for _, way in { "Left", "Right" } do
-			table.insert(shows, root:find(`DrawerUI_s_VR_Side{way}`):find("Title").Text)
-		end
-		new:Destroy()
-		return table.concat(shows, " ")
-	end
-	is(again("{}"), "B C", "the next ones at first")
-	is(again([[{"sides":{"SideLeft":"D","SideRight":"B"}}]]), "D B", "those picked")
-	is(again([[{"sides":{"SideLeft":"gone","SideRight":7}}]]), "B C", "a tab that is gone, or no name")
-	is(again([[{"sides":4}]]), "B C", "or nothing like it")
+	-- a script without tabs for the sides
+	local plain = env.loadstring([[local W = loadstring(game:HttpGet(""))():CreateWindow({ Title = "s", Store = false, Dashboard = true })
+		W:AddTab({ Name = "A" }) W:AddTab({ Name = "B" }) W:AddTab({ Name = "C" }) W:Open() return W]])()
+	task.wait(0.05)
+	frame()
+	local function side(way) return root:find(`DrawerUI_s_VR_Side{way}`) end
+	is(`{side("Left").Enabled} {side("Right").Enabled} {root:find("DrawerUI_s_VR_Bar").Enabled}`, "false false true", "has one window")
+	local function fails(options) return not pcall(plain.AddTab, plain, options) end
+	is(fails({ Name = "X", Side = "Top" }), true, "no such side")
+	plain:AddTab({ Name = "Y", Side = "Left" })
+	is(fails({ Name = "Z", Side = "Left" }), true, "one tab each")
+	plain:Destroy()
 end)

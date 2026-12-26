@@ -4,7 +4,7 @@ local HttpService = game:GetService("HttpService")
 
 local Shades = require("./Shades")
 
-local Config = { Version = "1.77.0" }
+local Config = { Version = "1.78.0" }
 
 local function palette(hex: { [string]: string }): { [string]: Color3 }
 	local colors = {}
@@ -170,7 +170,6 @@ export type Saved = {
 	sections: { [string]: boolean }, -- open or collapsed, by tab name, or "tab/group"
 	favorites: { [string]: boolean }, -- by "tab/control" or "tab/group/control"
 	worn: { [string]: { number } }, -- in VR, where the user put the panel, and the overlays on a hand or arm. See VR.Context
-	sides: { [string]: string }, -- in VR, the tab picked for the window at each side, see Dashboard.luau
 	profile: string, -- the one in use
 	profiles: { [string]: { [string]: any } }, -- the values of the script's own controls, by flag
 }
@@ -358,12 +357,6 @@ function Config.CleanSaved(raw: any): Saved
 			worn[way] = table.clone(numbers)
 		end
 	end
-	local sides: { [string]: string } = {}
-	for way, tab in if type(saved.sides) == "table" then saved.sides else {} do
-		if type(way) == "string" and type(tab) == "string" then
-			sides[way] = tab
-		end
-	end
 	local spots = if type(saved.vrSpots) == "table" then saved.vrSpots else {}
 	local profiles: { [string]: { [string]: any } } = {}
 	for name, values in if type(saved.profiles) == "table" then saved.profiles else {} do
@@ -389,7 +382,6 @@ function Config.CleanSaved(raw: any): Saved
 		overlays = overlays,
 		overlayLook = overlayLook,
 		vrOverlays = vrOverlays,
-		sides = sides,
 		worn = worn,
 		sections = switches(saved.sections),
 		favorites = switches(saved.favorites),
