@@ -389,12 +389,16 @@ local EDGES: { [string]: Edge } = {
 	},
 }
 
+-- What ends each hover, and what the mouse is on. Roblox may not tell that it left something that was hidden.
+local hovers: { [() -> ()]: GuiObject } = {}
 local function onHover(object: GuiObject, paint: (hot: boolean) -> ())
-	local function on()
-		paint(true)
-	end
 	local function off()
+		hovers[off] = nil
 		paint(false)
+	end
+	local function on()
+		hovers[off] = object
+		paint(true)
 	end
 	object.MouseEnter:Connect(on)
 	object.SelectionGained:Connect(on)
@@ -1829,6 +1833,13 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 			pad.Stop()
 			overlays.Layout()
 			hovered = false
+			for off, object in table.clone(hovers) do
+				if object == shell.Mover or object:IsDescendantOf(drawer) then
+					off()
+				elseif object.Parent == nil then
+					hovers[off] = nil -- destroyed under the mouse
+				end
+			end
 			local typing = UserInputService:GetFocusedTextBox()
 			if typing and typing:IsDescendantOf(drawer) then
 				typing:ReleaseFocus()

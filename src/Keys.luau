@@ -478,7 +478,7 @@ function Keys.New(context: Context): Keys
 			return
 		end
 		context.show(true)
-		pad.Start()
+		pad.Start(VR.On()) -- there, most use the laser
 		context.focusTab()
 	end
 	local function toggleKeys()

@@ -376,7 +376,7 @@ local Config = (function()
 local HttpService = game:GetService("HttpService")
 
 
-local Config = { Version = "1.70.2" }
+local Config = { Version = "1.70.3" }
 
 local function palette(hex: { [string]: string }): { [string]: Color3 }
 	local colors = {}
@@ -4824,7 +4824,8 @@ type Gamepad = {
 	-- after: the control it comes after, for one that is made later than those below it. Else it is the last.
 	Add: (item: Item, after: GuiObject?) -> (),
 	Active: () -> boolean,
-	Start: () -> (),
+	-- quiet: without the highlight, until something moves it. Nothing is focused then, as nobody could see what
+	Start: (quiet: boolean?) -> (),
 	Stop: () -> (),
 	Focus: (within: Instance?) -> (),
 	Focused: () -> GuiObject?, -- the control it is on
@@ -4840,6 +4841,7 @@ function Gamepad.New(context: Context): Gamepad
 	local beneath: Item? = nil -- the focus to return to after a modal
 	local focusAt = 1 -- its place in items, to find a neighbor once it is gone
 	local connection: RBXScriptConnection? = nil
+	local quiet = false
 	local pad: { [string]: boolean } = {}
 	local stick: string? = nil
 	local direction: string? = nil
@@ -4872,7 +4874,20 @@ function Gamepad.New(context: Context): Gamepad
 		focus = item
 		focusAt = table.find(items, item) or 1
 		context.reveal(item.object)
-		context.moved()
+		if not quiet then
+			context.moved()
+		end
+	end
+
+	-- Shows the highlight, if it wasn't there. Returns whether it did.
+	local function wake(): boolean
+		local was = quiet
+		quiet = false
+		local item = if was then focus else nil
+		if item then
+			setFocus(item)
+		end
+		return item ~= nil
 	end
 
 	-- The first usable control in the page, or inside an instance
@@ -4993,7 +5008,9 @@ function Gamepad.New(context: Context): Gamepad
 			letGo()
 			if held then
 				nextAt = os.clock() + Theme.PadDelay
-				move(held)
+				if not wake() then
+					move(held)
+				end
 			end
 		elseif held and os.clock() >= nextAt then
 			nextAt = os.clock() + Theme.PadRepeat
@@ -5001,7 +5018,7 @@ function Gamepad.New(context: Context): Gamepad
 		end
 
 		local item = current()
-		context.ring.Visible = item ~= nil
+		context.ring.Visible = item ~= nil and not quiet
 		if item then
 			local root = modal or context.drawer
 			-- a modal covers the screen, unscaled
@@ -5031,8 +5048,9 @@ function Gamepad.New(context: Context): Gamepad
 		Active = function()
 			return connection ~= nil
 		end,
-		Start = function()
+		Start = function(quietly)
 			if not connection then
+				quiet = quietly == true
 				connection = RunService.RenderStepped:Connect(step)
 				context.changed()
 			end
@@ -5043,6 +5061,7 @@ function Gamepad.New(context: Context): Gamepad
 				connection = nil
 				letGo()
 				focus, stick, direction = nil, nil, nil
+				quiet = false
 				table.clear(pad)
 				context.ring.Visible = false
 				context.changed()
@@ -5055,7 +5074,7 @@ function Gamepad.New(context: Context): Gamepad
 			end
 		end,
 		Focused = function()
-			local item = focus and current()
+			local item = if quiet then nil else focus and current()
 			return if item then item.object else nil
 		end,
 		SetModal = function(root)
@@ -5072,6 +5091,9 @@ function Gamepad.New(context: Context): Gamepad
 			end
 		end,
 		Press = function()
+			if wake() then
+				return
+			end
 			local item = focus and current()
 			if not item then
 				item = first()
@@ -5578,7 +5600,7 @@ function Keys.New(context: Context): Keys
 			return
 		end
 		context.show(true)
-		pad.Start()
+		pad.Start(VR.On()) -- there, most use the laser
 		context.focusTab()
 	end
 	local function toggleKeys()
@@ -8806,12 +8828,16 @@ local EDGES: { [string]: Edge } = {
 	},
 }
 
+-- What ends each hover, and what the mouse is on. Roblox may not tell that it left something that was hidden.
+local hovers: { [() -> ()]: GuiObject } = {}
 local function onHover(object: GuiObject, paint: (hot: boolean) -> ())
-	local function on()
-		paint(true)
-	end
 	local function off()
+		hovers[off] = nil
 		paint(false)
+	end
+	local function on()
+		hovers[off] = object
+		paint(true)
 	end
 	object.MouseEnter:Connect(on)
 	object.SelectionGained:Connect(on)
@@ -10246,6 +10272,13 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 			pad.Stop()
 			overlays.Layout()
 			hovered = false
+			for off, object in table.clone(hovers) do
+				if object == shell.Mover or object:IsDescendantOf(drawer) then
+					off()
+				elseif object.Parent == nil then
+					hovers[off] = nil -- destroyed under the mouse
+				end
+			end
 			local typing = UserInputService:GetFocusedTextBox()
 			if typing and typing:IsDescendantOf(drawer) then
 				typing:ReleaseFocus()

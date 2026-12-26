@@ -59,6 +59,22 @@ h.test(function()
 	is(gui.SelectedCoreObject, nil, "without leaving something selected")
 	is(hints(), "Left stick Move    A Select    Left grip / Right grip Switch tab    B Close    Left stick press + Right stick press Open / close", "the names on the controllers")
 
+	-- no highlight for who uses the laser
+	is(screen:find("Ring").Visible, false, "nothing is highlighted as it opens")
+	tap(Key.ButtonA)
+	is(`{W:Get("switch")} {screen:find("Ring").Visible}`, "false true", "a button shows it first, and presses nothing unseen")
+	tap(Key.ButtonL3) tap(Key.ButtonR3)
+	send("Begin", Key.ButtonB) send("End", Key.ButtonB)
+	is(W:IsOpen(), false, "B closes it")
+	send("Begin", Key.ButtonL3) send("Begin", Key.ButtonR3) send("End", Key.ButtonL3) send("End", Key.ButtonR3)
+	is(screen:find("Ring").Visible, false, "opened again: none")
+	bound["DrawerUI/v/Panel"].fn("", Enum.UserInputState.Change, { KeyCode = Key.Thumbstick1, Position = env.Vector3.new(0, -1, 0), UserInputType = Enum.UserInputType.Gamepad1 })
+	h.frame:Fire(0.01)
+	is(screen:find("Ring").Visible, true, "until the stick is used")
+	bound["DrawerUI/v/Panel"].fn("", Enum.UserInputState.Change, { KeyCode = Key.Thumbstick1, Position = env.Vector3.zero, UserInputType = Enum.UserInputType.Gamepad1 })
+	h.frame:Fire(0.01)
+	task.wait(0.15) -- as above: what brings the board back is selected for a moment
+
 	-- a button that is held is one press
 	send("Begin", Key.ButtonA)
 	task.wait(0.05)
@@ -154,7 +170,7 @@ h.test(function()
 	rendering:Fire(true, screen)
 	is(taken(Key.ButtonA), false, "a closed panel takes nothing when the board comes back")
 	both()
-	is(state(), "true true Pointer false true", "opened as always")
+	is(state(), "true false Pointer false true", "opened as always")
 	task.wait(0.15)
 
 	-- closing
