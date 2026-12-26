@@ -55,8 +55,21 @@ function methods.IsDescendantOf(self, other)
 	return false
 end
 function methods.GetChildren(self) return table.clone(self.children) end
-function methods.CaptureFocus(self) self.fake.focused = true self.events.Focused:Fire() end
-function methods.ReleaseFocus(self) self.fake.focused = false self.events.FocusLost:Fire() end
+local typing = { box = nil, Focused = signal(), Released = signal() } -- the text box with the cursor
+function methods.CaptureFocus(self)
+	if typing.box == self.proxy then return end
+	if typing.box then typing.box:ReleaseFocus() end
+	typing.box, self.fake.focused = self.proxy, true
+	self.events.Focused:Fire()
+	typing.Focused:Fire(self.proxy)
+end
+function methods.ReleaseFocus(self, enter, cause) -- cause: for tests, what a user did it with
+	if typing.box ~= self.proxy then return end
+	typing.box, self.fake.focused = nil, nil
+	self.events.FocusLost:Fire(enter == true, cause)
+	typing.Released:Fire(self.proxy)
+end
+function methods.IsFocused(self) return typing.box == self.proxy end
 function methods.SetAttribute(self, name, value)
 	local before = self.attributes[name]
 	self.attributes[name] = value
@@ -95,6 +108,7 @@ local states = setmetatable({}, { __mode = "k" })
 local function newInstance(class)
 	local state = { real = roblox.Instance.new(class), children = {}, changed = {}, events = {}, attributes = {}, fake = {} }
 	for _, name in EVENTS do state.events[name] = signal() end
+	if class == "TextBox" then state.real.CursorPosition = -1 end -- Lune has no default for it
 	state.proxy = setmetatable({}, {
 		__index = function(_, key)
 			if methods[key] then return function(_, ...) return methods[key](state, ...) end end
@@ -104,6 +118,7 @@ local function newInstance(class)
 			if key == "Position" and class == "Part" then return state.real.CFrame.Position end
 			if key == "IsLoaded" then return loudness[state.real.SoundId] ~= nil end -- a sound
 			if key == "PlaybackLoudness" then return loudness[state.real.SoundId] * (if loudness.countsVolume then state.real.Volume else 1) end
+			if key == "TextBounds" then return roblox.Vector2.new(#state.real.Text * 8, 16) end
 			if key == "AbsoluteCanvasSize" or key == "AbsoluteWindowSize" then return roblox.Vector2.new(200, 300) end
 			local whole = class == "ScreenGui" or class == "SurfaceGui" or class == "CanvasGroup" or state.real.Name == "Root"
 			if state.real.Name == "Root" and state.real.Size.X.Offset > 0 and state.parent then -- in the middle of VR's board
@@ -141,7 +156,8 @@ end
 local Enum = roblox.Enum
 local bound = {}
 local root = newInstance("Folder")
-local input = { InputBegan = signal(), InputChanged = signal(), InputEnded = signal(), TextBoxFocusReleased = signal(), WindowFocusReleased = signal(), GamepadDisconnected = signal(), KeyboardEnabled = true, GetFocusedTextBox = function() return nil end,
+local input = { InputBegan = signal(), InputChanged = signal(), InputEnded = signal(), TextBoxFocused = typing.Focused, TextBoxFocusReleased = typing.Released, WindowFocusReleased = signal(), GamepadDisconnected = signal(), KeyboardEnabled = true, GetFocusedTextBox = function() return typing.box end,
+	last = roblox.Enum.UserInputType.MouseMovement, GetLastInputType = function(self) return self.last end,
 	held = {}, IsKeyDown = function(self, code) return self.held[code] == true end,
 	GetConnectedGamepads = function() return { Enum.UserInputType.Gamepad1 } end,
 	stick = {}, GetGamepadState = function(self) return self.stick end,
@@ -166,7 +182,9 @@ vr.GetPropertyChangedSignal = function() return vr.changed end
 local run_ = { RenderStepped = signal(), Heartbeat = signal(), steps = {} }
 function run_.BindToRenderStep(self, name, _, fn) assert(not self.steps[name], name) self.steps[name] = self.RenderStepped:Connect(fn) end
 function run_.UnbindFromRenderStep(self, name) self.steps[name]:Disconnect() self.steps[name] = nil end
-local chat = { IsFocused = false } -- Roblox's own chat box
+local chat = { IsFocused = false, changed = signal(), sent = {}, status = "Success" } -- Roblox's own chat box
+function chat.GetPropertyChangedSignal() return chat.changed end
+chat.TargetTextChannel = { SendAsync = function(_, text) table.insert(chat.sent, text) return { Status = { Name = chat.status } } end }
 local services = {
 	CoreGui = root,
 	ContentProvider = { broken = {}, PreloadAsync = function(self, objects, done) -- broken: what doesn't load
@@ -179,7 +197,7 @@ local services = {
 	TextService = { GetTextSize = function(_, text, size) return roblox.Vector2.new(#text * 10, size) end },
 	Stats = { GetTotalMemoryUsageMb = function() return 1234 end },
 	GuiService = gui,
-	TextChatService = { FindFirstChildOfClass = function(_, class) return if class == "ChatInputBarConfiguration" then chat else nil end },
+	TextChatService = { FindFirstChildOfClass = function(_, class) return if class == "ChatInputBarConfiguration" then chat else nil end, FindFirstChild = function() return nil end },
 	UserInputService = input,
 	Lighting = {},
 	Players = { LocalPlayer = { OnTeleport = signal(), GetNetworkPing = function() return 0.0504 end }, GetPlayers = function() return { 1, 2 } end },

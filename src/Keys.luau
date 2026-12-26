@@ -43,6 +43,7 @@ export type Context = {
 	floats: () -> boolean, -- it is a window over the game, which goes on being played
 	aimed: () -> boolean,
 	at: (input: InputObject) -> Vector3, -- where it is
+	typing: () -> boolean, -- the keyboard on the screen is open
 	onHandle: (point: Vector3) -> boolean, -- on the button that opens it
 	asking: () -> boolean,
 	cancel: () -> boolean, -- a question; false if there was none
@@ -53,6 +54,7 @@ export type Context = {
 	second: () -> Second?, -- what Y does on the control the gamepad is on, if anything
 	focusTab: () -> (), -- puts the gamepad on the current tab's controls
 }
+export type TypeKey = (button: Enum.KeyCode, state: Enum.UserInputState, position: Vector3) -> boolean
 export type Keys = {
 	Bind: () -> (), -- after look changed
 	Hold: (open: boolean) -> (), -- the panel opened or closed
@@ -61,6 +63,8 @@ export type Keys = {
 	-- A left click elsewhere than on the box cancels it.
 	Record: (takes: string?, box: GuiObject, finish: (combo: string?) -> ()) -> (),
 	StopRecording: (combo: string?) -> (),
+	-- The gamepad's buttons for the keyboard on the screen, until it is nil. It returns whether it takes that one.
+	Type: (run: TypeKey?) -> (),
 	RecordClick: () -> boolean, -- the box was clicked: takes that as the shortcut. False if it wasn't recording one.
 	Destroy: () -> (),
 }
@@ -89,6 +93,7 @@ local PAD_KEYS = {
 	Enum.KeyCode.ButtonX,
 	Enum.KeyCode.ButtonY,
 }
+local TYPE_KEYS = table.move(PAD_KEYS, 1, #PAD_KEYS, 3, { Enum.KeyCode.ButtonL2, Enum.KeyCode.ButtonR2 } :: { Enum.KeyCode })
 local STICKS = { Enum.KeyCode.Thumbstick1, Enum.KeyCode.Thumbstick2 }
 local TRIGGERS = { Enum.KeyCode.ButtonR2, Enum.KeyCode.ButtonL2 }
 local STICK_REST = 0.1 -- what Roblox's camera takes for no movement
@@ -174,6 +179,7 @@ function Keys.New(context: Context): Keys
 	local shared_, look, pad = context.shared, context.look, context.pad
 	local toggleAction, panelAction = `DrawerUI/{context.title}/Toggle`, `DrawerUI/{context.title}/Panel`
 	local padAction, recordAction = `DrawerUI/{context.title}/Pad`, `DrawerUI/{context.title}/Record`
+	local typeAction = `DrawerUI/{context.title}/Type`
 
 	-- --- recording ---
 	local recording: { takes: string?, box: GuiObject, key: Key?, combo: string?, finish: (combo: string?) -> () }? = nil
@@ -239,6 +245,22 @@ function Keys.New(context: Context): Keys
 			end
 			return Enum.ContextActionResult.Sink
 		end, false, PRIORITY + 2, table.unpack(Config.PadButtons))
+	end
+
+	-- --- the keyboard on the screen ---
+	local typeKey: TypeKey? = nil
+	local function typed(state: Enum.UserInputState, input: InputObject): Enum.ContextActionResult
+		local key, run = input.KeyCode, typeKey
+		if table.find(STICKS, key) and not rested[key] then
+			rested[key] = input.Position.Magnitude < STICK_REST
+			return Enum.ContextActionResult.Pass
+		elseif not run or not run(key, state, input.Position) then
+			return Enum.ContextActionResult.Pass
+		end
+		if state == Enum.UserInputState.Begin then
+			take(input)
+		end
+		return Enum.ContextActionResult.Sink
 	end
 
 	-- --- the script's keybinds ---
@@ -453,7 +475,7 @@ function Keys.New(context: Context): Keys
 	local ranks: { [string]: Rank } = shared_.DrawerUIRanks or {}
 	shared_.DrawerUIRanks = ranks
 	local rank: Rank = { order = os.clock(), key = "None", pad = "None", busy = function(at)
-		return context.isOpen() or context.onHandle(at)
+		return context.isOpen() or context.typing() or context.onHandle(at)
 	end }
 	ranks[context.title] = rank
 	local function anyBusy(at: Vector3): boolean
@@ -525,14 +547,19 @@ function Keys.New(context: Context): Keys
 			end
 			pollToggle("pad", rank.pad, down, togglePad)
 		end
-		if not context.isOpen() or GuiService.MenuIsOpen then
+		local typing = typeKey ~= nil
+		if not (context.isOpen() or typing) or GuiService.MenuIsOpen then
 			return
 		end
 		keepNavigation()
 		local onKey: (state: Enum.UserInputState, input: InputObject) -> () = recordKey or function(state, input)
-			panelKey(state, input)
+			if typing then
+				typed(state, input)
+			else
+				panelKey(state, input)
+			end
 		end
-		for _, button in if recordKey then Config.PadButtons else PAD_KEYS do
+		for _, button in if recordKey then Config.PadButtons elseif typing then TYPE_KEYS else PAD_KEYS do
 			local down = not table.find(STICKS, button) and isDown(button)
 			if down and shared_.DrawerUITaken == button then
 				seen[button] = true -- a panel has it, maybe another window's
@@ -541,15 +568,15 @@ function Keys.New(context: Context): Keys
 				local state = if down then Enum.UserInputState.Begin else Enum.UserInputState.End
 				onKey(state, { KeyCode = button, Position = Vector3.zero, UserInputType = Enum.UserInputType.Gamepad1 } :: any)
 			end
-			if not context.isOpen() then
-				return
+			if typing ~= (typeKey ~= nil) or not (typing or context.isOpen()) then
+				return -- closed, or for something else from now on
 			end
 		end
 		if not recording and GuiService.SelectedObject then -- else the stick's own events arrive
 			for _, key_ in STICKS do
 				local stick = stickOf(key_)
 				if stick then
-					panelKey(Enum.UserInputState.Change, stick)
+					onKey(Enum.UserInputState.Change, stick)
 				end
 			end
 		end
@@ -679,8 +706,26 @@ function Keys.New(context: Context): Keys
 			bindKey()
 			bindPad()
 		end,
+		Type = function(run)
+			typeKey = run
+			for _, key in PAD_KEYS do -- let go of, for the panel: it doesn't hear of that any more
+				if key == Enum.KeyCode.Thumbstick1 or string.find(key.Name, "^DPad") then
+					pad.Input(key, false, Vector3.zero)
+				end
+			end
+			context.scroll(Vector3.zero)
+			seeButtons()
+			seeSticks()
+			holdNavigation(run ~= nil or context.isOpen())
+			ContextActionService:UnbindAction(typeAction)
+			if run and context.gamepad then
+				ContextActionService:BindActionAtPriority(typeAction, function(_: string, state: Enum.UserInputState, input: InputObject)
+					return if isRepeat(state, input) then Enum.ContextActionResult.Sink else typed(state, input)
+				end, false, PRIORITY + 3, table.unpack(TYPE_KEYS))
+			end
+		end,
 		Hold = function(open)
-			holdNavigation(open)
+			holdNavigation(open or typeKey ~= nil)
 			if not open then
 				stopRecording(nil)
 				ContextActionService:UnbindAction(panelAction)
@@ -718,7 +763,7 @@ function Keys.New(context: Context): Keys
 			for _, connection in connections do
 				connection:Disconnect()
 			end
-			for _, action in { toggleAction, panelAction, padAction, recordAction } do
+			for _, action in { toggleAction, panelAction, padAction, recordAction, typeAction } do
 				ContextActionService:UnbindAction(action)
 			end
 			holdNavigation(false)

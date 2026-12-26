@@ -4,7 +4,7 @@ local HttpService = game:GetService("HttpService")
 
 local Shades = require("./Shades")
 
-local Config = { Version = "1.74.1" }
+local Config = { Version = "1.75.0" }
 
 local function palette(hex: { [string]: string }): { [string]: Color3 }
 	local colors = {}
@@ -47,7 +47,7 @@ Config.Theme = {
 	Font = Enum.Font.BuilderSans,
 	FontBold = Enum.Font.BuilderSansBold,
 	FontMono = Enum.Font.RobotoMono,
-	TextSize = { Body = 16, Title = 18, Small = 13, Icon = 18, Star = 10 },
+	TextSize = { Body = 16, Title = 18, Small = 13, Icon = 18, Star = 10, Key = 20 },
 
 	Size = {
 		Width = 340,
@@ -97,6 +97,10 @@ Config.Theme = {
 		BoxFrom = 0.88, -- of its size, a floating window opens from there
 		FloatTop = 56, -- where a floating window first appears
 		ImageTile = 128, -- of a background image that repeats
+		Keyboard = Vector2.new(960, 356), -- on the screen: at most as wide
+		KeyboardMargin = 16,
+		KeyText = 44, -- the line with what was typed
+		KeyGap = 4,
 		Snap = 8, -- an overlay jumps to an edge from this close
 		DragStart = 5, -- a press that moves less than this is a click
 		PullStart = 24, -- the same for scrolling with VR's laser, as pulling the trigger shakes it

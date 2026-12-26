@@ -11,3 +11,4 @@ declare function listfiles(path: string): { string }
 declare function getcustomasset(path: string): string
 declare function queue_on_teleport(code: string): ()
 declare function queueonteleport(code: string): ()
+declare getclipboard: (() -> string)?

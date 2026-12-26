@@ -697,6 +697,72 @@ function Builder.Covers(object: GuiObject, point: Vector3): boolean
 	return point.X >= low.X and point.X <= high.X and point.Y >= low.Y and point.Y <= high.Y
 end
 
+-- One key of the keyboard on the screen. width: in keys. text: what it writes, or says. upper: with Shift
+export type KeySpec = { width: number, text: string, upper: string?, does: string?, button: string? }
+export type Keycap = { Button: TextButton, Main: TextLabel, Small: TextLabel, Hint: Frame }
+export type Keyboard = { Frame: TextButton, Text: TextLabel, Rows: { { Keycap } } }
+
+function Builder.Keyboard(rows: { { KeySpec } }): Keyboard
+	local text = label({ Name = "Text", Size = UDim2.new(1, -Space.Row * 2, 0, Size.KeyText), Position = UDim2.fromOffset(Space.Row, 0), ClipsDescendants = true })
+	local keys = frame({ Name = "Keys", Size = UDim2.new(1, -Space.Small, 1, -Size.KeyText - Space.Tiny), Position = UDim2.fromOffset(Space.Tiny, Size.KeyText) })
+	local made: { { Keycap } } = {}
+	for index, row in rows do
+		local caps: { Keycap } = {}
+		local wide, x = 0, 0
+		for _, spec in row do
+			wide += spec.width
+		end
+		for _, spec in row do
+			local letter = string.find(spec.text, "^%a$") ~= nil
+			local small = label({
+				Name = "Small",
+				Size = UDim2.new(1, 0, 0, Theme.TextSize.Small),
+				Position = UDim2.fromOffset(0, Space.Tiny),
+				TextXAlignment = Enum.TextXAlignment.Center,
+				TextColor3 = "Muted",
+				TextSize = Theme.TextSize.Small,
+				Text = if letter then "" else spec.upper or "",
+			})
+			local main = label({
+				Name = "Main",
+				Size = UDim2.new(1, 0, 1, if small.Text == "" then 0 else -Space.Row),
+				Position = UDim2.fromOffset(0, if small.Text == "" then 0 else Space.Row),
+				TextXAlignment = Enum.TextXAlignment.Center,
+				TextSize = if spec.does then Theme.TextSize.Body else Theme.TextSize.Key,
+				Text = spec.text,
+			})
+			local hint = frame({
+				Name = "Hint",
+				AnchorPoint = Vector2.new(0, 0.5),
+				Position = UDim2.new(0, Space.Tiny, 0.5, 0),
+				Size = UDim2.fromOffset(0, Size.Hints),
+				AutomaticSize = Enum.AutomaticSize.X,
+			})
+			local cap = button({
+				Name = spec.does or spec.text,
+				Position = UDim2.new(x / wide, Size.KeyGap / 2, (index - 1) / #rows, Size.KeyGap / 2),
+				Size = UDim2.new(spec.width / wide, -Size.KeyGap, 1 / #rows, -Size.KeyGap),
+				BackgroundTransparency = 0,
+				BackgroundColor3 = if spec.does then "Background" else "Card",
+			}, { corner(), small, main, hint })
+			cap.Parent = keys
+			x += spec.width
+			table.insert(caps, { Button = cap, Main = main, Small = small, Hint = hint })
+		end
+		table.insert(made, caps)
+	end
+	-- A button, so that a click between the keys doesn't reach what is behind it
+	local whole = button({
+		Name = "Keyboard",
+		Size = UDim2.new(1, -Size.KeyboardMargin * 2, 0, Size.Keyboard.Y),
+		BackgroundTransparency = 0,
+		BackgroundColor3 = "Track",
+		Visible = false,
+		ZIndex = 50,
+	}, { corner(1.5), build(Instance.new("UISizeConstraint"), { MaxSize = Vector2.new(Size.Keyboard.X, math.huge) }), text, keys })
+	return { Frame = whole, Text = text, Rows = made }
+end
+
 -- Marks a favorite. It fits in the margin left of a control. White, so that the emoji keeps its own color.
 function Builder.Star(): TextButton
 	return build(Instance.new("TextButton"), {

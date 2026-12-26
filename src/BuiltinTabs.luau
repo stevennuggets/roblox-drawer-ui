@@ -76,6 +76,8 @@ export type Look = {
 	CardOpacity: number, -- percent, only over an image
 	ShowOverlays: boolean,
 	OverlaysKey: string,
+	Keyboard: boolean,
+	ChatKey: string,
 	SnapOverlays: boolean,
 	FloatInVR: boolean,
 	VROverlays: string,
@@ -95,6 +97,7 @@ export type Actions = {
 	LoadTheme: (keys: { string }, values: { [string]: any }) -> (),
 	ReloadImage: () -> (), -- its file may be there now, or be another one
 	ReloadIcons: () -> (),
+	Chat: () -> (), -- the keyboard on the screen, to write in the chat
 }
 
 local SIDES = { "Right", "Left", "Top", "Bottom" }
@@ -1072,6 +1075,12 @@ function BuiltinTabs.Settings(
 			end,
 		})
 	end
+	add("AddToggle", "Keyboard", {
+		Name = "On-screen keyboard",
+		Info = "With a gamepad or in VR, a keyboard opens for every text box, also the game's own. A real keyboard still works.",
+	})
+	tab:AddButton({ Name = "Write in the chat", Callback = actions.Chat })
+	add("AddKeybind", "ChatKey", { Name = "Shortcut for that", Pressed = actions.Chat })
 	add("AddToggle", "FloatInVR", {
 		Name = "Separate from Roblox's menus",
 		Info = "This menu, the overlays and the messages float in front of you by themselves, and stay when the menu button hides Roblox's menus",

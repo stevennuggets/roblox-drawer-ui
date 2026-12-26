@@ -19,6 +19,7 @@ local Favorites = require("./Favorites")
 local Gamepad = require("./Gamepad")
 local Icons = require("./Icons")
 local Images = require("./Images")
+local Keyboard = require("./Keyboard")
 local Keys = require("./Keys")
 local Logs = require("./Logs")
 local LongText = require("./LongText")
@@ -349,6 +350,8 @@ export type WindowOptions = {
 	-- "None" | "Left" | "Right" | "Both", or true and false for both and none
 	BlockSticks: (string | boolean)?, -- default "Both": the game doesn't get them while the panel is open
 	IgnoreSticks: (string | boolean)?, -- default "None": they do nothing in the panel
+	Keyboard: boolean?, -- default true: one on the screen for text boxes, also the game's, with a gamepad or in VR
+	ChatKey: (string | Enum.KeyCode)?, -- opens it to write in the chat, with the Settings tab. Default "None"
 	GripMoves: boolean?, -- default true: in VR, holding a grip moves the panel. False: the grips switch tabs
 	-- false: off. Or other sounds, by effect (see Sounds.Effects): { Click = "Pop", Open = 123456789, Tab = "None" }
 	Sounds: (boolean | { [string]: string | number })?,
@@ -503,6 +506,8 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		PadTabs = false,
 		BlockSticks = "Both",
 		IgnoreSticks = "None",
+		Keyboard = true,
+		ChatKey = "None",
 		GripMoves = true,
 		RunAgain = false,
 	}
@@ -1773,6 +1778,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 	end
 
 	local keys: Keys.Keys
+	local keyboard: Keyboard.Keyboard
 	-- Without a key it is the only way in for a mouse
 	local function showHandle()
 		if board.Floats() then -- there it would always be in view, and shots at what is behind it would hit it
@@ -1802,6 +1808,9 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		end,
 		wide = function()
 			return layout.Mode == "Floating" and drawer.Visible and not aside
+		end,
+		keyboard = function(point)
+			return keyboard.Covers(point)
 		end,
 		covers = function(point)
 			return Builder.Covers(gui, point) or Builder.Covers(drawer, point) or Builder.Covers(shell.Mover, point)
@@ -1893,6 +1902,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 					hovers[off] = nil -- destroyed under the mouse
 				end
 			end
+			keyboard.Leave(drawer)
 			local typing = UserInputService:GetFocusedTextBox()
 			if typing and typing:IsDescendantOf(drawer) then
 				typing:ReleaseFocus()
@@ -2069,6 +2079,9 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		floats = floats,
 		aimed = aimed,
 		at = at,
+		typing = function()
+			return keyboard.Active()
+		end,
 		onHandle = function(point)
 			return handle.Visible and Builder.Covers(handle, point)
 		end,
@@ -2088,6 +2101,22 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 				end
 			end
 		end,
+	})
+
+	keyboard = Keyboard.New({
+		title = title,
+		shared = shared_,
+		look = look,
+		gamepad = gamepad,
+		root = gui,
+		board = board,
+		keys = keys,
+		icons = icons,
+		skin = skin,
+		put = put,
+		onHover = onHover,
+		playSound = sounds.Play,
+		toast = messages.Toast,
 	})
 
 	-- --- settings ---
@@ -2163,6 +2192,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		put(shell.RingStroke, "Color", if look.PadFocus == "Fill" then "Accent" else "Text")
 		keys.Bind()
 		board.Float(look.FloatInVR)
+		keyboard.Paint()
 		showHandle()
 		applyLayout()
 	end
@@ -2288,7 +2318,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		UserInputService.InputBegan:Connect(function(input)
 			if isCtrl(input) and isOpen and columns() then
 				setScrolling(false) -- Ctrl + wheel goes sideways, so the pane under the mouse must hold still
-			elseif isPress(input) and VR.On() and isOpen and not drag and not messages.Asking() and not arrange.Active() then
+			elseif isPress(input) and VR.On() and isOpen and not drag and not messages.Asking() and not arrange.Active() and not keyboard.Over(input) then
 				startPull(input) -- a slider that is pressed too takes over
 			end
 		end),
@@ -2341,6 +2371,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		destroyed = true
 		saveWaiting() -- first: a script that switches its controls off in OnDestroy doesn't mean the user's settings
 		messages.Cancel()
+		keyboard.Destroy()
 		keys.Destroy()
 		if options.OnDestroy then
 			task.spawn(options.OnDestroy)
@@ -2762,6 +2793,9 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 			end, apply)
 			pad.Add({
 				object = if ownsRow then ui.Row else ui.Bar.Hit,
+				press = function() -- to type the number
+					ui.Value:CaptureFocus()
+				end,
 				adjust = function(by)
 					moveTo((waiting or element:Get()) + by * padStep(o :: any))
 				end,
@@ -3979,6 +4013,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 				applyLook()
 			end,
 			ReloadIcons = icons.Reload,
+			Chat = keyboard.Chat,
 		}, gamepad, options.AutoLoad ~= nil, soundSettings, defaultSounds, messages.Toast)
 	end
 	window.Open = function()

@@ -1,0 +1,613 @@
+--!strict
+-- A keyboard on the screen for a gamepad and VR, with the keys where Steam's has them. It opens for any text box, of the
+-- panel or of the game, and to write in the chat. In VR, every pull of the trigger takes the cursor out of a text box,
+-- wherever it points at. So the text is kept here, and at the end given to the box as if it had been typed in there.
+local RunService = game:GetService("RunService")
+local TextChatService = game:GetService("TextChatService")
+local UserInputService = game:GetService("UserInputService")
+
+local Builder = require("./Builder")
+local Config = require("./Config")
+local Cursor = require("./Cursor")
+local Icons = require("./Icons")
+local Keys = require("./Keys")
+local VR = require("./VR")
+
+local Theme = Config.Theme
+
+local Keyboard = {}
+
+export type Context = {
+	title: string,
+	shared: any, -- one table for every script on this client
+	look: { Keyboard: boolean, IgnoreSticks: string },
+	gamepad: boolean,
+	root: Frame,
+	board: VR.Board,
+	keys: Keys.Keys,
+	icons: Icons.Icons,
+	skin: (root: Instance) -> (),
+	put: (object: any, property: string, role: string) -> (),
+	onHover: (object: GuiObject, paint: (hot: boolean) -> ()) -> (),
+	playSound: (effect: string, always: boolean?) -> (),
+	toast: (message: string, level: string?, seconds: number?) -> (),
+}
+export type Keyboard = {
+	Active: () -> boolean,
+	Chat: () -> (), -- opens it to write in the chat
+	Over: (input: InputObject) -> boolean, -- that is on it
+	Covers: (point: Vector3) -> boolean, -- there, on its own board in VR
+	Leave: (root: Instance) -> (), -- closes it if it is for a text box in there
+	Paint: () -> (), -- other colors or pictures
+	Destroy: () -> (),
+}
+
+-- 15 wide. does: what a key without a character is for. button: does it too, on a gamepad
+local function row(first: { Builder.KeySpec }, lower: string, upper: string, last: { Builder.KeySpec }): { Builder.KeySpec }
+	for at = 1, #lower do
+		table.insert(first, { width = 1, text = string.sub(lower, at, at), upper = string.sub(upper, at, at) })
+	end
+	return table.move(last, 1, #last, #first + 1, first)
+end
+local ROWS: { { Builder.KeySpec } } = {
+	row({}, "`1234567890-=", "~!@#$%^&*()_+", { { width = 2, text = "Backspace", does = "Back", button = "ButtonX" } }),
+	row({ { width = 1.5, text = "Tab", does = "Tab" } }, "qwertyuiop[]", "QWERTYUIOP{}", { { width = 1.5, text = "\\", upper = "|" } }),
+	row({ { width = 1.75, text = "Caps", does = "Caps", button = "ButtonL3" } }, "asdfghjkl;'", 'ASDFGHJKL:"', {
+		{ width = 2.25, text = "Enter", does = "Enter", button = "ButtonR2" },
+	}),
+	row({ { width = 2.25, text = "Shift", does = "Shift", button = "ButtonL2" } }, "zxcvbnm,./", "ZXCVBNM<>?", {
+		{ width = 2.75, text = "Shift", does = "Shift", button = "ButtonL2" },
+	}),
+	{
+		{ width = 1.25, text = "😀", does = "Emoji" },
+		{ width = 7.75, text = "", does = "Space", button = "ButtonY" },
+		{ width = 1.25, text = "◀", does = "Left" },
+		{ width = 1.25, text = "▶", does = "Right" },
+		{ width = 1.75, text = "Paste", does = "Paste" },
+		{ width = 1.75, text = "⌨▼", does = "Hide" },
+	},
+}
+-- One for each key with a character
+local EMOJI: { string } = {}
+for _, code in utf8.codes("😀😁😂🤣😅😊😍😘😎🤔😐🙄😏😴😢😭😡😱🤯🥳🤩😇🤗🤫😬🥺💀👻🤖👽💩👍👎👌👏🙏💪👋👀🔥✨🎉💯❤💔⭐🎮") do
+	table.insert(EMOJI, utf8.char(code))
+end
+local TRIGGERS = { Enum.KeyCode.ButtonL2, Enum.KeyCode.ButtonR2 }
+
+-- Few executors let scripts read what was copied. Without that, the key empties the text.
+local readClipboard: (() -> string)? = getclipboard
+
+type Key = {
+	spec: Builder.KeySpec,
+	cap: Builder.Keycap,
+	draw: (hints: { Icons.Hint }) -> boolean, -- the button that does it too
+	row: number,
+	middle: number,
+	emoji: string?,
+	hot: boolean,
+	shown: string,
+}
+-- send: for the chat, instead of the box
+type Target = { box: TextBox?, send: ((text: string) -> ())?, about: string }
+
+function Keyboard.New(context: Context): Keyboard
+	local shared_, look, board = context.shared, context.look, context.board
+	local target: Target? = nil
+	local settling = false -- the box gets the cursor for a moment, to be given the text
+	local first, openedAt = "", 0
+	local text, caret = "", 0 -- the cursor is after that many bytes
+	local shift, held, caps, emoji = false, false, false, false -- shift: for one character; held: with the trigger
+	local ui: Builder.Keyboard? = nil -- made the first time
+	local rows: { { Key } } = {}
+	local all: { Key } = {}
+	local focus: Key? = nil -- with a gamepad
+	local connections: { RBXScriptConnection } = {}
+	local holdCursor = Cursor.New()
+	-- Goes on while it is held
+	local again: { run: () -> (), at: number }? = nil
+	local way: string? = nil
+
+	local function padded(): boolean -- a gamepad moves over the keys, and has buttons for some
+		return context.gamepad and not VR.On()
+	end
+
+	-- --- looks ---
+	local function characterOf(key: Key): string
+		local spec, up = key.spec, shift or held
+		if emoji and key.emoji then
+			return key.emoji
+		elseif spec.upper and (if string.find(spec.text, "%a") then up ~= caps else up) then
+			return spec.upper
+		end
+		return spec.text
+	end
+	local function paint()
+		for _, key in all do
+			local spec, cap = key.spec, key.cap
+			local lit = (spec.does == "Shift" and (shift or held)) or (spec.does == "Caps" and caps) or (spec.does == "Emoji" and emoji)
+			local on = key == focus and padded()
+			local shown = `{on} {key.hot} {lit} {emoji}`
+			if not spec.does then
+				cap.Main.Text = characterOf(key)
+			end
+			if key.shown == shown then
+				continue
+			end
+			key.shown = shown
+			-- As attributes too, for when the theme changes
+			local function set(object: GuiObject, property: string, role: string)
+				object:SetAttribute(property, role)
+				context.put(object, property, role)
+			end
+			set(cap.Button, "BackgroundColor3", if on then "Accent" elseif key.hot then "Hover" elseif spec.does then "Background" else "Card")
+			set(cap.Main, "TextColor3", if on then "OnAccent" elseif lit then "Accent" else "Text")
+			cap.Small.Visible = not emoji
+		end
+	end
+	local function paintText()
+		local made, to = ui, target
+		if made and to then
+			local shown = `{string.sub(text, 1, caret)}|{string.sub(text, caret + 1)}`
+			made.Text.Text = if text == "" then `| {to.about}` else (string.gsub(shown, "%s", " "))
+			made.Text:SetAttribute("TextColor3", if text == "" then "Muted" else "Text")
+			context.put(made.Text, "TextColor3", if text == "" then "Muted" else "Text")
+			-- A long one: its end
+			made.Text.TextXAlignment = if made.Text.TextBounds.X > made.Text.AbsoluteSize.X
+				then Enum.TextXAlignment.Right
+				else Enum.TextXAlignment.Left
+		end
+	end
+
+	-- --- typing ---
+	local function write(new: string, to: number)
+		text, caret = new, to
+		local box = if target then target.box else nil
+		if box then
+			box.Text = new -- for a list that is searched while one types
+			if box:IsFocused() then
+				box.CursorPosition = to + 1
+			end
+		end
+		paintText()
+	end
+	local function insert(what: string)
+		write(string.sub(text, 1, caret) .. what .. string.sub(text, caret + 1), caret + #what)
+	end
+	local function before(): number
+		return if caret == 0 then 0 else (utf8.offset(text, -1, caret + 1) :: number) - 1
+	end
+	local function after(): number
+		return if caret >= #text then #text else (utf8.offset(text, 2, caret + 1) :: number) - 1
+	end
+	local function move(to: number)
+		write(text, to)
+	end
+
+	-- --- closing ---
+	-- enter: as the Enter key. done: the box already has its text
+	local function close(enter: boolean, done: boolean?)
+		local was = target
+		if not was then
+			return
+		end
+		target, again, way = nil, nil, nil
+		for _, connection in connections do
+			connection:Disconnect()
+		end
+		table.clear(connections)
+		if shared_.DrawerUITyping == context.title then
+			shared_.DrawerUITyping = nil
+		end
+		context.keys.Type(nil)
+		holdCursor(false)
+		if ui then
+			ui.Frame.Visible = false
+		end
+		for _, key in all do
+			key.hot = false -- Roblox may not tell that the laser left it
+		end
+
+		local box, typed, send = was.box, text, was.send
+		if send then
+			if box then
+				box.Text = if enter then "" else typed
+				box:ReleaseFocus()
+			end
+			if enter and string.find(typed, "%S") then
+				send(typed)
+			end
+		elseif not box or done or not box.Parent then
+			return
+		elseif box:IsFocused() then
+			box:ReleaseFocus(enter)
+		elseif enter or typed ~= first then
+			settling = true
+			box:CaptureFocus()
+			task.wait() -- its script may change the text as it gets the cursor
+			box.Text = typed
+			box:ReleaseFocus(enter)
+			settling = false
+		end
+	end
+
+	-- --- keys ---
+	local function press(key: Key)
+		local does = key.spec.does
+		context.playSound("Click")
+		if not does then
+			insert(characterOf(key))
+			shift = false
+		elseif does == "Back" then
+			local from = before()
+			write(string.sub(text, 1, from) .. string.sub(text, caret + 1), from)
+		elseif does == "Space" then
+			insert(" ")
+		elseif does == "Tab" then
+			insert("\t")
+		elseif does == "Left" then
+			move(before())
+		elseif does == "Right" then
+			move(after())
+		elseif does == "Shift" then
+			shift = not shift
+		elseif does == "Caps" then
+			caps = not caps
+		elseif does == "Emoji" then
+			emoji = not emoji
+		elseif does == "Paste" then
+			if readClipboard then
+				local ok, copied = pcall(readClipboard)
+				if ok and type(copied) == "string" and utf8.len(copied) then
+					insert(copied)
+				end
+			else
+				write("", 0)
+			end
+		elseif does == "Enter" then
+			local box = if target then target.box else nil
+			if box and box.MultiLine and not (target :: Target).send then
+				insert("\n")
+			else
+				close(true)
+				return
+			end
+		else
+			close(false)
+			return
+		end
+		paint()
+	end
+	local function hold(run: () -> ())
+		again = { run = run, at = os.clock() + Theme.PadDelay }
+		run()
+	end
+	local function pressDown(key: Key)
+		local does = key.spec.does
+		if does == "Back" or does == "Left" or does == "Right" then
+			hold(function()
+				press(key)
+			end)
+		else
+			press(key)
+		end
+	end
+	local function keyFor(button: string): Key?
+		for _, key in all do
+			if key.spec.button == button then
+				return key
+			end
+		end
+		return nil
+	end
+
+	-- --- gamepad ---
+	local function step(to: string)
+		local from = focus
+		if not from then
+			return
+		end
+		if to == "Left" or to == "Right" then
+			local line = rows[from.row]
+			local at = table.find(line, from) :: number
+			focus = line[(at - 1 + (if to == "Right" then 1 else -1)) % #line + 1]
+		else
+			local line = rows[(from.row - 1 + (if to == "Down" then 1 else -1)) % #rows + 1]
+			local best = line[1]
+			for _, key in line do
+				if math.abs(key.middle - from.middle) < math.abs(best.middle - from.middle) then
+					best = key
+				end
+			end
+			focus = best
+		end
+		context.playSound("Hover")
+		paint()
+	end
+	local function head(to: string?)
+		if to ~= way then
+			way, again = to, nil
+			if to then
+				hold(function()
+					step(to)
+				end)
+			end
+		end
+	end
+	-- False: not for the keyboard
+	local function onPad(button: Enum.KeyCode, state: Enum.UserInputState, position: Vector3): boolean
+		local name, begin = button.Name, state == Enum.UserInputState.Begin
+		local ended = state == Enum.UserInputState.End
+		if VR.On() then
+			local aimed: Key? = nil
+			for _, key in all do
+				aimed = if key.hot then key else aimed
+			end
+			if table.find(TRIGGERS, button) then
+				return aimed ~= nil -- the laser clicks. The game's gun must not
+			elseif name == "ButtonA" then
+				if aimed and begin then
+					pressDown(aimed)
+				elseif ended then
+					again = nil
+				end
+				return aimed ~= nil
+			elseif name ~= "ButtonB" and not keyFor(name) then
+				return false -- moving and turning, and the grips
+			end
+		end
+		local toward = string.match(name, "^DPad(%a+)$")
+		if button == Enum.KeyCode.Thumbstick1 then
+			local x, y = position.X, position.Y
+			if Config.HasStick(look.IgnoreSticks, button) or math.max(math.abs(x), math.abs(y)) < Theme.PadDeadzone then
+				head(nil)
+			elseif math.abs(x) > math.abs(y) then
+				head(if x > 0 then "Right" else "Left")
+			else
+				head(if y > 0 then "Up" else "Down")
+			end
+		elseif toward then
+			if begin then
+				head(toward)
+			elseif ended and way == toward then
+				head(nil)
+			end
+		elseif name == "ButtonL2" then
+			if begin or ended then
+				held = begin
+				paint()
+			end
+		elseif ended then
+			again = nil
+		elseif begin and name == "ButtonB" then
+			close(false)
+		elseif begin and (name == "ButtonL1" or name == "ButtonR1") then
+			hold(function()
+				move(if name == "ButtonL1" then before() else after())
+			end)
+		elseif begin then
+			local key = if name == "ButtonA" then focus else keyFor(name)
+			if key then
+				pressDown(key)
+			end
+		end
+		return true
+	end
+
+	-- --- opening ---
+	local function covers(point: Vector3?): boolean
+		return target ~= nil and ui ~= nil and point ~= nil and Builder.Covers(ui.Frame, point)
+	end
+	local function over(input: InputObject): boolean
+		local point: Vector3? = input.Position
+		if board.Floats() then
+			point = (board.Aim(VR.Keyboard))
+		end
+		return covers(point)
+	end
+	local function paintHints()
+		for _, key in all do
+			local button = key.spec.button
+			local shows = button and context.gamepad and not (VR.On() and string.find(button, "2$")) -- those click there
+			key.draw({ { keys = if shows then button :: string else "" } })
+		end
+	end
+	local function build(): Builder.Keyboard
+		local made = Builder.Keyboard(ROWS)
+		local characters = 0
+		for index, caps_ in made.Rows do
+			local line: { Key }, x = {}, 0
+			for at, cap in caps_ do
+				local spec = ROWS[index][at]
+				if not spec.does then
+					characters += 1
+				end
+				local key: Key = {
+					spec = spec,
+					cap = cap,
+					draw = context.icons.Row(cap.Hint, Theme.Size.HintPicture),
+					row = index,
+					middle = x + spec.width / 2,
+					emoji = if spec.does then nil else EMOJI[characters],
+					hot = false,
+					shown = "",
+				}
+				x += spec.width
+				if spec.does == "Paste" and not readClipboard then
+					cap.Main.Text = "Clear"
+				end
+				context.onHover(cap.Button, function(hot)
+					key.hot = hot
+					paint()
+				end)
+				cap.Button.InputBegan:Connect(function(input)
+					if target and Keys.IsPress(input) then
+						pressDown(key)
+					end
+				end)
+				table.insert(line, key)
+				table.insert(all, key)
+			end
+			table.insert(rows, line)
+		end
+		ui = made
+		return made
+	end
+	local function open(new: Target)
+		local owner = shared_.DrawerUITyping -- several scripts can have one, and all hear of the text box
+		if owner and owner ~= context.title then
+			return
+		end
+		shared_.DrawerUITyping = context.title
+		target, openedAt = new, os.clock()
+		shift, held, caps, emoji = false, false, false, false
+		local box = new.box
+		text = if box then box.Text else ""
+		first, caret = text, #text
+
+		local made = ui or build()
+		focus = rows[3][6] -- G, in the middle
+		local layer = board.Layer(VR.Keyboard)
+		local frame = made.Frame
+		frame.Parent = layer or context.root
+		frame.AnchorPoint = Vector2.new(0.5, if layer then 0.5 else 1)
+		frame.Position = if layer then UDim2.fromScale(0.5, 0.5) else UDim2.new(0.5, 0, 1, -Theme.Size.KeyboardMargin)
+		if layer then
+			board.Reset(VR.Keyboard) -- in front of where the player looks now
+		end
+		context.skin(frame)
+		paintHints()
+		paint()
+		paintText()
+		frame.Visible = true
+		context.keys.Type(onPad)
+		holdCursor(VR.On()) -- some games turn the laser off
+
+		local function on(signal: RBXScriptSignal, run: (...any) -> ())
+			table.insert(connections, signal:Connect(run))
+		end
+		on(RunService.RenderStepped, function()
+			local repeats = again
+			if box and not box.Parent then
+				close(false, true)
+			elseif repeats and os.clock() >= repeats.at then
+				repeats.at = os.clock() + Theme.PadRepeat
+				repeats.run()
+			end
+		end)
+		on(UserInputService.InputEnded, function(input: InputObject)
+			if Keys.IsPress(input) then
+				again = nil
+			end
+		end)
+		on(UserInputService.InputBegan, function(input: InputObject)
+			-- Elsewhere, so the box has lost the cursor by now, unless that was on the box. Shooting must not lose a chat message.
+			if box and not new.send and Keys.IsPress(input) and not over(input) and not box:IsFocused() then
+				close(false)
+			end
+		end)
+		if box then
+			-- Also typed with a real keyboard, or changed by the box's script
+			local function sync()
+				if box:IsFocused() then
+					text = box.Text
+					caret = if box.CursorPosition > 0 then math.min(#text, box.CursorPosition - 1) else #text
+					paintText()
+				end
+			end
+			on(box:GetPropertyChangedSignal("Text"), sync)
+			on(box:GetPropertyChangedSignal("CursorPosition"), sync)
+			on(box.FocusLost, function(enter: boolean, cause: InputObject?)
+				local device = if cause then cause.UserInputType else nil
+				-- By a click: InputBegan knows where. By nothing: a script did it, but not one that reacts to it opening
+				if enter or device == Enum.UserInputType.Keyboard or (not device and os.clock() - openedAt > 0.3) then
+					close(false, true)
+				end
+			end)
+		end
+	end
+
+	-- --- the text boxes ---
+	local function onFocus(box: TextBox)
+		if settling or not look.Keyboard or not box.TextEditable then
+			return
+		elseif not VR.On() and not (context.gamepad and string.find(UserInputService:GetLastInputType().Name, "^Gamepad")) then
+			return
+		end
+		if target then
+			if target.box == box then
+				return
+			end
+			close(false)
+			if not box:IsFocused() then -- the one before needed the cursor once more
+				box:CaptureFocus()
+			end
+		end
+		open({ box = box, about = box.PlaceholderText })
+	end
+
+	local function channelOf(bar: ChatInputBarConfiguration?): TextChannel?
+		local channels = TextChatService:FindFirstChild("TextChannels")
+		return (bar and bar.TargetTextChannel) or (channels and channels:FindFirstChild("RBXGeneral")) :: any
+	end
+	local function send(message: string)
+		local channel = channelOf(TextChatService:FindFirstChildOfClass("ChatInputBarConfiguration"))
+		task.spawn(function()
+			local ok, sent = pcall(function(): string
+				return (channel :: TextChannel):SendAsync(message).Status.Name
+			end)
+			if not ok or (sent ~= "Success" and sent ~= "Sending") then
+				context.toast(`The chat didn't take the message: {sent}`, "Warn")
+			end
+		end)
+	end
+	local ABOUT_CHAT = "Write in the chat"
+
+	local always = { UserInputService.TextBoxFocused:Connect(onFocus) }
+	-- Roblox doesn't tell scripts about its own chat box there
+	local bar = TextChatService:FindFirstChildOfClass("ChatInputBarConfiguration")
+	if bar then
+		table.insert(always, bar:GetPropertyChangedSignal("IsFocused"):Connect(function()
+			local box = bar.TextBox
+			if bar.IsFocused and box and not target and look.Keyboard and (VR.On() or (context.gamepad and string.find(UserInputService:GetLastInputType().Name, "^Gamepad"))) then
+				open({ box = box, send = send, about = ABOUT_CHAT })
+			end
+		end))
+	end
+
+	return {
+		Active = function()
+			return target ~= nil
+		end,
+		Chat = function()
+			if target then
+				close(false)
+			elseif channelOf(bar) then
+				open({ send = send, about = ABOUT_CHAT })
+			else
+				context.toast("This game has no chat to write in", "Warn")
+			end
+		end,
+		Over = over,
+		Covers = covers,
+		Leave = function(root)
+			local box = if target then target.box else nil
+			if box and box:IsDescendantOf(root) then
+				close(false)
+			end
+		end,
+		Paint = function()
+			if ui then
+				context.skin(ui.Frame) -- in VR it isn't with the rest
+				paintHints()
+			end
+		end,
+		Destroy = function()
+			close(false, true)
+			for _, connection in always do
+				connection:Disconnect()
+			end
+		end,
+	}
+end
+
+return Keyboard
