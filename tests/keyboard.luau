@@ -43,6 +43,12 @@ h.test(function()
 		return result
 	end
 
+	local function click(which)
+		local press = { UserInputType = Input.MouseButton1, KeyCode = Key.None, Position = V3.zero }
+		cap(which).InputBegan:Fire(press)
+		input.InputEnded:Fire(press)
+	end
+
 	-- not for a mouse and keyboard
 	box:CaptureFocus()
 	is(shows(), false, "with a mouse, one types on a real keyboard")
@@ -130,7 +136,7 @@ h.test(function()
 	local slider = screen:find("speed"):find("Value")
 	slider:CaptureFocus()
 	tap(Key.ButtonX) tap(Key.ButtonX)
-	for _, name in { "2", "5" } do cap(name).InputBegan:Fire({ UserInputType = Input.MouseButton1, Position = V3.zero }) end
+	for _, name in { "2", "5" } do click(name) end
 	is(W:Get("speed"), 50, "not before Enter")
 	tap(Key.ButtonR2)
 	is(`{W:Get("speed")} {W:IsOpen()}`, "25 true", "a slider's number")
@@ -142,7 +148,6 @@ h.test(function()
 	W:Open()
 	local name = screen:find("name"):find("Box") or screen:find("name").children[#screen:find("name").children]
 	name:CaptureFocus()
-	local function click(which) cap(which).InputBegan:Fire({ UserInputType = Input.MouseButton1, Position = V3.zero }) end
 	click("Emoji") click("`")
 	is(name.Text, "😀", "emoji")
 	click("Emoji") click("Shift") click("a") click("a")
@@ -244,6 +249,19 @@ h.test(function()
 	is(`{pull(cap("7"))} {shows()} {line()}`, "Sink true 507|", "a click types, though the box lost the cursor, and the gun doesn't shoot")
 	is(tap(Key.ButtonA), "Sink", "A does too")
 	is(line(), "5077|", "on what the laser is on")
+	-- held, it can come again and again, for the key or as a whole
+	cap("7").InputBegan:Fire(CLICK)
+	send(State.Begin, Key.ButtonR2)
+	for _ = 1, 5 do cap("7").InputBegan:Fire(CLICK) end
+	is(line(), "50777|", "one pull is one character")
+	input.InputEnded:Fire(CLICK)
+	cap("7").InputBegan:Fire(CLICK)
+	is(line(), "50777|", "until the trigger is let go too")
+	input.InputEnded:Fire(CLICK)
+	send(State.End, Key.ButtonR2)
+	pull(cap("7"))
+	is(line(), "507777|", "then the next one counts")
+	for _ = 1, 2 do tap(Key.ButtonX) end
 	cap("7").MouseLeave:Fire()
 	tap(Key.ButtonX)
 	pull(cap("Enter"))

@@ -106,6 +106,8 @@ function Keyboard.New(context: Context): Keyboard
 	-- Goes on while it is held
 	local again: { run: () -> (), at: number }? = nil
 	local way: string? = nil
+	-- While VR's trigger is held, the press can arrive again and again. Only the first one counts, until it is let go.
+	local pressed, pulled = false, false -- on a key; the trigger as a button, which ends after the click does
 
 	local function padded(): boolean -- a gamepad moves over the keys, and has buttons for some
 		return context.gamepad and not VR.On()
@@ -343,6 +345,11 @@ function Keyboard.New(context: Context): Keyboard
 				aimed = if key.hot then key else aimed
 			end
 			if table.find(TRIGGERS, button) then
+				if begin then
+					pulled = true
+				elseif ended then
+					pressed, pulled = false, false
+				end
 				return aimed ~= nil -- the laser clicks. The game's gun must not
 			elseif name == "ButtonA" then
 				if aimed and begin then
@@ -440,7 +447,8 @@ function Keyboard.New(context: Context): Keyboard
 					paint()
 				end)
 				cap.Button.InputBegan:Connect(function(input)
-					if target and Keys.IsPress(input) then
+					if target and Keys.IsPress(input) and not pressed then
+						pressed = true
 						pressDown(key)
 					end
 				end)
@@ -460,6 +468,7 @@ function Keyboard.New(context: Context): Keyboard
 		shared_.DrawerUITyping = context.title
 		target, openedAt = new, os.clock()
 		shift, held, caps, emoji = false, false, false, false
+		pressed, pulled = false, false
 		local box = new.box
 		text = if box then box.Text else ""
 		first, caret = text, #text
@@ -496,7 +505,7 @@ function Keyboard.New(context: Context): Keyboard
 		end)
 		on(UserInputService.InputEnded, function(input: InputObject)
 			if Keys.IsPress(input) then
-				again = nil
+				again, pressed = nil, pulled
 			end
 		end)
 		on(UserInputService.InputBegan, function(input: InputObject)
