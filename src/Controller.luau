@@ -319,6 +319,8 @@ export type WindowOptions = {
 	FloatInVR: boolean?, -- default true: with a headset, all of it is on a board of its own, not on the one with Roblox's menus
 	VROverlays: string?, -- there, where the overlays are: one of VR.Ways, default "View"
 	LookToShow: boolean?, -- default true: there, on a hand or arm, they only show while turned to face the view
+	LookAngle: number?, -- up to how many degrees off, 10 to 80, default 35
+	LookDelay: number?, -- and for how many seconds first, 0 to 5, default 2
 	HandSize: number?, -- there, on a hand: in percent of the panel's board, 20 to 200
 	ArmSize: number?,
 	TabIcons: string?, -- "Emoji" (default) | "Outline" | "Filled" | "Tabler outline" | "Tabler filled", or a folder in DrawerUI/icons/tabs
@@ -478,6 +480,8 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		FloatInVR = true,
 		VROverlays = "View",
 		LookToShow = true,
+		LookAngle = 35,
+		LookDelay = 2,
 		HandSize = 65,
 		ArmSize = 50,
 		TabIcons = "Emoji",
@@ -504,9 +508,9 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 	end
 	look.BackgroundImage = assert(Images.Clean(look.BackgroundImage), "DrawerUI: BackgroundImage is a Roblox image ID or link, or the name of a .png or .jpg file")
 	assert(table.find(Images.Fits, look.BackgroundImageFit), `DrawerUI: BackgroundImageFit is one of {table.concat(Images.Fits, ", ")}`)
-	for _, key in { "HandSize", "ArmSize" } do
-		local size, limit = (look :: any)[key], VR.WornSize
-		;(look :: any)[key] = assert(Config.CleanNumber(size, limit.Min, limit.Max, limit.Increment), `DrawerUI: {key} is a number, in percent`)
+	for key, limit in { HandSize = VR.WornSize, ArmSize = VR.WornSize, LookAngle = VR.LookAngle, LookDelay = VR.LookDelay } :: { [string]: any } do
+		local clean = Config.CleanNumber((look :: any)[key], limit.Min, limit.Max, limit.Increment)
+		;(look :: any)[key] = assert(clean, `DrawerUI: {key} is a number, from {limit.Min} to {limit.Max}`)
 	end
 	local soundSettings = Sounds.Defaults()
 	soundSettings.Sounds = options.Sounds ~= false
@@ -1739,9 +1743,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 				record.set(percent or record.default)
 			end
 		end,
-		hides = function()
-			return look.LookToShow
-		end,
+		look = look,
 		still = function()
 			return look.ReduceMotion or GuiService.ReducedMotionEnabled
 		end,

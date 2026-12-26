@@ -49,7 +49,9 @@ export type Context = {
 	how: () -> string, -- one of VR.Ways: where it is while there is not. That is for the messages.
 	size: (key: string) -> number, -- HandSize or ArmSize, in percent of the board in front of the player
 	resize: (key: string, percent: number?) -> (), -- nil: as it was at first
-	hides: () -> boolean, -- on a hand or arm, it only shows while it is parallel to the view
+	-- On a hand or arm, it only shows while it is mostly parallel to the view. LookAngle: up to how many degrees off that
+	-- is. LookDelay: for how many seconds it has to be, first
+	look: { LookToShow: boolean, LookAngle: number, LookDelay: number },
 	still: () -> boolean, -- without animations
 	open: () -> boolean, -- the panel is
 	-- Where the user put it, by way: position and orientation from the controller. "Panel": where the open panel is, from
@@ -124,9 +126,9 @@ function VR.SizeOf(way: string): string?
 	return if worn then worn.size else nil
 end
 
--- There, it only shows while it is mostly parallel to the view. As cosines of the angles.
-local PARALLEL = 0.8 -- 37 degrees
-local SLACK = 0.05 -- that much more to go away again, or it would flicker at the edge
+VR.LookAngle = { Min = 10, Max = 80, Increment = 5 } -- degrees
+VR.LookDelay = { Min = 0, Max = 5, Increment = 0.25 } -- seconds
+local SLACK = 5 -- degrees more to go away again, or it would flicker at the edge
 
 -- Held by the laser it is as if on a stick: it turns with the hand. The sticks do the rest.
 local NEAR, FAR = 0.8, 6 -- studs from the hand
@@ -174,12 +176,14 @@ type Layer = {
 	fixed: number, -- 0 to 1: how far it is on its way to the view or the hand
 	spot: CFrame?, -- where it stays in the game
 	seen: boolean, -- on a hand or arm: it is parallel to the view
+	faced: number, -- for how many seconds it has been
 	shown: number, -- 0 to 1: how far it has faded in there
 	recall: boolean, -- if it is lost, it comes back
 	grabbed: CFrame?, -- where it is, from the hand that holds it
 }
 
 function VR.Board(context: Context): Board
+	local look = context.look
 	local folded = false
 	local told = false -- by Roblox. Else the menu button is all there is to go by.
 	local pressedAt = 0
@@ -409,9 +413,12 @@ function VR.Board(context: Context): Board
 		layer.place = at
 		layer.size = if worn then 1 + (context.size(worn.size) / 100 - 1) * layer.fixed else 1
 		if worn then
-			layer.seen = at.LookVector:Dot(head.LookVector) > PARALLEL - (if layer.seen then SLACK else 0)
+			local off = math.deg(math.acos(math.clamp(at.LookVector:Dot(head.LookVector), -1, 1)))
+			layer.seen = off < look.LookAngle + (if layer.seen then SLACK else 0)
+			layer.faced = if layer.seen then layer.faced + passed else 0
 		end
-		local shows = not worn or layer.seen or not context.hides() or (arranging and not isPanel)
+		local waited = layer.shown > 0 or layer.faced >= look.LookDelay -- turned back while it fades out: no need to wait again
+		local shows = not worn or (layer.seen and waited) or not look.LookToShow or (arranging and not isPanel)
 		local by = if worn and not context.still() then math.min(passed, 1 / 30) / Config.Theme.BoardFades else 1
 		layer.shown = math.clamp(layer.shown + (if shows then by else -by), 0, 1)
 		gui.Enabled = context.gui.Enabled and layer.shown > 0
@@ -513,7 +520,7 @@ function VR.Board(context: Context): Board
 		end
 		-- The dot is on what the laser stops at. On all of them, if several are there: one could cover the other's.
 		local hits: { [Layer]: number }, nearest = {}, math.huge
-		local function look(layer: Layer)
+		local function touch(layer: Layer)
 			local at, far = aim(layer)
 			local stops = layer.part ~= nil and layer.part.CanQuery and layer.surface.Enabled
 			if stops and at and at.X >= 0 and at.X <= PIXELS.X and at.Y >= 0 and at.Y <= PIXELS.Y then
@@ -522,9 +529,9 @@ function VR.Board(context: Context): Board
 			end
 			layer.dot.Visible = false
 		end
-		look(main)
+		touch(main)
 		for _, layer in layers do
-			look(layer)
+			touch(layer)
 		end
 		for layer, far in hits do
 			layer.dot.Visible = far < nearest + BEHIND
@@ -578,6 +585,7 @@ function VR.Board(context: Context): Board
 			fixed = 0,
 			spot = nil,
 			seen = false,
+			faced = 0,
 			shown = 0,
 			recall = false,
 			grabbed = nil,

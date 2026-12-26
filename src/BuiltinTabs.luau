@@ -79,6 +79,8 @@ export type Look = {
 	FloatInVR: boolean,
 	VROverlays: string,
 	LookToShow: boolean,
+	LookAngle: number,
+	LookDelay: number,
 	HandSize: number,
 	ArmSize: number,
 	TabIcons: string, -- "Emoji", or an icon theme
@@ -481,14 +483,36 @@ function BuiltinTabs.Overlays(
 			end,
 		}))
 	end
+	local function noneWorn(): boolean
+		return noBoards() or not uses(function(way)
+			return VR.SizeOf(way) ~= nil
+		end)
+	end
 	tab:AddToggle(field(look, defaults, "LookToShow", function() end, { -- read all the time
 		Name = "Hide unless facing you",
 		Info = "On a hand or arm, overlays and messages only show while you turn them to face you. Off: they always show.",
-		Hidden = function()
-			return noBoards() or not uses(function(way)
-				return VR.SizeOf(way) ~= nil
-			end)
-		end,
+		Hidden = noneWorn,
+	}))
+	local function always(): boolean
+		return noneWorn() or not look.LookToShow
+	end
+	tab:AddSlider(field(look, defaults, "LookAngle", function() end, { -- this and the next: read all the time
+		Name = "Sensitivity",
+		Info = "How far they can be turned away from you and still show. Higher shows them more easily.",
+		Min = VR.LookAngle.Min,
+		Max = VR.LookAngle.Max,
+		Increment = VR.LookAngle.Increment,
+		Suffix = "°",
+		Hidden = always,
+	}))
+	tab:AddSlider(field(look, defaults, "LookDelay", function() end, {
+		Name = "Delay before they show",
+		Info = "How long they have to face you first. 0 shows them right away.",
+		Min = VR.LookDelay.Min,
+		Max = VR.LookDelay.Max,
+		Increment = VR.LookDelay.Increment,
+		Suffix = "s",
+		Hidden = always,
 	}))
 	tab:AddToggle(field(look, defaults, "SnapOverlays", function() end, { -- read while one is dragged
 		Name = "Snap into place",

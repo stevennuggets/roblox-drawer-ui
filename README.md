@@ -3,7 +3,7 @@
 A slide-in settings drawer for Roblox scripts, ported from [userscript-drawer-ui](https://github.com/stevennuggets/userscript-drawer-ui). One file, loaded with `loadstring`.
 
 ```lua
-local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.68.0/dist/DrawerUI.lua"))()
+local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.69.0/dist/DrawerUI.lua"))()
 
 local Window = DrawerUI:CreateWindow({ Title = "My menu", Store = DrawerUI.FileStore("my-menu") })
 local Main = Window:AddTab({ Name = "Main", Icon = "🏠" })
@@ -75,6 +75,7 @@ These are first-run values, which the user can change in the built-in tabs:
 | `FloatInVR` | `true`; `false`: on the board with Roblox's menus, see [VR](#vr) |
 | `VROverlays` | `"View"`, `"Smooth"`, `"Away"`, `"Front"`, `"World"`, `"LeftHand"`, `"RightHand"`, `"LeftArm"`, `"RightArm"`, see [VR](#vr) |
 | `LookToShow` | `true`: on a hand or arm, overlays and messages only show while they are turned to face the view |
+| `LookAngle`, `LookDelay` | 35 (degrees they can be turned away and still show; 10 to 80), 2 (seconds they have to face the view first; 0 to 5) |
 | `HandSize`, `ArmSize` | 65, 50 (%): how large they are on a hand or arm; 20 to 200. 100 is as large as the panel's board |
 | `TabIcons` | `"Emoji"` (each tab's own `Icon`), `"Outline"`, `"Filled"`, `"Tabler outline"`, `"Tabler filled"`, or the name of a folder, see [Icons](#icons) |
 | `KeyIcons` | `"Text"`, `"Dark"`, `"Light"`, or the name of a folder |
@@ -162,7 +163,7 @@ The overlays don't go where the panel goes. They are where the user picks in the
 | `"LeftHand"`, `"RightHand"` | small, above that controller |
 | `"LeftArm"`, `"RightArm"` | smaller, on the back of that wrist, like a watch |
 
-On a hand or an arm, they only show while it is turned to face the view: looking at it from the side is not enough. They fade in and out, except with reduced motion. "Hide unless facing you" in the Overlays tab, or `LookToShow`, turns that off. While that controller is off, they are in the view.
+On a hand or an arm, they only show while it is turned to face the view: looking at it from the side is not enough. They have to face it for 2 seconds first, and fade in and out, except with reduced motion. Sliders for how far they can be turned (`LookAngle`) and for how long it takes (`LookDelay`) are in the Overlays tab. "Hide unless facing you" in the Overlays tab, or `LookToShow`, turns that off. While that controller is off, they are in the view.
 
 "In VR, one by one" in the Overlays tab puts a single overlay somewhere else than the others: one on the left hand, one in the view, one at a spot in the game. Those in the same place share a board.
 
@@ -443,7 +444,7 @@ My script:
 Every built-in tab, with one control as an example. Fill in the tabs in the middle.
 
 ```lua
-local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.68.0/dist/DrawerUI.lua"))()
+local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.69.0/dist/DrawerUI.lua"))()
 
 local Window = DrawerUI:CreateWindow({
 	Title = "My script", -- unique per script: running it again replaces the window with this title
@@ -521,7 +522,7 @@ Mode:SetOptions({ "c", "d" }) -- change a dropdown's options later
 - Load the library with the template's line. Don't paste the library into the script.
 - Every script gets its own `Title`, `FileStore` name and `ToggleKey`. Two scripts with one title replace each other's window. Don't use `\` as the key (Roblox uses it), nor Escape (scripts can't take it over).
 - Add all seven built-in tabs to every script: Favorites before its own tabs, the others after them. Leave one out only if the user asks. Don't build your own theme, menu key, menu size, menu sounds, config, profile or log page, and don't draw your own HUD: use `AddOverlay`.
-- Leave `Mode`, `Edge`, `Tabs`, `TabSize`, `Theme`, `PadFocus`, `PadTabs` and the gradient, rainbow, text outline, background image and icon options out of `CreateWindow` unless the user asks for another look. Also `BlockSticks`, `IgnoreSticks`, `FloatInVR`, `VROverlays`, `LookToShow`, `HandSize` and `ArmSize`: the user changes them in the menu.
+- Leave `Mode`, `Edge`, `Tabs`, `TabSize`, `Theme`, `PadFocus`, `PadTabs` and the gradient, rainbow, text outline, background image and icon options out of `CreateWindow` unless the user asks for another look. Also `BlockSticks`, `IgnoreSticks`, `FloatInVR`, `VROverlays`, `LookToShow`, `LookAngle`, `LookDelay`, `ShowOverlays`, `OverlaysKey`, `HandSize` and `ArmSize`: the user changes them in the menu.
 - Give every setting a `Flag`, unique in the script. Without one it isn't saved, exported or part of a profile. Flags starting with `ui` belong to the panel.
 - Use one `AddRangeSlider` for a minimum and a maximum of the same thing, not two sliders. In a script that already uses this library, leave an existing pair as it is unless the user agrees: combining it loses both saved values.
 - Read the script's keys, mouse buttons and gamepad buttons only through `AddKeybind`, with `Pressed`, `Released` or `:IsHeld()`, so the user can change them. Don't read them from `UserInputService` or `ContextActionService`.
@@ -585,6 +586,7 @@ Settings saved by the other library aren't read. The user sets them once more, o
 
 A script keeps the version in its loadstring line until you change that line. From 1.6 or older, that line has `main` in it and always loads the newest version: replace it with the template's. When you update, check these:
 
+- **1.69:** none, but overlays on a hand or arm now have to face the view for 2 seconds before they show. `LookDelay = 0` is as before. New: sliders for that, and for how far they can be turned away (`LookAngle`).
 - **1.68:** none. Overlays on a hand or arm fade in and out as they are turned to the view and away.
 - **1.67:** none. New: "Show overlays" in the Overlays tab turns all of them off, also with a shortcut. Options: `ShowOverlays`, `OverlaysKey`.
 - **1.66:** none. Overlays on a hand or arm only show while turned to face the view, no longer when looked at from the side. The switch for it (`LookToShow`) is now called "Hide unless facing you".
