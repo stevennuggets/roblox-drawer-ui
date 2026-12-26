@@ -3,7 +3,7 @@
 A slide-in settings drawer for Roblox scripts, ported from [userscript-drawer-ui](https://github.com/stevennuggets/userscript-drawer-ui). One file, loaded with `loadstring`.
 
 ```lua
-local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.82.0/dist/DrawerUI.lua"))()
+local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.83.0/dist/DrawerUI.lua"))()
 
 local Window = DrawerUI:CreateWindow({ Title = "My menu", Store = DrawerUI.FileStore("my-menu") })
 local Main = Window:AddTab({ Name = "Main", Icon = "🏠" })
@@ -200,7 +200,7 @@ The window and the overlays have their own places in VR, never over the edge of 
 
 Which place each overlay has is remembered for each game. A game where nothing was picked yet starts with the last one picked in another.
 
-"Dark around this menu" in Settings (`Dashboard`) makes it like the menu of the headset itself: while the panel is open, the game goes dark, the game's own UI is hidden, and a bar with the time, the date and a button to close is under the panel, and moves with it. "How dark" goes from 0 to 100% (`DashboardDark`). Closing the panel brings the game's UI back. Roblox's own menus, and signs in the game world that always show on top, stay. It needs "Separate from Roblox's menus".
+"Dark around this menu" in Settings (`Dashboard`) makes it like the menu of the headset itself: while the panel is open, the game goes dark, the game's own UI is hidden, and a bar with the time, the date and a button to close is under the panel. The bar below that one moves all of it at once, with the trigger or, with "Grips move this menu" on, a grip. The one right below the panel moves only the panel: near its place above the time, it snaps back to it. "How dark" goes from 0 to 100% (`DashboardDark`). Closing the panel brings the game's UI back. Roblox's own menus, and signs in the game world that always show on top, stay. It needs "Separate from Roblox's menus".
 
 With that, a script can also have a window on each side of the panel, turned toward the player like three monitors. All tabs stay in the panel, except one that is made for a side:
 
@@ -221,7 +221,7 @@ Radio:AddSlider({ Name = "Volume", Flag = "radioVolume", Min = 0, Max = 100, Def
 
 Two windows fit beside the panel. One more app takes the place of the one opened first, or of a tab with a `Side`, which is in the panel until that app is closed. Everywhere else, apps are tabs like the others.
 
-The windows are on a dome around the player. "Curve of the windows" in Settings (`DashboardCurve`) goes from 0%, a flat wall, to 100%, where all are as far away and turned to the player. Each one moves by itself, with a grip or with the trigger on the bar below it, and snaps to the others: beside, above or below them. Meanwhile, the right stick makes the dome smaller or larger. They stay there the next time too. Pressing the bar below one twice puts it back beside the panel, "Reset position" in the Layout tab does so for all.
+The windows are on a dome around the player. "Curve of the windows" in Settings (`DashboardCurve`) goes from 0%, a flat wall, to 100%, where all are as far away and turned to the player. Each one moves by itself, with a grip or with the trigger on the bar below it, and snaps to the others: beside, above or below them. Meanwhile, the right stick makes the dome smaller or larger. They stay there the next time too. Pressing the bar below one twice puts it back beside the panel, or the panel back above the time. Twice on the lowest bar brings all of it in front of the player, "Reset position" in the Layout tab also puts each back.
 
 The setting "Separate from Roblox's menus" switches that off, for all of it at once. Then it is on the board with Roblox's and the game's menus, and goes away with them.
 
@@ -494,7 +494,7 @@ My script:
 Every built-in tab, with one control as an example. Fill in the tabs in the middle.
 
 ```lua
-local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.82.0/dist/DrawerUI.lua"))()
+local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.83.0/dist/DrawerUI.lua"))()
 
 local Window = DrawerUI:CreateWindow({
 	Title = "My script", -- unique per script: running it again replaces the window with this title
@@ -637,6 +637,7 @@ Settings saved by the other library aren't read. The user sets them once more, o
 
 A script keeps the version in its loadstring line until you change that line. From 1.6 or older, that line has `main` in it and always loads the newest version: replace it with the template's. When you update, check these:
 
+- **1.83:** none. With "Dark around this menu", a bar below the time moves all windows. The one below the panel moves only that.
 - **1.82:** none. In VR, the [keyboard](#keyboard) can be moved, and is always in front of the windows.
 - **1.81:** none. New: `DashboardCurve`, how much the windows in VR turn to the player. They do so less than before.
 - **1.80:** none. The panel has its own settings in [VR](#vr). Both start with what was saved before.

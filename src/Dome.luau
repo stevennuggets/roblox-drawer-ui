@@ -9,7 +9,8 @@ export type Dome = { frame: CFrame, radius: number, curve: number }
 -- What a window takes up. at: its middle. The bar that moves it counts too, so down can be more than up
 export type Area = { at: Vector2, wide: number, up: number, down: number } -- wide: half of it
 
-local GAP, SNAP = 0.06, 0.16 -- studs
+Dome.Snap = 0.16 -- studs
+local GAP = 0.06
 local LOW, HIGH = math.rad(-50), math.rad(75) -- further, it would be under the feet or behind the head
 
 -- The same direction, as less than half a turn
@@ -64,7 +65,7 @@ end
 -- Lines it up with the nearest of the others: next to it, above it or below it
 function Dome.SnapTo(dome: Dome, area: Area, others: { Area }): Vector2
 	local at, best, nearest = area.at, area.at, math.huge
-	local gap, snap = GAP / dome.radius, SNAP / dome.radius
+	local gap, snap = GAP / dome.radius, Dome.Snap / dome.radius
 	local function near(value: number, to: number): number
 		return if math.abs(value - to) < snap then to else value
 	end

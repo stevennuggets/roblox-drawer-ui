@@ -376,7 +376,7 @@ local Config = (function()
 local HttpService = game:GetService("HttpService")
 
 
-local Config = { Version = "1.82.0" }
+local Config = { Version = "1.83.0" }
 
 local function palette(hex: { [string]: string }): { [string]: Color3 }
 	local colors = {}
@@ -1147,7 +1147,8 @@ type Dome = { frame: CFrame, radius: number, curve: number }
 -- What a window takes up. at: its middle. The bar that moves it counts too, so down can be more than up
 type Area = { at: Vector2, wide: number, up: number, down: number } -- wide: half of it
 
-local GAP, SNAP = 0.06, 0.16 -- studs
+Dome.Snap = 0.16 -- studs
+local GAP = 0.06
 local LOW, HIGH = math.rad(-50), math.rad(75) -- further, it would be under the feet or behind the head
 
 -- The same direction, as less than half a turn
@@ -1202,7 +1203,7 @@ end
 -- Lines it up with the nearest of the others: next to it, above it or below it
 function Dome.SnapTo(dome: Dome, area: Area, others: { Area }): Vector2
 	local at, best, nearest = area.at, area.at, math.huge
-	local gap, snap = GAP / dome.radius, SNAP / dome.radius
+	local gap, snap = GAP / dome.radius, Dome.Snap / dome.radius
 	local function near(value: number, to: number): number
 		return if math.abs(value - to) < snap then to else value
 	end
@@ -1290,6 +1291,7 @@ type Context = {
 	-- Where the user put it, by way: position and orientation from the controller. "Panel": where the open panel is, from
 	-- a player who looks straight at it. The other ways: from the head. VR.Left and VR.Right: its angles on the dome, see
 	-- Dome.luau, from the panel's, as if the curve was 1; nil: right beside it. "Dome": how far away that is.
+	-- VR.Bar: from the panel; nil: right below it.
 	-- VR.Keyboard: as the panel. Saved
 	worn: { [string]: { number } },
 	save: () -> (),
@@ -1319,10 +1321,10 @@ type Board = {
 	Grip: (way: string) -> string?, -- the button of the hand that can grab that board
 	Grab: (way: string, on: boolean) -> (),
 	Grow: (way: string, by: number) -> (), -- percent. While it is grabbed, one that isn't on a hand or arm comes nearer
-	Reset: (way: string) -> (), -- its place, and its size on a hand or arm
+	Reset: (way: string) -> (), -- its place, and its size on a hand or arm. VR.Panel: back above the bar
 	Again: (way: string) -> (), -- it goes in front of where the player looks now, as the user put it
 	-- A hand holds all of it, to move it. Then it stays there. hand: nil for the one with the laser. way: nil for the
-	-- panel, or a window beside it, or VR.Keyboard. With Dashboard, they move over the dome one by one, and snap to each other
+	-- panel, or a window beside it, or VR.Keyboard, or VR.All of them. With Dashboard, they move over the dome one by one, and snap to each other
 	Hold: (on: boolean, hand: Enum.UserCFrame?, way: string?) -> (),
 	Held: () -> boolean,
 	-- Until it is nil: tells every frame what each hand points at on the panel's board, while both do
@@ -1347,6 +1349,7 @@ VR.Keyboard = "Keyboard" -- the way of the board for Keyboard.luau
 local KEYS_AT = CFrame.new(0, -0.8, -1.7) * CFrame.Angles(math.rad(-25), 0, 0)
 -- Those for Dashboard.luau hang on the panel and go where it goes: a window on each side, and a bar below
 VR.Left, VR.Right, VR.Bar = "SideLeft", "SideRight", "Bar"
+VR.Panel, VR.All = "Panel", "All" -- no boards of these names: for Hold and Reset
 local HANGS: { [string]: boolean } = { [VR.Left] = true, [VR.Right] = true, [VR.Bar] = true }
 local CLOSEST = 1.2 -- studs from the player to the dome
 local STILL = 0.046 -- studs; less was a click
@@ -1454,8 +1457,9 @@ function VR.Board(context: Context): Board
 	local heldOn: Layer? = nil -- or that is where the keyboard is
 	local heldBy = RIGHT -- that hand
 	local heldFrom = CFrame.identity -- where it was when that began
+	-- bar: where VR.Bar stays, while only the panel moves
 	-- On the dome instead: hit is where the hand pointed at first, start where the window was. spots: of all of them, by way
-	type Slide = { way: string, dome: Dome.Dome, eyes: CFrame, hit: Vector2, start: Vector2, spots: { [string]: Vector2 }, moved: boolean, turned: boolean }
+	type Slide = { way: string, dome: Dome.Dome, eyes: CFrame, hit: Vector2, start: Vector2, spots: { [string]: Vector2 }, moved: boolean, turned: boolean, bar: CFrame? }
 	local slid: Slide? = nil
 	local pushes: { [Enum.KeyCode]: Vector3 } = {}
 	local stretch: ((left: Vector3, right: Vector3) -> ())? = nil
@@ -1528,7 +1532,7 @@ function VR.Board(context: Context): Board
 		local left, high, low = edge(-1, 0).X, edge(0, 1).Y, edge(0, -1).Y
 		local wide, up = Dome.Turn(edge(1, 0).X - left) / 2, (high - low) / 2
 		local size = Config.Theme.Size
-		local under = (size.Mover + Config.Theme.Space.Small * 2 + size.Dashboard.Y) * STUD -- what moves it, and the bar
+		local under = (size.Mover * 2 + Config.Theme.Space.Small * 2 + size.Dashboard.Y) * STUD -- what moves it, and the bar with its own
 		return { at = Vector2.new(left + wide, low + up), wide = wide, up = up, down = up + math.atan(under / dome.radius) }
 	end
 	local function sideArea(dome: Dome.Dome, at: Vector2): Dome.Area
@@ -1546,12 +1550,17 @@ function VR.Board(context: Context): Board
 			then Dome.Angles(dome, place.Position) + Vector2.new(kept[1], kept[2]) * dome.curve
 			else besidePanel(way, dome, place)
 	end
-	local function hang(way: string, place: CFrame, factor: number): CFrame
-		if way == VR.Bar then -- past what moves the panel
-			local size = Config.Theme.Size
-			local at, half = windowOn(factor)
-			local under = size.Mover + Config.Theme.Space.Small + size.Dashboard.Y / 2
-			return place * CFrame.new(at.X, -at.Y - half.Y - under * STUD, 0.05) * CFrame.Angles(math.rad(-15), 0, 0)
+	-- Where the bar is, right below the panel: past what moves that
+	local function below(place: CFrame): CFrame
+		local size = Config.Theme.Size
+		local at, half = windowOn(if panel then panel.factor else 1)
+		local under = size.Mover + Config.Theme.Space.Small + size.Dashboard.Y / 2
+		return place * CFrame.new(at.X, -at.Y - half.Y - under * STUD, 0.05) * CFrame.Angles(math.rad(-15), 0, 0)
+	end
+	local function hang(way: string, place: CFrame): CFrame
+		if way == VR.Bar then
+			local kept: { number }? = context.worn[way]
+			return if slid and slid.bar then slid.bar elseif kept then place * placeOf(kept) else below(place)
 		elseif slid then
 			return Dome.At(slid.dome, slid.spots[way])
 		end
@@ -1667,12 +1676,23 @@ function VR.Board(context: Context): Board
 			return
 		end
 		now.moved = true
-		now.turned = now.turned or push ~= 0 or now.way == "Panel"
+		now.turned = now.turned or push ~= 0 or now.way == VR.Panel or now.way == VR.All
 		if push ~= 0 then
+			local from = Dome.At(dome, now.spots.Panel)
 			Dome.Resize(dome, now.eyes.Position, math.clamp(dome.radius * dome.curve + push * REACH, CLOSEST, FAR))
 			now.hit = Dome.Hit(dome, hand) - by
+			if now.bar then -- that isn't on it, but goes along
+				now.bar = Dome.At(dome, now.spots.Panel) * from:ToObjectSpace(now.bar)
+			end
 		end
 		local at = Vector2.new(now.start.X + by.X, Dome.Height(dome, now.start.Y + by.Y))
+		if now.way == VR.All then
+			local off = at - now.spots.Panel
+			for way, spot in now.spots do
+				now.spots[way] = spot + off
+			end
+			return
+		end
 		local function area(way: string, spot: Vector2): Dome.Area
 			return if way == "Panel" then panelArea(dome, Dome.At(dome, spot)) else sideArea(dome, spot)
 		end
@@ -1684,6 +1704,32 @@ function VR.Board(context: Context): Board
 		end
 		local own = area(now.way, at)
 		now.spots[now.way] = at + Dome.SnapTo(dome, own, others) - own.at -- the panel can be off the middle of its board
+		if now.bar then
+			local under = below(Dome.At(dome, now.spots.Panel)).Position
+			if (now.bar.Position - under).Magnitude < Dome.Snap then
+				now.spots.Panel += Dome.Angles(dome, now.bar.Position) - Dome.Angles(dome, under)
+			end
+		end
+	end
+	-- hand: that holds the window
+	local function newSlide(way: string, place: CFrame, hand: CFrame): Slide
+		local dome = domeOf(place)
+		local spots = { Panel = Dome.Angles(dome, place.Position) }
+		for _, side in { VR.Left, VR.Right } do
+			spots[side] = spotOf(side, dome, place)
+		end
+		local bar: Layer? = layers[VR.Bar]
+		return {
+			way = way,
+			dome = dome,
+			eyes = place * keptPanel():Inverse(),
+			hit = Dome.Hit(dome, hand),
+			start = if way == VR.All then spots.Panel else spots[way],
+			spots = spots,
+			moved = false,
+			turned = false,
+			bar = if way == VR.Panel and bar then bar.place else nil,
+		}
 	end
 	-- Let go: keeps where they are, from the panel
 	local function endSlide(now: Slide)
@@ -1698,6 +1744,10 @@ function VR.Board(context: Context): Board
 			main.place = place
 			context.worn.Panel = numbersOf(before(now.eyes, place.Position):ToObjectSpace(place))
 			context.worn.Dome = { now.dome.radius * now.dome.curve, 0, 0, 0, 0, 0 }
+		end
+		if now.bar then
+			local off = (below(place).Position - now.bar.Position).Magnitude
+			context.worn[VR.Bar] = if off < 0.03 then nil :: any else numbersOf(place:ToObjectSpace(now.bar))
 		end
 		local dome = domeOf(place)
 		for _, way in { VR.Left, VR.Right } do
@@ -1809,7 +1859,7 @@ function VR.Board(context: Context): Board
 		elseif held and layer == heldOn then
 			at = carry(held, at, head, passed)
 		elseif hangs and panel and panel.place then
-			at = hang(how, panel.place, panel.factor)
+			at = hang(how, panel.place)
 		elseif grabbed then
 			at = VRService:GetUserCFrame(grabber(how)) * grabbed
 			context.worn[how] = numbersOf(if worn
@@ -2183,6 +2233,17 @@ function VR.Board(context: Context): Board
 			end
 		end,
 		Reset = function(way)
+			local bar: Layer? = layers[VR.Bar]
+			if way == VR.Panel then
+				if panel and panel.place and bar and bar.place and context.worn[VR.Bar] then
+					local back = newSlide(way, panel.place, CFrame.identity)
+					back.spots.Panel += Dome.Angles(back.dome, bar.place.Position) - Dome.Angles(back.dome, below(panel.place).Position)
+					back.moved, back.turned = true, true
+					endSlide(back)
+					context.worn[VR.Bar] = nil
+				end
+				return
+			end
 			local worn, layer = wornOf(way), layers[way]
 			letGo()
 			context.worn[way] = nil
@@ -2209,14 +2270,7 @@ function VR.Board(context: Context): Board
 			if on and at and context.look.Dashboard and not typing then
 				table.clear(pushes)
 				heldBy = hand or VRService.GuiInputUserCFrame
-				local dome = domeOf(at)
-				local spots = { Panel = Dome.Angles(dome, at.Position) }
-				for _, side in { VR.Left, VR.Right } do
-					spots[side] = spotOf(side, dome, at)
-				end
-				local own = way or "Panel"
-				local hit = Dome.Hit(dome, VRService:GetUserCFrame(heldBy))
-				slid = { way = own, dome = dome, eyes = at * keptPanel():Inverse(), hit = hit, start = spots[own], spots = spots, moved = false, turned = false }
+				slid = newSlide(way or VR.Panel, at, VRService:GetUserCFrame(heldBy))
 			elseif on and at then
 				table.clear(pushes)
 				heldBy = hand or VRService.GuiInputUserCFrame
@@ -3521,7 +3575,7 @@ function Builder.Covers(object: GuiObject, point: Vector3): boolean
 end
 
 -- The bar below the menu in VR, see Dashboard.luau
-type Dashboard = { Frame: TextButton, Time: TextLabel, Date: TextLabel, Close: TextButton, Apps: Frame }
+type Dashboard = { Frame: TextButton, Time: TextLabel, Date: TextLabel, Close: TextButton, Apps: Frame, Mover: TextButton, MoverLine: Frame }
 
 function Builder.Dashboard(): Dashboard
 	local time = label({ Name = "Time", Size = UDim2.new(1, 0, 0.6, 0), Font = Theme.FontBold, TextSize = Theme.TextSize.Clock, TextYAlignment = Enum.TextYAlignment.Bottom })
@@ -3544,7 +3598,9 @@ function Builder.Dashboard(): Dashboard
 		BackgroundTransparency = 0,
 		BackgroundColor3 = "Background",
 	}, { corner(4), border(), padding(Space.Small, Space.Row * 2), time, date, close, apps })
-	return { Frame = whole, Time = time, Date = date, Close = close, Apps = apps }
+	local mover, moverLine = newMover()
+	mover.Position = UDim2.new(0.5, 0, 0.5, Size.Dashboard.Y / 2)
+	return { Frame = whole, Time = time, Date = date, Close = close, Apps = apps, Mover = mover, MoverLine = moverLine }
 end
 
 -- Opens an app, on that bar. It gets wider with them.
@@ -5500,6 +5556,7 @@ function Dashboard.New(context: Context): Dashboard
 	end
 	local function paint()
 		context.skin(bar.Frame)
+		context.skin(bar.Mover)
 		for _, side in sides do
 			context.skin(side.ui.Frame)
 			context.skin(side.ui.Mover)
@@ -5513,6 +5570,7 @@ function Dashboard.New(context: Context): Dashboard
 			folded = minimized
 			-- Without a board of their own, they would be left on the panel's
 			bar.Frame.Parent = if board.Floats() then (if on then board.Layer(VR.Bar) else bar.Frame.Parent) else nil
+			bar.Mover.Parent = bar.Frame.Parent
 			for _, side in sides do
 				local frame = side.ui.Frame
 				frame.Parent = if board.Floats() then (if on and three() then board.Layer(side.way) else frame.Parent) else nil
@@ -5536,7 +5594,7 @@ function Dashboard.New(context: Context): Dashboard
 					return Builder.Covers(side.ui.Frame, point) or Builder.Covers(side.ui.Mover, point)
 				end
 			end
-			return Builder.Covers(bar.Frame, point)
+			return Builder.Covers(bar.Frame, point) or Builder.Covers(bar.Mover, point)
 		end,
 		Use = function(name, tab)
 			local side = if name == "Left" then sides[1] else sides[2]
@@ -5596,6 +5654,7 @@ function Dashboard.New(context: Context): Dashboard
 				effect:Destroy()
 			end
 			bar.Frame:Destroy()
+			bar.Mover:Destroy()
 			closet:Destroy()
 			for _, side in sides do
 				side.ui.Frame:Destroy()
@@ -11290,7 +11349,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 					return
 				end
 				local window = windowOf(object)
-				local root = if window and window ~= drawer then window.Parent :: GuiObject else gui -- on the board it is on
+				local root = if object.Name == "Mover" then object.Parent :: GuiObject elseif window and window ~= drawer then window.Parent :: GuiObject else gui -- on the board it is on
 				shell.Tip.Parent = root
 				local screen, at, size = root.AbsoluteSize, object.AbsolutePosition - root.AbsolutePosition, object.AbsoluteSize
 				local right, above = at.X > screen.X / 2, at.Y + size.Y > screen.Y * 0.8
@@ -11621,7 +11680,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		return gamepad and look.GripMoves and board.Floats()
 	end
 	local gripped: InputObject?, also: InputObject? = nil, nil -- the grips that hold the panel in VR, in that order
-	local movedWay: string? = nil -- they hold a window beside it, or the keyboard
+	local movedWay: string? = nil -- they hold a window beside it, or the keyboard, or all
 	local function drawHints()
 		local hints: { Icons.Hint } = {}
 		-- aim: a floating window only listens to it while it is in use, so it is dimmed the rest of the time
@@ -12141,7 +12200,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 			overlays.Layout()
 			hovered = false
 			for off, object in table.clone(hovers) do
-				if object == shell.Mover or windowOf(object) then
+				if object.Name == "Mover" or windowOf(object) then
 					off()
 				elseif object.Parent == nil then
 					hovers[off] = nil -- destroyed under the mouse
@@ -12320,6 +12379,10 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 					on, way = true, side.way
 				end
 			end
+			local onBar = board.Aim(VR.Bar, hand)
+			if onBar and beside_ and beside_.Covers(VR.Bar, onBar) then
+				on, way = true, VR.All
+			end
 			local typing = board.Aim(VR.Keyboard, hand)
 			if typing and keyboard.Covers(typing) then -- in front of them
 				on, way = true, VR.Keyboard
@@ -12374,10 +12437,10 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 				return
 			elseif os.clock() - pressedAt < Theme.DoubleClick then
 				pressedAt = -math.huge
-				if way then
-					board.Reset(way)
-				else
+				if way == VR.All or not (way or look.Dashboard) then
 					board.Home()
+				else
+					board.Reset(way or VR.Panel)
 				end
 				return
 			end
@@ -12387,7 +12450,9 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		if way == VR.Keyboard then
 			return -- the menu, which has the tip, may be closed
 		end
-		tip(mover, if way then "Hold the trigger to move it. Press twice to put it back beside the menu." else "Hold the trigger to move it. Press twice to put it back in front of you.")
+		tip(mover, if way == VR.All
+			then "Hold the trigger to move all of it. Press twice to put it back in front of you."
+			else `Hold the trigger to move it. Press twice to put it back{if way then " beside the menu" else ""}.`)
 	end
 	keyboard = Keyboard.New({
 		title = title,
@@ -12580,6 +12645,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 			show(false)
 		end)
 	end
+	newMover(bar.Mover, bar.MoverLine, VR.All)
 	local paintApps: { () -> () } = {}
 	local function launch(app: string)
 		if dashboard then
@@ -14329,6 +14395,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		at.window, at.handle, mine.full = nil, nil, false
 		if VR.On() then
 			board.Home()
+			board.Reset(VR.Bar)
 			for _, side in sides() do
 				board.Reset(side.way)
 			end

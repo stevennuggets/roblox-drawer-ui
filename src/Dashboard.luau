@@ -154,6 +154,7 @@ function Dashboard.New(context: Context): Dashboard
 	end
 	local function paint()
 		context.skin(bar.Frame)
+		context.skin(bar.Mover)
 		for _, side in sides do
 			context.skin(side.ui.Frame)
 			context.skin(side.ui.Mover)
@@ -167,6 +168,7 @@ function Dashboard.New(context: Context): Dashboard
 			folded = minimized
 			-- Without a board of their own, they would be left on the panel's
 			bar.Frame.Parent = if board.Floats() then (if on then board.Layer(VR.Bar) else bar.Frame.Parent) else nil
+			bar.Mover.Parent = bar.Frame.Parent
 			for _, side in sides do
 				local frame = side.ui.Frame
 				frame.Parent = if board.Floats() then (if on and three() then board.Layer(side.way) else frame.Parent) else nil
@@ -190,7 +192,7 @@ function Dashboard.New(context: Context): Dashboard
 					return Builder.Covers(side.ui.Frame, point) or Builder.Covers(side.ui.Mover, point)
 				end
 			end
-			return Builder.Covers(bar.Frame, point)
+			return Builder.Covers(bar.Frame, point) or Builder.Covers(bar.Mover, point)
 		end,
 		Use = function(name, tab)
 			local side = if name == "Left" then sides[1] else sides[2]
@@ -250,6 +252,7 @@ function Dashboard.New(context: Context): Dashboard
 				effect:Destroy()
 			end
 			bar.Frame:Destroy()
+			bar.Mover:Destroy()
 			closet:Destroy()
 			for _, side in sides do
 				side.ui.Frame:Destroy()

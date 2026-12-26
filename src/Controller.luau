@@ -1140,7 +1140,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 					return
 				end
 				local window = windowOf(object)
-				local root = if window and window ~= drawer then window.Parent :: GuiObject else gui -- on the board it is on
+				local root = if object.Name == "Mover" then object.Parent :: GuiObject elseif window and window ~= drawer then window.Parent :: GuiObject else gui -- on the board it is on
 				shell.Tip.Parent = root
 				local screen, at, size = root.AbsoluteSize, object.AbsolutePosition - root.AbsolutePosition, object.AbsoluteSize
 				local right, above = at.X > screen.X / 2, at.Y + size.Y > screen.Y * 0.8
@@ -1471,7 +1471,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		return gamepad and look.GripMoves and board.Floats()
 	end
 	local gripped: InputObject?, also: InputObject? = nil, nil -- the grips that hold the panel in VR, in that order
-	local movedWay: string? = nil -- they hold a window beside it, or the keyboard
+	local movedWay: string? = nil -- they hold a window beside it, or the keyboard, or all
 	local function drawHints()
 		local hints: { Icons.Hint } = {}
 		-- aim: a floating window only listens to it while it is in use, so it is dimmed the rest of the time
@@ -1991,7 +1991,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 			overlays.Layout()
 			hovered = false
 			for off, object in table.clone(hovers) do
-				if object == shell.Mover or windowOf(object) then
+				if object.Name == "Mover" or windowOf(object) then
 					off()
 				elseif object.Parent == nil then
 					hovers[off] = nil -- destroyed under the mouse
@@ -2170,6 +2170,10 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 					on, way = true, side.way
 				end
 			end
+			local onBar = board.Aim(VR.Bar, hand)
+			if onBar and beside_ and beside_.Covers(VR.Bar, onBar) then
+				on, way = true, VR.All
+			end
 			local typing = board.Aim(VR.Keyboard, hand)
 			if typing and keyboard.Covers(typing) then -- in front of them
 				on, way = true, VR.Keyboard
@@ -2224,10 +2228,10 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 				return
 			elseif os.clock() - pressedAt < Theme.DoubleClick then
 				pressedAt = -math.huge
-				if way then
-					board.Reset(way)
-				else
+				if way == VR.All or not (way or look.Dashboard) then
 					board.Home()
+				else
+					board.Reset(way or VR.Panel)
 				end
 				return
 			end
@@ -2237,7 +2241,9 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		if way == VR.Keyboard then
 			return -- the menu, which has the tip, may be closed
 		end
-		tip(mover, if way then "Hold the trigger to move it. Press twice to put it back beside the menu." else "Hold the trigger to move it. Press twice to put it back in front of you.")
+		tip(mover, if way == VR.All
+			then "Hold the trigger to move all of it. Press twice to put it back in front of you."
+			else `Hold the trigger to move it. Press twice to put it back{if way then " beside the menu" else ""}.`)
 	end
 	keyboard = Keyboard.New({
 		title = title,
@@ -2430,6 +2436,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 			show(false)
 		end)
 	end
+	newMover(bar.Mover, bar.MoverLine, VR.All)
 	local paintApps: { () -> () } = {}
 	local function launch(app: string)
 		if dashboard then
@@ -4179,6 +4186,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		at.window, at.handle, mine.full = nil, nil, false
 		if VR.On() then
 			board.Home()
+			board.Reset(VR.Bar)
 			for _, side in sides() do
 				board.Reset(side.way)
 			end

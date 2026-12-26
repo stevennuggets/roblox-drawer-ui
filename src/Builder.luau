@@ -703,7 +703,7 @@ function Builder.Covers(object: GuiObject, point: Vector3): boolean
 end
 
 -- The bar below the menu in VR, see Dashboard.luau
-export type Dashboard = { Frame: TextButton, Time: TextLabel, Date: TextLabel, Close: TextButton, Apps: Frame }
+export type Dashboard = { Frame: TextButton, Time: TextLabel, Date: TextLabel, Close: TextButton, Apps: Frame, Mover: TextButton, MoverLine: Frame }
 
 function Builder.Dashboard(): Dashboard
 	local time = label({ Name = "Time", Size = UDim2.new(1, 0, 0.6, 0), Font = Theme.FontBold, TextSize = Theme.TextSize.Clock, TextYAlignment = Enum.TextYAlignment.Bottom })
@@ -726,7 +726,9 @@ function Builder.Dashboard(): Dashboard
 		BackgroundTransparency = 0,
 		BackgroundColor3 = "Background",
 	}, { corner(4), border(), padding(Space.Small, Space.Row * 2), time, date, close, apps })
-	return { Frame = whole, Time = time, Date = date, Close = close, Apps = apps }
+	local mover, moverLine = newMover()
+	mover.Position = UDim2.new(0.5, 0, 0.5, Size.Dashboard.Y / 2)
+	return { Frame = whole, Time = time, Date = date, Close = close, Apps = apps, Mover = mover, MoverLine = moverLine }
 end
 
 -- Opens an app, on that bar. It gets wider with them.

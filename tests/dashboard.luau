@@ -246,6 +246,95 @@ h.test(function()
 	drawer.fake.AbsolutePosition = middle - V2.new(200, 250)
 	W:Close() frame() W:Open() frame() frame()
 
+	-- the bar below the time moves all, the one below the menu only that
+	local time = board
+	local all = root:find("DrawerUI_d_VR_Bar"):find("Mover")
+	all.fake.AbsolutePosition, all.fake.AbsoluteSize = V2.new(414, 420), V2.new(196, 36)
+	point(512, 440)
+	is(time.CanQuery, true, "the laser stops at it")
+	local function parts() return { main, left, right, time } end
+	local function between_() -- how far apart they are
+		local list = {}
+		for i, a in parts() do
+			for j, b in parts() do if i < j then table.insert(list, (a.Position - b.Position).Magnitude) end end
+		end
+		return list
+	end
+	local function sameGaps(a, b)
+		for index in a do if math.abs(a[index] - b[index]) > 0.03 then return false end end
+		return true
+	end
+	local function at() local list = {} for _, part in parts() do table.insert(list, part.Position) end return list end
+	local menu = root:find("DrawerUI_d_VR"):find("Mover")
+	local first, gaps = at(), between_()
+	look(0, -30)
+	hold(all)
+	look(25, -30)
+	is(`{(main.Position - first[1]).Magnitude > 0.5} {sameGaps(between_(), gaps)}`, "true true", "all of it goes along, as it was")
+	held = at()
+	drop()
+	is(same(at(), held), true, "let go, nothing jumps")
+	W:Close() frame() W:Open() frame() frame()
+	is(sameGaps(between_(), gaps), true, "and so it opens")
+	look(0, -30)
+	hold(all)
+	drop()
+	all.InputBegan:Fire(press)
+	drop()
+	frame()
+	is(same(at(), first), true, "pressed twice, it is in front again")
+
+	look(0, -20)
+	hold(menu)
+	look(0, 15)
+	is(`{main.Position.Y > first[1].Y + 0.8} {(time.Position - first[4]).Magnitude < 0.01} {(left.Position - first[2]).Magnitude < 0.01}`, "true true true", "the menu goes alone, without the time")
+	held = at()
+	drop()
+	is(same(at(), held), true, "nothing jumps")
+	gaps = between_()
+	look(0, -30)
+	hold(all)
+	look(-20, -25)
+	is(sameGaps(between_(), gaps), true, "moved together again, the menu keeps its place among them")
+	drop()
+	all.InputBegan:Fire(press)
+	drop()
+	hold(menu)
+	drop()
+	menu.InputBegan:Fire(press)
+	drop()
+	frame()
+	gaps = between_()
+	is(near((main.Position - time.Position).Magnitude, (first[1] - first[4]).Magnitude), true, "the bar of the menu pressed twice: back above the time")
+	W:ResetPosition()
+	frame() frame()
+	is(same(at(), first), true, "the reset puts back all")
+	look(0, -20)
+	hold(menu)
+	look(0, 15)
+	look(1, -19)
+	drop()
+	is(same(at(), first), true, "near the time it snaps back above it")
+	local function reach(part) return (part.Position - V3.new(0, 5, 0)).Magnitude end
+	look(0, -20)
+	hold(menu)
+	pad("Change", Key.Thumbstick2, V3.new(0, 1, 0))
+	for _ = 1, 10 do frame() end
+	pad("Change", Key.Thumbstick2, V3.zero)
+	drop()
+	is(`{reach(main) > reach({ Position = first[1] }) + 0.1} {near((main.Position - time.Position).Magnitude, (first[1] - first[4]).Magnitude)}`, "true true", "farther away, the time goes along")
+	W:ResetPosition()
+	W:Set("uiGripMoves", true)
+	frame() frame()
+	point(512, 384)
+	pad("Begin", Key.ButtonR1)
+	vr.hands.RightHand = CF.Angles(0, math.rad(-20), 0) * vr.hands.RightHand
+	frame()
+	is(`{(main.Position - first[1]).Magnitude > 0.3} {(right.Position - first[3]).Magnitude > 0.3}`, "true true", "a grip on the time moves all")
+	pad("End", Key.ButtonR1)
+	W:ResetPosition()
+	frame() frame()
+
 	-- which tabs
 	click(drawer:find("Tabs"):find("Settings"))
 	is(`{title("Left")} {title("Right")} {tabs()}`, "Aim Map Main Overlays Settings", "another tab in the menu changes nothing at the sides")
