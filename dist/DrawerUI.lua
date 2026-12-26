@@ -376,7 +376,7 @@ local Config = (function()
 local HttpService = game:GetService("HttpService")
 
 
-local Config = { Version = "1.70.0" }
+local Config = { Version = "1.70.1" }
 
 local function palette(hex: { [string]: string }): { [string]: Color3 }
 	local colors = {}
@@ -5386,6 +5386,10 @@ function Keys.New(context: Context): Keys
 	local function panelKey(state: Enum.UserInputState, input: InputObject): Enum.ContextActionResult
 		local key, begin = input.KeyCode, state == Enum.UserInputState.Begin
 		local isStick = table.find(STICKS, key) ~= nil
+		if state == Enum.UserInputState.Change and not isStick then
+			-- How hard a grip is squeezed, also before it counts as pressed. Not a release
+			return if shared_.DrawerUITaken == key then Enum.ContextActionResult.Sink else Enum.ContextActionResult.Pass
+		end
 		if recording and not isStick then
 			if begin and key == Enum.KeyCode.ButtonB then
 				stopRecording(nil)

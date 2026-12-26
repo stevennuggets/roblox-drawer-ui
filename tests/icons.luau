@@ -27,13 +27,21 @@ h.test(function()
 		assert(files[path], "no such file")
 		return `rbxasset://{path}`
 	end
-	local asked, online = {}, true
+	local asked, online, busy = {}, true, 0
 	local get = env.game.HttpGet
 	env.game.HttpGet = function(self, url)
 		if url == "lib" then return get(self) end
 		table.insert(asked, url)
+		busy += 1
 		task.wait(0.01)
+		busy -= 1
 		return if online then png(768, 144) else "404: Not Found"
+	end
+
+	-- Until the icons are there. On a slow computer, what waits longer can still come first, so more than once
+	local function settle()
+		repeat task.wait(0.05) until busy == 0
+		for _ = 1, 5 do task.wait(0.01) end
 	end
 
 	local W, screen, settings
@@ -43,13 +51,13 @@ h.test(function()
 		screen = root:find("DrawerUI_i")
 		settings = screen:find("Scroll"):find("Settings")
 		W:Open()
-		task.wait(0.1)
+		settle()
 		for _, object in settings:GetDescendants() do
 			local heading = object.Name == "Icons" and object:FindFirstChild("Heading")
 			if heading and object:find("Arrow").Text == "▷" then click(heading) end
 		end
 	end
-	local function set(flag, value) W:Set(flag, value) task.wait(0.1) end
+	local function set(flag, value) W:Set(flag, value) settle() end
 	local function toast()
 		local all = screen:find("Toasts").children
 		local text = if #all > 1 then all[#all]:find("Message").Text else ""
@@ -58,7 +66,7 @@ h.test(function()
 	end
 	local function onPad()
 		bound["DrawerUI/i/Panel"].fn("", Enum.UserInputState.Begin, { KeyCode = Enum.KeyCode.ButtonL1, UserInputType = Enum.UserInputType.Gamepad1, Position = V3.zero })
-		task.wait(0.1)
+		settle()
 	end
 	local function hints() return h.hintsIn(screen:find("Hints")) end
 	local function box()
@@ -158,7 +166,7 @@ h.test(function()
 	-- in VR, the controllers of the headset
 	h.vr.VREnabled = true
 	set("uiButtonIcons", "Auto")
-	h.vr.changed:Fire() task.wait(0.1)
+	h.vr.changed:Fire() settle()
 	screen = root:find("DrawerUI_i_VR") -- a board of its own
 	is(box(), "[quest.png 115 48] + [quest.png 216 0]", "a grip and X, without choosing anything")
 	set("uiButtonIcons", "Vive")
@@ -168,7 +176,7 @@ h.test(function()
 	set("uiButtonIcons", "Text")
 	is(box(), "Left grip + X", "words")
 	h.vr.VREnabled = false
-	h.vr.changed:Fire() task.wait(0.1)
+	h.vr.changed:Fire() settle()
 	screen = root:find("DrawerUI_i")
 	onPad()
 	set("uiButtonIcons", "Vive")
@@ -189,18 +197,10 @@ h.test(function()
 	end
 	is(`{tab("Main")} {tab("Zzz")}`, "[0 0]+ Zzz", "with its name, if names show")
 	set("uiTabNames", false)
-	local function awaitIcons()
-		for _ = 1, 40 do -- a slow computer needs longer
-			if tab("Main") == "[0 0]" then break end
-			task.wait(0.05)
-		end
-	end
 	start()
-	awaitIcons()
 	is(`{tab("Main")} {#asked}`, "[0 0] 3", "still there the next time, without a download")
 	files["DrawerUI/icons/built-in/tabs-outline.png"] = string.sub(png(1, 1), 1, 20)
 	start()
-	awaitIcons()
 	is(`{tab("Main")} {#asked}`, "[0 0] 4", "a damaged one is downloaded again")
 
 	-- no internet
@@ -210,7 +210,7 @@ h.test(function()
 	is(files["DrawerUI/icons/built-in/tabs-filled.png"], nil, "which isn't kept")
 	online = true
 	click(h.within(settings, "Icons", "Look for new icons"):find("Action"))
-	task.wait(0.1)
+	settle()
 	is(`{tab("Main")} {toast()}`, "[0 0] ", "trying again")
 
 	-- the user's own
@@ -221,19 +221,19 @@ h.test(function()
 	local list = h.open(h.within(settings, "Icons", "Tabs"))
 	is(`{list:find("Mine") ~= nil} {list:find("readme.png")}`, "true nil", "a folder is a theme")
 	click(list:find("Mine"))
-	task.wait(0.1)
+	settle()
 	local picture = screen:find("Tabs"):find("Main"):find("Picture")
 	is(`{picture.Image} {picture.Size.X.Offset / picture.Size.Y.Offset} {picture.ImageColor3 == roblox.Color3.new(1, 1, 1)}`, "rbxasset://DrawerUI/icons/tabs/Mine/Home.png 2 true", "its file, in its own shape and colors")
 	is(`{tab("Own thing")} {tab("Settings")} {toast()}`, "[0 0] 🛠 ", "in any case. One that it doesn't have stays")
 	files["DrawerUI/icons/tabs/Mine/pack.json"] = '{ "Tint": true, "Settings": 123456789, "Zzz": "gone.png" }'
 	click(h.within(settings, "Icons", "Look for new icons"):find("Action"))
-	task.wait(0.1)
+	settle()
 	is(screen:find("Tabs"):find("Settings"):find("Picture").Image, "rbxthumb://type=Asset&id=123456789&w=420&h=420", "pack.json: an ID")
 	is(picture.ImageColor3 ~= roblox.Color3.new(1, 1, 1), true, "and the color of the text")
 	is(toast(), `Icon theme "Mine": the picture for "Zzz" isn't there: gone.png`, "what is wrong with it")
 	files["DrawerUI/icons/tabs/Mine/pack.json"] = "{"
 	click(h.within(settings, "Icons", "Look for new icons"):find("Action"))
-	task.wait(0.1)
+	settle()
 	is(string.find(toast(), "can't be read", 1, true) ~= nil, true, "one that is broken")
 	is(tab("Own thing"), "[0 0]", "its files still count")
 	set("uiTabIcons", "Gone")

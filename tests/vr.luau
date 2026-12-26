@@ -1419,6 +1419,35 @@ h.test(function()
 	grip("End", Key.ButtonL1)
 	is(`{(middle().Position - kept.Position).Magnitude > 0.4} {tab() == first}`, "true true", "then it moves from anywhere, instead of switching tabs")
 
+	-- as other headsets do it: down before it is told, and its pressure all the time
+	local function squeeze(state)
+		local event = { KeyCode = Key.ButtonL1, Position = V3.new(0, 0, 0.5), UserInputType = Enum.UserInputType.Gamepad1 }
+		return bound["DrawerUI/m/Panel"].fn("", Enum.UserInputState[state], event) == Enum.ContextActionResult.Sink
+	end
+	panel.fake.AbsoluteSize = V2.new(1024, 768)
+	vr.hands.LeftHand = CF.lookAt(V3.new(0, 5, 0), middle().Position)
+	kept = middle()
+	local without, never = input.GetConnectedGamepads, input.IsGamepadButtonDown
+	input.GetConnectedGamepads = function() return { Enum.UserInputType.Gamepad1 } end
+	input.IsGamepadButtonDown = function(_, _, code) return input.held[code] == true end
+	input.held = { [Key.ButtonL1] = true }
+	frames(1)
+	squeeze("Change")
+	squeeze("Begin")
+	frames(2)
+	is(squeeze("Change"), true, "the game doesn't get the pressure either")
+	vr.hands.LeftHand *= CF.Angles(0, 0.3, 0)
+	frames(60)
+	is((middle().Position - kept.Position).Magnitude > 0.4, true, "squeezing harder isn't letting go")
+	input.held = {}
+	squeeze("Change")
+	squeeze("End")
+	kept = middle()
+	vr.hands.LeftHand *= CF.Angles(0, 0.3, 0)
+	frames(60)
+	is(near(middle().Position, kept.Position), true, "letting go is")
+	input.GetConnectedGamepads, input.IsGamepadButtonDown = without, never
+
 	-- a stick that drifts, off in the menu
 	panel.fake.AbsoluteSize = V2.new(1024, 768)
 	vr.hands.LeftHand = CF.lookAt(V3.new(0, 5, 0), middle().Position)
