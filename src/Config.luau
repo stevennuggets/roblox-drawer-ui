@@ -4,7 +4,7 @@ local HttpService = game:GetService("HttpService")
 
 local Shades = require("./Shades")
 
-local Config = { Version = "1.75.0" }
+local Config = { Version = "1.76.0" }
 
 local function palette(hex: { [string]: string }): { [string]: Color3 }
 	local colors = {}
@@ -47,7 +47,7 @@ Config.Theme = {
 	Font = Enum.Font.BuilderSans,
 	FontBold = Enum.Font.BuilderSansBold,
 	FontMono = Enum.Font.RobotoMono,
-	TextSize = { Body = 16, Title = 18, Small = 13, Icon = 18, Star = 10, Key = 20 },
+	TextSize = { Body = 16, Title = 18, Small = 13, Icon = 18, Star = 10, Key = 20, Clock = 24 },
 
 	Size = {
 		Width = 340,
@@ -99,6 +99,7 @@ Config.Theme = {
 		ImageTile = 128, -- of a background image that repeats
 		Keyboard = Vector2.new(960, 356), -- on the screen: at most as wide
 		KeyboardMargin = 16,
+		Dashboard = Vector2.new(640, 72),
 		KeyText = 44, -- the line with what was typed
 		KeyGap = 4,
 		Snap = 8, -- an overlay jumps to an edge from this close
@@ -116,6 +117,7 @@ Config.Theme = {
 		-- A floating window: first the box, then what is in it
 		Box = TweenInfo.new(0.25, Enum.EasingStyle.Quart, Enum.EasingDirection.Out),
 		Contents = TweenInfo.new(0.25, Enum.EasingStyle.Quad, Enum.EasingDirection.Out, 0, false, 0.2),
+		Dark = TweenInfo.new(0.35, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), -- around the menu in VR
 		Fade = TweenInfo.new(0.2, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
 		Flash = TweenInfo.new(0.7, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
 		Hover = TweenInfo.new(0.12, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),

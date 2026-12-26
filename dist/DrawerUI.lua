@@ -376,7 +376,7 @@ local Config = (function()
 local HttpService = game:GetService("HttpService")
 
 
-local Config = { Version = "1.75.0" }
+local Config = { Version = "1.76.0" }
 
 local function palette(hex: { [string]: string }): { [string]: Color3 }
 	local colors = {}
@@ -419,7 +419,7 @@ Config.Theme = {
 	Font = Enum.Font.BuilderSans,
 	FontBold = Enum.Font.BuilderSansBold,
 	FontMono = Enum.Font.RobotoMono,
-	TextSize = { Body = 16, Title = 18, Small = 13, Icon = 18, Star = 10, Key = 20 },
+	TextSize = { Body = 16, Title = 18, Small = 13, Icon = 18, Star = 10, Key = 20, Clock = 24 },
 
 	Size = {
 		Width = 340,
@@ -471,6 +471,7 @@ Config.Theme = {
 		ImageTile = 128, -- of a background image that repeats
 		Keyboard = Vector2.new(960, 356), -- on the screen: at most as wide
 		KeyboardMargin = 16,
+		Dashboard = Vector2.new(640, 72),
 		KeyText = 44, -- the line with what was typed
 		KeyGap = 4,
 		Snap = 8, -- an overlay jumps to an edge from this close
@@ -488,6 +489,7 @@ Config.Theme = {
 		-- A floating window: first the box, then what is in it
 		Box = TweenInfo.new(0.25, Enum.EasingStyle.Quart, Enum.EasingDirection.Out),
 		Contents = TweenInfo.new(0.25, Enum.EasingStyle.Quad, Enum.EasingDirection.Out, 0, false, 0.2),
+		Dark = TweenInfo.new(0.35, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), -- around the menu in VR
 		Fade = TweenInfo.new(0.2, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
 		Flash = TweenInfo.new(0.7, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
 		Hover = TweenInfo.new(0.12, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
@@ -1161,7 +1163,8 @@ type Context = {
 	root: Frame, -- what is in it, and goes to the board of its own
 	solid: () -> boolean, -- there is something to click on that board
 	wide: () -> boolean, -- it is VR.Wide times as large, around the same middle: for a window, which can go past the root
-	keyboard: (at: Vector3) -> boolean, -- there is a key at that point of the board VR.Keyboard
+	-- There is something at that point of the board of VR.Keyboard or VR.Bar. Else the laser goes on
+	on: (way: string, at: Vector3) -> boolean,
 	covers: (at: Vector3) -> boolean, -- while it is, whether there is something at that point. Else the laser goes on
 	how: () -> string, -- one of VR.Ways: where it is while there is not. That is for the messages.
 	size: (key: string) -> number, -- HandSize or ArmSize, in percent of the board in front of the player
@@ -1221,9 +1224,12 @@ local SIZE = Vector2.new(2.5, 1.875)
 local DISTANCE = 2.3
 local PIXELS = Vector2.new(1024, 768)
 VR.Wide = 2
-VR.Keyboard = "Keyboard" -- the way of the board for that, see Keyboard.luau
+VR.Keyboard, VR.Bar = "Keyboard", "Bar" -- the ways of the boards for Keyboard.luau and Dashboard.luau
 -- Below the panel and nearer, leaning back to be looked down at
-local KEYS_AT = CFrame.new(0, -0.8, -1.7) * CFrame.Angles(math.rad(-25), 0, 0)
+local BELOW: { [string]: CFrame } = {
+	[VR.Keyboard] = CFrame.new(0, -0.8, -1.7) * CFrame.Angles(math.rad(-25), 0, 0),
+	[VR.Bar] = CFrame.new(0, -1.15, -1.9) * CFrame.Angles(math.rad(-30), 0, 0),
+}
 local BEHIND = 0.05 -- the overlays are that much farther away than the panel, which has to be in front
 local THICK = 0.05
 local LOST = 10 -- farther away than this, what stays in the game comes back when the panel opens
@@ -1251,6 +1257,7 @@ function VR.SizeOf(way: string): string?
 	return if worn then worn.size else nil
 end
 
+VR.Dark = { Min = 0, Max = 100, Increment = 5 } -- percent
 VR.LookAngle = { Min = 10, Max = 80, Increment = 5 } -- degrees
 VR.LookDelay = { Min = 0, Max = 5, Increment = 0.25 } -- seconds
 local SLACK = 5 -- degrees more to go away again, or it would flicker at the edge
@@ -1482,8 +1489,8 @@ function VR.Board(context: Context): Board
 			how = "View"
 		end
 		local head = real
-		local isKeyboard = how == VR.Keyboard
-		if isKeyboard or how == "Away" or how == "Front" or how == "World" then -- upright, whichever way the head is tilted
+		local below: CFrame? = BELOW[how]
+		if below or how == "Away" or how == "Front" or how == "World" then -- upright, whichever way the head is tilted
 			local _, turn = head:ToOrientation()
 			head = CFrame.new(head.Position) * CFrame.Angles(0, turn, 0)
 		end
@@ -1494,7 +1501,7 @@ function VR.Board(context: Context): Board
 		if solid then
 			kept = if context.open() then context.worn.Panel else nil
 		end
-		local home = head * (if isKeyboard then KEYS_AT elseif kept and not worn then placeOf(kept) else CFrame.new(0, 0, -DISTANCE - (if isPanel then 0 else BEHIND)))
+		local home = head * (if below then below elseif kept and not worn then placeOf(kept) else CFrame.new(0, 0, -DISTANCE - (if isPanel then 0 else BEHIND)))
 		local at = layer.place or home
 		if how == "World" and layer.spot then
 			local from = origin:ToObjectSpace(layer.spot)
@@ -1520,7 +1527,7 @@ function VR.Board(context: Context): Board
 			layer.fixed, layer.spot = 1, nil
 		elseif how == "Smooth" then
 			at = at:Lerp(home, 1 - math.exp(-6 * passed))
-		elseif (how == "Away" or isKeyboard) and not (solid and kept) and not (isPanel and motion) then
+		elseif (how == "Away" or below) and not (solid and kept) and not (isPanel and motion) then
 			local off = (at.Position - home.Position).Magnitude
 			layer.following = off > LAG or (layer.following and off > 0.05)
 			if layer.following and not (isPanel and context.dragging()) then
@@ -1571,7 +1578,7 @@ function VR.Board(context: Context): Board
 		end
 		assert(board)
 		-- The laser goes by what can be found by a ray, and so may the game's weapons
-		board.CanQuery = if isPanel then context.solid() and not arranging else arranging or isKeyboard
+		board.CanQuery = if isPanel then context.solid() and not arranging else arranging or below ~= nil
 		local shown, large = at, layer.size
 		if isPanel and motion then
 			local part = motion.run(moved)
@@ -1654,8 +1661,8 @@ function VR.Board(context: Context): Board
 			local at, far = aim(layer)
 			local part, size = layer.part, PIXELS * layer.factor
 			local past = layer.factor > 1 and not (at and context.covers(at)) and not context.dragging()
-			if part and (past or (layer.way == VR.Keyboard and not (at and context.keyboard(at)))) then
-				part.CanQuery = false -- next to the window or the keyboard it isn't in the way of the game
+			if part and (past or (layer.way and BELOW[layer.way] and not (at and context.on(layer.way, at)))) then
+				part.CanQuery = false -- next to the window, the keyboard or the bar it isn't in the way of the game
 			end
 			local stops = part ~= nil and part.CanQuery and layer.surface.Enabled
 			if stops and at and at.X >= 0 and at.X <= size.X and at.Y >= 0 and at.Y <= size.Y then
@@ -3170,6 +3177,27 @@ function Builder.Covers(object: GuiObject, point: Vector3): boolean
 	local low = object.AbsolutePosition
 	local high = low + object.AbsoluteSize
 	return point.X >= low.X and point.X <= high.X and point.Y >= low.Y and point.Y <= high.Y
+end
+
+-- The bar below the menu in VR, see Dashboard.luau
+type Dashboard = { Frame: TextButton, Time: TextLabel, Date: TextLabel, Close: TextButton }
+
+function Builder.Dashboard(): Dashboard
+	local time = label({ Name = "Time", Size = UDim2.new(1, 0, 0.6, 0), Font = Theme.FontBold, TextSize = Theme.TextSize.Clock, TextYAlignment = Enum.TextYAlignment.Bottom })
+	local date = label({ Name = "Date", Size = UDim2.new(1, 0, 0.4, 0), Position = UDim2.fromScale(0, 0.6), TextColor3 = "Muted", TextSize = Theme.TextSize.Small, TextYAlignment = Enum.TextYAlignment.Top })
+	local close = windowButton("Close", "×")
+	close.AnchorPoint, close.Position = Vector2.new(1, 0.5), UDim2.fromScale(1, 0.5)
+	-- A button, so that a click on it doesn't reach what is behind it
+	local whole = button({
+		Name = "Dashboard",
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 0.5),
+		Size = UDim2.fromOffset(Size.Dashboard.X, Size.Dashboard.Y),
+		BackgroundTransparency = 0,
+		BackgroundColor3 = "Background",
+		Visible = false,
+	}, { corner(4), border(), padding(Space.Small, Space.Row * 2), time, date, close })
+	return { Frame = whole, Time = time, Date = date, Close = close }
 end
 
 -- One key of the keyboard on the screen. width: in keys. text: what it writes, or says. upper: with Shift
@@ -4908,6 +4936,144 @@ function Cursor.New(): (hold: boolean) -> ()
 end
 
 return Cursor
+end)()
+
+local Dashboard = (function()
+-- In VR, the menu as a headset's own: while it is open, the game goes dark, the game's UI is out of the way, and a bar
+-- with the time is below it.
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+
+
+local Theme = Config.Theme
+
+local Dashboard = {}
+
+type Context = {
+	look: { DashboardDark: number },
+	board: VR.Board,
+	bar: Builder.Dashboard,
+	skin: (root: Instance) -> (),
+	tween: (instance: Instance, info: TweenInfo, goal: { [string]: any }) -> Tween,
+	covered: () -> boolean, -- something else is where the bar goes
+}
+type Dashboard = {
+	Show: (on: boolean) -> (), -- also after a setting or the theme changed
+	Covers: (point: Vector3) -> boolean, -- there, on its own board
+	Destroy: () -> (),
+}
+
+function Dashboard.New(context: Context): Dashboard
+	local board, bar = context.board, context.bar
+	local shown = false
+	local connections: { RBXScriptConnection } = {}
+	local hidden: { [LayerCollector]: boolean } = {} -- the game's, that were on
+
+	-- On the camera, so that nothing in the game is changed. The boards are always on top, and those stay as bright.
+	local effect: ColorCorrectionEffect? = nil
+	local darkness = 0
+	local function darken(part: number)
+		local camera = workspace.CurrentCamera
+		local dark = effect
+		if dark and dark.Parent == camera then
+			if part == darkness then
+				return
+			end
+		else -- the game may replace its camera, or clear it
+			if dark then
+				dark:Destroy()
+			end
+			local new = Instance.new("ColorCorrectionEffect")
+			new.Name = "DrawerUI_Dark"
+			new.Parent = camera
+			effect, dark = new, new
+		end
+		darkness = part
+		context.tween(dark :: Instance, Theme.Tween.Dark, { TintColor = Color3.new(1, 1, 1):Lerp(Color3.new(), part) }).Completed:Connect(function()
+			if effect == dark and darkness == 0 and dark then
+				dark:Destroy()
+				effect = nil
+			end
+		end)
+	end
+
+	local function clock()
+		bar.Time.Text = (string.gsub(os.date("%I:%M %p") :: string, "^0", ""))
+		bar.Date.Text = (string.gsub(os.date("%a, %b %d") :: string, " 0", " "))
+	end
+	local function start()
+		local function on(signal: RBXScriptSignal, run: (...any) -> ())
+			table.insert(connections, signal:Connect(run))
+		end
+		local gui = (Players.LocalPlayer :: Player):FindFirstChildOfClass("PlayerGui")
+		local known: { LayerCollector } = {}
+		local function add(object: Instance)
+			if object:IsA("LayerCollector") and not string.find(object.Name, "^DrawerUI_") then
+				table.insert(known, object)
+			end
+		end
+		if gui then
+			for _, object in gui:GetDescendants() do
+				add(object)
+			end
+			on(gui.DescendantAdded, add)
+		end
+		on(RunService.RenderStepped, function()
+			for _, object in known do
+				if object.Enabled then -- also if the game turns it on meanwhile
+					hidden[object] = true
+					object.Enabled = false
+				end
+			end
+			darken(context.look.DashboardDark / 100)
+			bar.Frame.Visible = not context.covered()
+			clock()
+		end)
+	end
+	local function stop()
+		for _, connection in connections do
+			connection:Disconnect()
+		end
+		table.clear(connections)
+		for object in hidden do
+			object.Enabled = true
+		end
+		table.clear(hidden)
+		bar.Frame.Visible = false
+	end
+
+	return {
+		Show = function(on)
+			if on then
+				if not shown then
+					bar.Frame.Parent = board.Layer(VR.Bar)
+					board.Reset(VR.Bar) -- in front of where the player looks now
+					start()
+				end
+				context.skin(bar.Frame)
+			elseif shown then
+				stop()
+				darken(0)
+			end
+			shown = on
+		end,
+		Covers = function(point)
+			return bar.Frame.Visible and Builder.Covers(bar.Frame, point)
+		end,
+		Destroy = function()
+			if shown then
+				stop()
+				shown = false
+			end
+			if effect then
+				effect:Destroy()
+			end
+			bar.Frame:Destroy()
+		end,
+	}
+end
+
+return Dashboard
 end)()
 
 local Gamepad = (function()
@@ -8209,6 +8375,8 @@ type Look = {
 	ChatKey: string,
 	SnapOverlays: boolean,
 	FloatInVR: boolean,
+	Dashboard: boolean,
+	DashboardDark: number,
 	VROverlays: string,
 	LookToShow: boolean,
 	LookAngle: number,
@@ -9217,6 +9385,19 @@ function BuiltinTabs.Settings(
 			return not VR.On()
 		end,
 	})
+	add("AddToggle", "Dashboard", {
+		Name = "Dark around this menu",
+		Info = "Like the menu button on a headset: while this menu is open, the game goes dark, its own UI is hidden, and a bar with the time shows below",
+		Hidden = function()
+			return not VR.On() or not look.FloatInVR
+		end,
+	})
+	add("AddSlider", "DashboardDark", {
+		Name = "How dark", Min = VR.Dark.Min, Max = VR.Dark.Max, Increment = VR.Dark.Increment, Suffix = "%",
+		Hidden = function()
+			return not VR.On() or not look.FloatInVR or not look.Dashboard
+		end,
+	})
 	if autoLoad then
 		add("AddToggle", "RunAgain", {
 			Name = "Auto load after a teleport",
@@ -9538,6 +9719,8 @@ type WindowOptions = {
 	OverlaysKey: (string | Enum.KeyCode)?, -- switches that, with the Overlays tab. Default "None"
 	SnapOverlays: boolean?, -- default true
 	FloatInVR: boolean?, -- default true: with a headset, all of it is on a board of its own, not on the one with Roblox's menus
+	Dashboard: boolean?, -- default false: there, while the panel is open, the game goes dark and its own UI is hidden
+	DashboardDark: number?, -- percent, default 85
 	VROverlays: string?, -- there, where the overlays are: one of VR.Ways, default "View"
 	LookToShow: boolean?, -- default true: there, on a hand or arm, they only show while turned to face the view
 	LookAngle: number?, -- up to how many degrees off, 10 to 80, default 35
@@ -9707,6 +9890,8 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		OverlaysKey = "None",
 		SnapOverlays = true,
 		FloatInVR = true,
+		Dashboard = false,
+		DashboardDark = 85,
 		VROverlays = "View",
 		LookToShow = true,
 		LookAngle = 35,
@@ -9743,7 +9928,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 	end
 	look.BackgroundImage = assert(Images.Clean(look.BackgroundImage), "DrawerUI: BackgroundImage is a Roblox image ID or link, or the name of a .png or .jpg file")
 	assert(table.find(Images.Fits, look.BackgroundImageFit), `DrawerUI: BackgroundImageFit is one of {table.concat(Images.Fits, ", ")}`)
-	for key, limit in { HandSize = VR.WornSize, ArmSize = VR.WornSize, LookAngle = VR.LookAngle, LookDelay = VR.LookDelay } :: { [string]: any } do
+	for key, limit in { DashboardDark = VR.Dark, HandSize = VR.WornSize, ArmSize = VR.WornSize, LookAngle = VR.LookAngle, LookDelay = VR.LookDelay } :: { [string]: any } do
 		local clean = Config.CleanNumber((look :: any)[key], limit.Min, limit.Max, limit.Increment)
 		;(look :: any)[key] = assert(clean, `DrawerUI: {key} is a number, from {limit.Min} to {limit.Max}`)
 	end
@@ -10333,8 +10518,12 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		local right = gui.AbsoluteSize.X - left
 		return Vector2.new(if left + width / 2 < gui.AbsoluteSize.X / 2 then (left + width) / width else -right / width, 0)
 	end
+	local dashboard: Dashboard.Dashboard? = nil
 	local function showMover()
 		shell.Mover.Visible = isOpen and not aside and board.Floats()
+		if dashboard then
+			dashboard.Show(shell.Mover.Visible and look.Dashboard)
+		end
 	end
 	local function setAside(on: boolean)
 		on = on or arrange.Active() -- a drag that ends doesn't end that
@@ -11029,8 +11218,11 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		wide = function()
 			return layout.Mode == "Floating" and drawer.Visible and not aside
 		end,
-		keyboard = function(point)
-			return keyboard.Covers(point)
+		on = function(way, point)
+			if way == VR.Keyboard then
+				return keyboard.Covers(point)
+			end
+			return dashboard ~= nil and dashboard.Covers(point)
 		end,
 		covers = function(point)
 			return Builder.Covers(gui, point) or Builder.Covers(drawer, point) or Builder.Covers(shell.Mover, point)
@@ -11488,11 +11680,15 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		end
 	end)
 	windowSwitch(shell.Full, "full")
-	windowButton(shell.Close, function()
-		return false
-	end, function()
-		show(false)
-	end)
+	local bar = Builder.Dashboard()
+	for _, button in { shell.Close, bar.Close } do
+		windowButton(button, function()
+			return false
+		end, function()
+			show(false)
+		end)
+	end
+	dashboard = Dashboard.New({ look = look, board = board, bar = bar, skin = skin, tween = tween, covered = keyboard.Active })
 	handle.Activated:Connect(function()
 		if os.clock() - draggedAt > 0.25 then
 			show(true)
@@ -11592,6 +11788,9 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		saveWaiting() -- first: a script that switches its controls off in OnDestroy doesn't mean the user's settings
 		messages.Cancel()
 		keyboard.Destroy()
+		if dashboard then
+			dashboard.Destroy()
+		end
 		keys.Destroy()
 		if options.OnDestroy then
 			task.spawn(options.OnDestroy)

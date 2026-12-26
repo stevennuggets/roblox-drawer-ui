@@ -47,7 +47,8 @@ export type Context = {
 	root: Frame, -- what is in it, and goes to the board of its own
 	solid: () -> boolean, -- there is something to click on that board
 	wide: () -> boolean, -- it is VR.Wide times as large, around the same middle: for a window, which can go past the root
-	keyboard: (at: Vector3) -> boolean, -- there is a key at that point of the board VR.Keyboard
+	-- There is something at that point of the board of VR.Keyboard or VR.Bar. Else the laser goes on
+	on: (way: string, at: Vector3) -> boolean,
 	covers: (at: Vector3) -> boolean, -- while it is, whether there is something at that point. Else the laser goes on
 	how: () -> string, -- one of VR.Ways: where it is while there is not. That is for the messages.
 	size: (key: string) -> number, -- HandSize or ArmSize, in percent of the board in front of the player
@@ -107,9 +108,12 @@ local SIZE = Vector2.new(2.5, 1.875)
 local DISTANCE = 2.3
 local PIXELS = Vector2.new(1024, 768)
 VR.Wide = 2
-VR.Keyboard = "Keyboard" -- the way of the board for that, see Keyboard.luau
+VR.Keyboard, VR.Bar = "Keyboard", "Bar" -- the ways of the boards for Keyboard.luau and Dashboard.luau
 -- Below the panel and nearer, leaning back to be looked down at
-local KEYS_AT = CFrame.new(0, -0.8, -1.7) * CFrame.Angles(math.rad(-25), 0, 0)
+local BELOW: { [string]: CFrame } = {
+	[VR.Keyboard] = CFrame.new(0, -0.8, -1.7) * CFrame.Angles(math.rad(-25), 0, 0),
+	[VR.Bar] = CFrame.new(0, -1.15, -1.9) * CFrame.Angles(math.rad(-30), 0, 0),
+}
 local BEHIND = 0.05 -- the overlays are that much farther away than the panel, which has to be in front
 local THICK = 0.05
 local LOST = 10 -- farther away than this, what stays in the game comes back when the panel opens
@@ -137,6 +141,7 @@ function VR.SizeOf(way: string): string?
 	return if worn then worn.size else nil
 end
 
+VR.Dark = { Min = 0, Max = 100, Increment = 5 } -- percent
 VR.LookAngle = { Min = 10, Max = 80, Increment = 5 } -- degrees
 VR.LookDelay = { Min = 0, Max = 5, Increment = 0.25 } -- seconds
 local SLACK = 5 -- degrees more to go away again, or it would flicker at the edge
@@ -368,8 +373,8 @@ function VR.Board(context: Context): Board
 			how = "View"
 		end
 		local head = real
-		local isKeyboard = how == VR.Keyboard
-		if isKeyboard or how == "Away" or how == "Front" or how == "World" then -- upright, whichever way the head is tilted
+		local below: CFrame? = BELOW[how]
+		if below or how == "Away" or how == "Front" or how == "World" then -- upright, whichever way the head is tilted
 			local _, turn = head:ToOrientation()
 			head = CFrame.new(head.Position) * CFrame.Angles(0, turn, 0)
 		end
@@ -380,7 +385,7 @@ function VR.Board(context: Context): Board
 		if solid then
 			kept = if context.open() then context.worn.Panel else nil
 		end
-		local home = head * (if isKeyboard then KEYS_AT elseif kept and not worn then placeOf(kept) else CFrame.new(0, 0, -DISTANCE - (if isPanel then 0 else BEHIND)))
+		local home = head * (if below then below elseif kept and not worn then placeOf(kept) else CFrame.new(0, 0, -DISTANCE - (if isPanel then 0 else BEHIND)))
 		local at = layer.place or home
 		if how == "World" and layer.spot then
 			local from = origin:ToObjectSpace(layer.spot)
@@ -406,7 +411,7 @@ function VR.Board(context: Context): Board
 			layer.fixed, layer.spot = 1, nil
 		elseif how == "Smooth" then
 			at = at:Lerp(home, 1 - math.exp(-6 * passed))
-		elseif (how == "Away" or isKeyboard) and not (solid and kept) and not (isPanel and motion) then
+		elseif (how == "Away" or below) and not (solid and kept) and not (isPanel and motion) then
 			local off = (at.Position - home.Position).Magnitude
 			layer.following = off > LAG or (layer.following and off > 0.05)
 			if layer.following and not (isPanel and context.dragging()) then
@@ -457,7 +462,7 @@ function VR.Board(context: Context): Board
 		end
 		assert(board)
 		-- The laser goes by what can be found by a ray, and so may the game's weapons
-		board.CanQuery = if isPanel then context.solid() and not arranging else arranging or isKeyboard
+		board.CanQuery = if isPanel then context.solid() and not arranging else arranging or below ~= nil
 		local shown, large = at, layer.size
 		if isPanel and motion then
 			local part = motion.run(moved)
@@ -540,8 +545,8 @@ function VR.Board(context: Context): Board
 			local at, far = aim(layer)
 			local part, size = layer.part, PIXELS * layer.factor
 			local past = layer.factor > 1 and not (at and context.covers(at)) and not context.dragging()
-			if part and (past or (layer.way == VR.Keyboard and not (at and context.keyboard(at)))) then
-				part.CanQuery = false -- next to the window or the keyboard it isn't in the way of the game
+			if part and (past or (layer.way and BELOW[layer.way] and not (at and context.on(layer.way, at)))) then
+				part.CanQuery = false -- next to the window, the keyboard or the bar it isn't in the way of the game
 			end
 			local stops = part ~= nil and part.CanQuery and layer.surface.Enabled
 			if stops and at and at.X >= 0 and at.X <= size.X and at.Y >= 0 and at.Y <= size.Y then

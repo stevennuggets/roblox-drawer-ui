@@ -697,6 +697,27 @@ function Builder.Covers(object: GuiObject, point: Vector3): boolean
 	return point.X >= low.X and point.X <= high.X and point.Y >= low.Y and point.Y <= high.Y
 end
 
+-- The bar below the menu in VR, see Dashboard.luau
+export type Dashboard = { Frame: TextButton, Time: TextLabel, Date: TextLabel, Close: TextButton }
+
+function Builder.Dashboard(): Dashboard
+	local time = label({ Name = "Time", Size = UDim2.new(1, 0, 0.6, 0), Font = Theme.FontBold, TextSize = Theme.TextSize.Clock, TextYAlignment = Enum.TextYAlignment.Bottom })
+	local date = label({ Name = "Date", Size = UDim2.new(1, 0, 0.4, 0), Position = UDim2.fromScale(0, 0.6), TextColor3 = "Muted", TextSize = Theme.TextSize.Small, TextYAlignment = Enum.TextYAlignment.Top })
+	local close = windowButton("Close", "×")
+	close.AnchorPoint, close.Position = Vector2.new(1, 0.5), UDim2.fromScale(1, 0.5)
+	-- A button, so that a click on it doesn't reach what is behind it
+	local whole = button({
+		Name = "Dashboard",
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 0.5),
+		Size = UDim2.fromOffset(Size.Dashboard.X, Size.Dashboard.Y),
+		BackgroundTransparency = 0,
+		BackgroundColor3 = "Background",
+		Visible = false,
+	}, { corner(4), border(), padding(Space.Small, Space.Row * 2), time, date, close })
+	return { Frame = whole, Time = time, Date = date, Close = close }
+end
+
 -- One key of the keyboard on the screen. width: in keys. text: what it writes, or says. upper: with Shift
 export type KeySpec = { width: number, text: string, upper: string?, does: string?, button: string? }
 export type Keycap = { Button: TextButton, Main: TextLabel, Small: TextLabel, Hint: Frame }

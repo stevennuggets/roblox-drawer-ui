@@ -15,6 +15,7 @@ local Builder = require("./Builder")
 local BuiltinTabs = require("./BuiltinTabs")
 local Config = require("./Config")
 local Cursor = require("./Cursor")
+local Dashboard = require("./Dashboard")
 local Favorites = require("./Favorites")
 local Gamepad = require("./Gamepad")
 local Icons = require("./Icons")
@@ -318,6 +319,8 @@ export type WindowOptions = {
 	OverlaysKey: (string | Enum.KeyCode)?, -- switches that, with the Overlays tab. Default "None"
 	SnapOverlays: boolean?, -- default true
 	FloatInVR: boolean?, -- default true: with a headset, all of it is on a board of its own, not on the one with Roblox's menus
+	Dashboard: boolean?, -- default false: there, while the panel is open, the game goes dark and its own UI is hidden
+	DashboardDark: number?, -- percent, default 85
 	VROverlays: string?, -- there, where the overlays are: one of VR.Ways, default "View"
 	LookToShow: boolean?, -- default true: there, on a hand or arm, they only show while turned to face the view
 	LookAngle: number?, -- up to how many degrees off, 10 to 80, default 35
@@ -487,6 +490,8 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		OverlaysKey = "None",
 		SnapOverlays = true,
 		FloatInVR = true,
+		Dashboard = false,
+		DashboardDark = 85,
 		VROverlays = "View",
 		LookToShow = true,
 		LookAngle = 35,
@@ -523,7 +528,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 	end
 	look.BackgroundImage = assert(Images.Clean(look.BackgroundImage), "DrawerUI: BackgroundImage is a Roblox image ID or link, or the name of a .png or .jpg file")
 	assert(table.find(Images.Fits, look.BackgroundImageFit), `DrawerUI: BackgroundImageFit is one of {table.concat(Images.Fits, ", ")}`)
-	for key, limit in { HandSize = VR.WornSize, ArmSize = VR.WornSize, LookAngle = VR.LookAngle, LookDelay = VR.LookDelay } :: { [string]: any } do
+	for key, limit in { DashboardDark = VR.Dark, HandSize = VR.WornSize, ArmSize = VR.WornSize, LookAngle = VR.LookAngle, LookDelay = VR.LookDelay } :: { [string]: any } do
 		local clean = Config.CleanNumber((look :: any)[key], limit.Min, limit.Max, limit.Increment)
 		;(look :: any)[key] = assert(clean, `DrawerUI: {key} is a number, from {limit.Min} to {limit.Max}`)
 	end
@@ -1113,8 +1118,12 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		local right = gui.AbsoluteSize.X - left
 		return Vector2.new(if left + width / 2 < gui.AbsoluteSize.X / 2 then (left + width) / width else -right / width, 0)
 	end
+	local dashboard: Dashboard.Dashboard? = nil
 	local function showMover()
 		shell.Mover.Visible = isOpen and not aside and board.Floats()
+		if dashboard then
+			dashboard.Show(shell.Mover.Visible and look.Dashboard)
+		end
 	end
 	local function setAside(on: boolean)
 		on = on or arrange.Active() -- a drag that ends doesn't end that
@@ -1809,8 +1818,11 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		wide = function()
 			return layout.Mode == "Floating" and drawer.Visible and not aside
 		end,
-		keyboard = function(point)
-			return keyboard.Covers(point)
+		on = function(way, point)
+			if way == VR.Keyboard then
+				return keyboard.Covers(point)
+			end
+			return dashboard ~= nil and dashboard.Covers(point)
 		end,
 		covers = function(point)
 			return Builder.Covers(gui, point) or Builder.Covers(drawer, point) or Builder.Covers(shell.Mover, point)
@@ -2268,11 +2280,15 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		end
 	end)
 	windowSwitch(shell.Full, "full")
-	windowButton(shell.Close, function()
-		return false
-	end, function()
-		show(false)
-	end)
+	local bar = Builder.Dashboard()
+	for _, button in { shell.Close, bar.Close } do
+		windowButton(button, function()
+			return false
+		end, function()
+			show(false)
+		end)
+	end
+	dashboard = Dashboard.New({ look = look, board = board, bar = bar, skin = skin, tween = tween, covered = keyboard.Active })
 	handle.Activated:Connect(function()
 		if os.clock() - draggedAt > 0.25 then
 			show(true)
@@ -2372,6 +2388,9 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		saveWaiting() -- first: a script that switches its controls off in OnDestroy doesn't mean the user's settings
 		messages.Cancel()
 		keyboard.Destroy()
+		if dashboard then
+			dashboard.Destroy()
+		end
 		keys.Destroy()
 		if options.OnDestroy then
 			task.spawn(options.OnDestroy)

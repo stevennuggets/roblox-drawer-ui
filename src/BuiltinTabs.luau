@@ -80,6 +80,8 @@ export type Look = {
 	ChatKey: string,
 	SnapOverlays: boolean,
 	FloatInVR: boolean,
+	Dashboard: boolean,
+	DashboardDark: number,
 	VROverlays: string,
 	LookToShow: boolean,
 	LookAngle: number,
@@ -1086,6 +1088,19 @@ function BuiltinTabs.Settings(
 		Info = "This menu, the overlays and the messages float in front of you by themselves, and stay when the menu button hides Roblox's menus",
 		Hidden = function()
 			return not VR.On()
+		end,
+	})
+	add("AddToggle", "Dashboard", {
+		Name = "Dark around this menu",
+		Info = "Like the menu button on a headset: while this menu is open, the game goes dark, its own UI is hidden, and a bar with the time shows below",
+		Hidden = function()
+			return not VR.On() or not look.FloatInVR
+		end,
+	})
+	add("AddSlider", "DashboardDark", {
+		Name = "How dark", Min = VR.Dark.Min, Max = VR.Dark.Max, Increment = VR.Dark.Increment, Suffix = "%",
+		Hidden = function()
+			return not VR.On() or not look.FloatInVR or not look.Dashboard
 		end,
 	})
 	if autoLoad then
