@@ -1742,6 +1742,9 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		hides = function()
 			return look.LookToShow
 		end,
+		still = function()
+			return look.ReduceMotion or GuiService.ReducedMotionEnabled
+		end,
 		open = function()
 			return isOpen
 		end,

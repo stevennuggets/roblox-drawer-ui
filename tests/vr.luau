@@ -363,6 +363,31 @@ h.test(function()
 	is(own.Enabled, true, "and so do overlays elsewhere")
 	is(switch.Visible, false, "which need no switch")
 
+	-- it fades
+	vr.hands.LeftHand = CF.new(-3, 4, -1) * CF.Angles(math.rad(30), 0, 0) -- faces the view
+	pick("LeftHand")
+	gui.ReducedMotionEnabled = false
+	local surface = root:find("DrawerUI_v_VR_LeftHand")
+	local fader, clock = surface:find("BoardFader"), surface:find("Clock")
+	local function faded() return `{surface.Enabled} {math.round(fader.GroupTransparency * 100)} {clock:IsDescendantOf(fader)}` end
+	is(faded(), "true 0 false", "there: not in the group, which can blur it")
+	vr.hands.LeftHand *= CF.Angles(math.rad(90), 0, 0)
+	frames(5)
+	is(faded(), "true 40 true", "turned away: fading out")
+	vr.hands.LeftHand *= CF.Angles(math.rad(-90), 0, 0)
+	frames(2)
+	is(faded(), "true 24 true", "back meanwhile: it turns around there")
+	frames(4)
+	is(faded(), "true 0 false", "and is there again")
+	vr.hands.LeftHand *= CF.Angles(math.rad(90), 0, 0)
+	frames(13)
+	is(surface.Enabled, false, "away for long enough: gone")
+	W:Open()
+	frames(1)
+	is(`{own.Enabled} {own:find("BoardFader").GroupTransparency}`, "true 0", "the panel is there at once")
+	W:Close()
+	gui.ReducedMotionEnabled = true
+
 	-- a watch: the arm across the chest, the back of the hand up, and the eyes on it
 	for _, side in { { "Left", 1 }, { "Right", -1 } } do
 		local right = V3.new(side[2], 0, 0) -- where that hand points

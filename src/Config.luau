@@ -4,7 +4,7 @@ local HttpService = game:GetService("HttpService")
 
 local Shades = require("./Shades")
 
-local Config = { Version = "1.67.0" }
+local Config = { Version = "1.68.0" }
 
 local function palette(hex: { [string]: string }): { [string]: Color3 }
 	local colors = {}
@@ -106,6 +106,7 @@ Config.Theme = {
 
 	BoardOpens = 0.45, -- seconds, in VR
 	BoardCloses = 0.25,
+	BoardFades = 0.25, -- on a hand or arm, as it is turned to the eyes or away
 	Tween = {
 		Slide = TweenInfo.new(0.22, Enum.EasingStyle.Quart, Enum.EasingDirection.Out),
 		-- A floating window: first the box, then what is in it

@@ -105,10 +105,10 @@ local function newInstance(class)
 			if key == "IsLoaded" then return loudness[state.real.SoundId] ~= nil end -- a sound
 			if key == "PlaybackLoudness" then return loudness[state.real.SoundId] * (if loudness.countsVolume then state.real.Volume else 1) end
 			if key == "AbsoluteCanvasSize" or key == "AbsoluteWindowSize" then return roblox.Vector2.new(200, 300) end
-			local whole = class == "ScreenGui" or class == "SurfaceGui" or state.real.Name == "Root"
+			local whole = class == "ScreenGui" or class == "SurfaceGui" or class == "CanvasGroup" or state.real.Name == "Root"
 			if key == "AbsolutePosition" then return roblox.Vector2.new(if whole then 0 else 100, 0) end
 			if key == "AbsoluteSize" and state.real.Name == "Whole" then return roblox.Vector2.new(#state.real.Text * 10, 20) end -- text on one line
-			if key == "AbsoluteSize" and state.real.Name == "Root" and state.parent then return state.parent.AbsoluteSize end
+			if key == "AbsoluteSize" and (state.real.Name == "Root" or class == "CanvasGroup") and state.parent then return state.parent.AbsoluteSize end
 			if key == "AbsoluteSize" and class == "SurfaceGui" then return state.real.CanvasSize end
 			if key == "AbsoluteSize" then return if whole then roblox.Vector2.new(1000, 700) else roblox.Vector2.new(200, 20) end
 			return state.events[key] or state.real[key]

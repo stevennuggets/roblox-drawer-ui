@@ -50,6 +50,7 @@ export type Context = {
 	size: (key: string) -> number, -- HandSize or ArmSize, in percent of the board in front of the player
 	resize: (key: string, percent: number?) -> (), -- nil: as it was at first
 	hides: () -> boolean, -- on a hand or arm, it only shows while it is parallel to the view
+	still: () -> boolean, -- without animations
 	open: () -> boolean, -- the panel is
 	-- Where the user put it, by way: position and orientation from the controller. "Panel": where the open panel is, from
 	-- a player who looks straight at it. The other ways: from the head. Saved
@@ -163,6 +164,7 @@ type Layer = {
 	way: string?, -- nil: the panel's
 	root: Frame,
 	surface: SurfaceGui,
+	fader: CanvasGroup, -- holds the root only while it fades, because it can blur text on low graphics settings
 	dot: Frame, -- Roblox's own doesn't follow the laser there
 	part: Part?,
 	place: CFrame?, -- of the board, from where the headset's positions count from. It looks away from the player.
@@ -172,6 +174,7 @@ type Layer = {
 	fixed: number, -- 0 to 1: how far it is on its way to the view or the hand
 	spot: CFrame?, -- where it stays in the game
 	seen: boolean, -- on a hand or arm: it is parallel to the view
+	shown: number, -- 0 to 1: how far it has faded in there
 	recall: boolean, -- if it is lost, it comes back
 	grabbed: CFrame?, -- where it is, from the hand that holds it
 }
@@ -408,7 +411,15 @@ function VR.Board(context: Context): Board
 		if worn then
 			layer.seen = at.LookVector:Dot(head.LookVector) > PARALLEL - (if layer.seen then SLACK else 0)
 		end
-		gui.Enabled = context.gui.Enabled and (not worn or layer.seen or not context.hides() or (arranging and not isPanel))
+		local shows = not worn or layer.seen or not context.hides() or (arranging and not isPanel)
+		local by = if worn and not context.still() then math.min(passed, 1 / 30) / Config.Theme.BoardFades else 1
+		layer.shown = math.clamp(layer.shown + (if shows then by else -by), 0, 1)
+		gui.Enabled = context.gui.Enabled and layer.shown > 0
+		layer.fader.GroupTransparency = 1 - layer.shown
+		local holder: Instance = if layer.shown > 0 and layer.shown < 1 then layer.fader else gui
+		if layer.root.Parent ~= holder then
+			layer.root.Parent = holder
+		end
 
 		local board = layer.part
 		if not board or board.Parent ~= camera then -- the game may replace its camera, or clear it
@@ -538,6 +549,11 @@ function VR.Board(context: Context): Board
 		new.ToolPunchThroughDistance = 1000 -- a click on it doesn't also use the tool in the player's hand
 		new.Parent = context.gui.Parent
 		root.Parent = new
+		local fader = Instance.new("CanvasGroup")
+		fader.Name = "BoardFader"
+		fader.Size = UDim2.fromScale(1, 1)
+		fader.BackgroundTransparency = 1
+		fader.Parent = new
 		local dot, round, edge = Instance.new("Frame"), Instance.new("UICorner"), Instance.new("UIStroke")
 		dot.Name = "Dot"
 		dot.AnchorPoint = Vector2.new(0.5, 0.5)
@@ -553,6 +569,7 @@ function VR.Board(context: Context): Board
 			way = way,
 			root = root,
 			surface = new,
+			fader = fader,
 			dot = dot,
 			part = nil,
 			place = nil,
@@ -561,6 +578,7 @@ function VR.Board(context: Context): Board
 			fixed = 0,
 			spot = nil,
 			seen = false,
+			shown = 0,
 			recall = false,
 			grabbed = nil,
 		}

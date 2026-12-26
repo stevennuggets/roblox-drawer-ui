@@ -3,7 +3,7 @@
 A slide-in settings drawer for Roblox scripts, ported from [userscript-drawer-ui](https://github.com/stevennuggets/userscript-drawer-ui). One file, loaded with `loadstring`.
 
 ```lua
-local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.67.0/dist/DrawerUI.lua"))()
+local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.68.0/dist/DrawerUI.lua"))()
 
 local Window = DrawerUI:CreateWindow({ Title = "My menu", Store = DrawerUI.FileStore("my-menu") })
 local Main = Window:AddTab({ Name = "Main", Icon = "🏠" })
@@ -162,7 +162,7 @@ The overlays don't go where the panel goes. They are where the user picks in the
 | `"LeftHand"`, `"RightHand"` | small, above that controller |
 | `"LeftArm"`, `"RightArm"` | smaller, on the back of that wrist, like a watch |
 
-On a hand or an arm, they only show while it is turned to face the view: looking at it from the side is not enough. "Hide unless facing you" in the Overlays tab, or `LookToShow`, turns that off. While that controller is off, they are in the view.
+On a hand or an arm, they only show while it is turned to face the view: looking at it from the side is not enough. They fade in and out, except with reduced motion. "Hide unless facing you" in the Overlays tab, or `LookToShow`, turns that off. While that controller is off, they are in the view.
 
 "In VR, one by one" in the Overlays tab puts a single overlay somewhere else than the others: one on the left hand, one in the view, one at a spot in the game. Those in the same place share a board.
 
@@ -443,7 +443,7 @@ My script:
 Every built-in tab, with one control as an example. Fill in the tabs in the middle.
 
 ```lua
-local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.67.0/dist/DrawerUI.lua"))()
+local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.68.0/dist/DrawerUI.lua"))()
 
 local Window = DrawerUI:CreateWindow({
 	Title = "My script", -- unique per script: running it again replaces the window with this title
@@ -585,6 +585,7 @@ Settings saved by the other library aren't read. The user sets them once more, o
 
 A script keeps the version in its loadstring line until you change that line. From 1.6 or older, that line has `main` in it and always loads the newest version: replace it with the template's. When you update, check these:
 
+- **1.68:** none. Overlays on a hand or arm fade in and out as they are turned to the view and away.
 - **1.67:** none. New: "Show overlays" in the Overlays tab turns all of them off, also with a shortcut. Options: `ShowOverlays`, `OverlaysKey`.
 - **1.66:** none. Overlays on a hand or arm only show while turned to face the view, no longer when looked at from the side. The switch for it (`LookToShow`) is now called "Hide unless facing you".
 - **1.65:** none. New: in VR, holding the grip while the laser is on the panel moves it.
