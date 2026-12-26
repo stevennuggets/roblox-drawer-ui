@@ -443,9 +443,8 @@ function VR.Board(context: Context): Board
 			layer.part, board, gui.Adornee = new, new, new
 		end
 		assert(board)
-		local typing = UserInputService:GetFocusedTextBox() ~= nil
 		-- The laser goes by what can be found by a ray, and so may the game's weapons
-		board.CanQuery = (if isPanel then context.solid() and not arranging else arranging) and not typing
+		board.CanQuery = if isPanel then context.solid() and not arranging else arranging
 		local shown, large = at, layer.size
 		if isPanel and motion then
 			local part = motion.run(moved)
@@ -462,10 +461,7 @@ function VR.Board(context: Context): Board
 		if how == "World" then
 			layer.spot = now
 		end
-		board.CFrame = now
-			-- Out of sight while Roblox's keyboard is up, as Roblox does with its own board: the keyboard is behind it
-			* CFrame.new(0, if typing then -1e4 else 0, -THICK / 2)
-			* CFrame.Angles(0, math.pi, 0)
+		board.CFrame = now * CFrame.new(0, 0, -THICK / 2) * CFrame.Angles(0, math.pi, 0)
 		layer.stands = origin:ToObjectSpace(board.CFrame)
 	end
 	-- Roblox measures its laser at another time of the frame, when the camera can be somewhere else. Then it goes through

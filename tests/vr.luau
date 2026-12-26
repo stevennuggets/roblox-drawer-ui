@@ -498,10 +498,8 @@ h.test(function()
 	-- typing
 	input.GetFocusedTextBox = function() return screen end
 	frames(1)
-	is(`{board.CanQuery} {board.Position.Y < -1000}`, "false true", "out of the way of Roblox's keyboard")
+	is(`{board.CanQuery} {board.Position.Y > 0}`, "true true", "it stays: Roblox has no keyboard in VR to make room for")
 	input.GetFocusedTextBox = function() return nil end
-	frames(1)
-	is(`{board.CanQuery} {board.Position.Y > 0}`, "true true", "and back")
 
 	-- what a game may do
 	board:Destroy()
