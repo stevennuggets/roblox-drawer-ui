@@ -3,7 +3,7 @@
 A slide-in settings drawer for Roblox scripts, ported from [userscript-drawer-ui](https://github.com/stevennuggets/userscript-drawer-ui). One file, loaded with `loadstring`.
 
 ```lua
-local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.72.0/dist/DrawerUI.lua"))()
+local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.73.0/dist/DrawerUI.lua"))()
 
 local Window = DrawerUI:CreateWindow({ Title = "My menu", Store = DrawerUI.FileStore("my-menu") })
 local Main = Window:AddTab({ Name = "Main", Icon = "🏠" })
@@ -50,7 +50,7 @@ These are first-run values, which the user can change in the built-in tabs:
 | Option | Values, default first |
 |---|---|
 | `ToggleKey` | RightControl; any `Enum.KeyCode`, or text like `"Ctrl+Shift+M"` |
-| `Mode` | `"Drawer"`, `"Floating"` |
+| `Mode` | `"Drawer"`, `"Floating"`; in VR, separate from Roblox's menus, `"Floating"` is the default |
 | `Edge` | `"Right"`, `"Left"`, `"Top"`, `"Bottom"`: where the drawer slides in from |
 | `Tabs` | `"Left"`, `"Right"`, `"Top"`, `"Bottom"`: where the tab bar is |
 | `TabSize` | `"Fill"`, `"Fixed"`: with `TabWidth` (48) on a top or bottom bar, `TabHeight` (38) on a side one |
@@ -446,7 +446,7 @@ My script:
 Every built-in tab, with one control as an example. Fill in the tabs in the middle.
 
 ```lua
-local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.72.0/dist/DrawerUI.lua"))()
+local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.73.0/dist/DrawerUI.lua"))()
 
 local Window = DrawerUI:CreateWindow({
 	Title = "My script", -- unique per script: running it again replaces the window with this title
@@ -588,6 +588,7 @@ Settings saved by the other library aren't read. The user sets them once more, o
 
 A script keeps the version in its loadstring line until you change that line. From 1.6 or older, that line has `main` in it and always loads the newest version: replace it with the template's. When you update, check these:
 
+- **1.73:** none. In VR, a panel that is separate from Roblox's menus is a floating window unless the script or the user picked a `Mode`.
 - **1.72:** none. New: in VR, holding the panel with both grips stretches it.
 - **1.71:** none. New: in VR, a floating window that is separate from Roblox's menus can be up to twice as wide and high.
 - **1.70:** none; `true` and `false` still work for `BlockSticks` and `IgnoreSticks`. New: they can be for one stick, `"Left"` or `"Right"`. In VR, the grip of either hand moves the panel, and no longer switches tabs, unless `GripMoves` is `false`.

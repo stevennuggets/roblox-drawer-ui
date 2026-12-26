@@ -2108,7 +2108,22 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 			end)
 		end
 	end
+	-- While neither the script nor the user picked one: a window where it is separate from Roblox's menus
+	local function usualMode()
+		if options.Mode ~= nil or saved.values.uiMode ~= nil then
+			return
+		end
+		local mode = if VR.On() and look.FloatInVR then "Floating" else "Drawer"
+		layout.Mode, defaultLayout.Mode = mode, mode
+		local record = records.uiMode
+		if record then
+			record.default = mode
+			record.set(mode) -- so the Layout tab shows it
+			saved.values.uiMode = nil -- that doesn't count as picking it
+		end
+	end
 	function applyLook()
+		usualMode()
 		color = table.clone(Config.Palettes[look.Theme])
 		color.Accent = look.Accent
 		readSpecs()
@@ -3896,6 +3911,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 						record.set(record.default)
 					end
 				end)
+				saved.values.uiMode = nil -- see usualMode
 				table.clear(saved.worn)
 				table.clear(saved.vrOverlays) -- in all games. After its control, which adds this one
 				overlays.Reset()
