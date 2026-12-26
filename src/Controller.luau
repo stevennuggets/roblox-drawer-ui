@@ -330,6 +330,7 @@ export type WindowOptions = {
 	FloatInVR: boolean?, -- default true: with a headset, all of it is on a board of its own, not on the one with Roblox's menus
 	Dashboard: boolean?, -- default false: there, while the panel is open, the game goes dark and its own UI is hidden
 	DashboardDark: number?, -- percent, default 85
+	DashboardCurve: number?, -- percent, default 50: how much the windows there turn to the player. 0: like a flat wall
 	VROverlays: string?, -- there, where the overlays are: one of VR.Ways, default "View"
 	LookToShow: boolean?, -- default true: there, on a hand or arm, they only show while turned to face the view
 	LookAngle: number?, -- up to how many degrees off, 10 to 80, default 35
@@ -501,6 +502,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		FloatInVR = true,
 		Dashboard = false,
 		DashboardDark = 85,
+		DashboardCurve = 50,
 		VROverlays = "View",
 		LookToShow = true,
 		LookAngle = 35,
@@ -537,7 +539,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 	end
 	look.BackgroundImage = assert(Images.Clean(look.BackgroundImage), "DrawerUI: BackgroundImage is a Roblox image ID or link, or the name of a .png or .jpg file")
 	assert(table.find(Images.Fits, look.BackgroundImageFit), `DrawerUI: BackgroundImageFit is one of {table.concat(Images.Fits, ", ")}`)
-	for key, limit in { DashboardDark = VR.Dark, HandSize = VR.WornSize, ArmSize = VR.WornSize, LookAngle = VR.LookAngle, LookDelay = VR.LookDelay } :: { [string]: any } do
+	for key, limit in { DashboardDark = VR.Dark, DashboardCurve = VR.Curve, HandSize = VR.WornSize, ArmSize = VR.WornSize, LookAngle = VR.LookAngle, LookDelay = VR.LookDelay } :: { [string]: any } do
 		local clean = Config.CleanNumber((look :: any)[key], limit.Min, limit.Max, limit.Increment)
 		;(look :: any)[key] = assert(clean, `DrawerUI: {key} is a number, from {limit.Min} to {limit.Max}`)
 	end

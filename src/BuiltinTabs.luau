@@ -82,6 +82,7 @@ export type Look = {
 	FloatInVR: boolean,
 	Dashboard: boolean,
 	DashboardDark: number,
+	DashboardCurve: number,
 	VROverlays: string,
 	LookToShow: boolean,
 	LookAngle: number,
@@ -1276,6 +1277,17 @@ function BuiltinTabs.Settings(
 	})
 	add("AddSlider", "DashboardDark", {
 		Name = "How dark", Min = VR.Dark.Min, Max = VR.Dark.Max, Increment = VR.Dark.Increment, Suffix = "%",
+		Hidden = function()
+			return not VR.On() or not look.FloatInVR or not look.Dashboard
+		end,
+	})
+	add("AddSlider", "DashboardCurve", {
+		Name = "Curve of the windows",
+		Info = "How much the windows beside the menu turn to you. 0% is like a flat wall, 100% goes all around you.",
+		Min = VR.Curve.Min,
+		Max = VR.Curve.Max,
+		Increment = VR.Curve.Increment,
+		Suffix = "%",
 		Hidden = function()
 			return not VR.On() or not look.FloatInVR or not look.Dashboard
 		end,

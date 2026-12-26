@@ -71,6 +71,8 @@ h.test(function()
 	is(root:find("DrawerUI_d_VR_Bar").Enabled, true, "until it closes")
 
 	-- three windows
+	W:Set("uiDashboardCurve", 100)
+	frame()
 	local function surface(way) return root:find(`DrawerUI_d_VR_Side{way}`) end
 	local function title(way) return surface(way):find("Title").Text end
 	local function holds(way, tab) return surface(way):find("List"):find(tab) ~= nil end
@@ -201,6 +203,48 @@ h.test(function()
 	drawer.fake.AbsolutePosition = middle - V2.new(200, 250)
 	W:Close() frame() W:Open() frame() frame()
 	is(near(where(left), home) and near(away(left), far), true, "until the position is reset")
+
+	-- less of a dome
+	local function turned(a, b) return math.round(math.deg(math.acos(math.clamp(a.CFrame.LookVector:Dot(b.CFrame.LookVector), -1, 1)))) end
+	local full = turned(main, right)
+	local function edges() -- how far apart the two are, at the side where they meet
+		local half = 200 / 1024 * 2.5
+		return ((main.CFrame * V3.new(-half, 0, 0)) - (right.CFrame * V3.new(half, 0, 0))).Magnitude
+	end
+	W:Set("uiDashboardCurve", 50)
+	frame()
+	is(math.abs(turned(main, right) - full / 2) <= 1, true, "half the curve, half the angle")
+	is(edges() < 0.1, true, "still next to each other")
+	local place = main.Position
+	W:Set("uiDashboardCurve", 0)
+	frame()
+	is(turned(main, right) <= 1 and edges() < 0.1, true, "none: a flat wall")
+	is(near((main.Position - place).Magnitude, 0), true, "the menu stays")
+	W:Set("uiDashboardCurve", 50)
+	frame()
+	local function spots() return { main.Position, left.Position, right.Position } end
+	local function same(a, b)
+		for index in a do if (a[index] - b[index]).Magnitude > 0.02 then return false end end
+		return true
+	end
+	look(where(right), -20)
+	hold(surface("Right"):find("Mover"))
+	look(where(right) + 25, 5)
+	local held = spots()
+	drop()
+	is(same(spots(), held), true, "let go, nothing jumps")
+	look(0, -20)
+	hold(root:find("Mover"))
+	look(-15, 0)
+	held = spots()
+	drop()
+	is(same(spots(), held), true, "nor with the menu")
+	local between = turned(main, right)
+	W:Close() frame() W:Open() frame() frame()
+	is(turned(main, right), between, "and it opens like that")
+	W:ResetPosition()
+	drawer.fake.AbsolutePosition = middle - V2.new(200, 250)
+	W:Close() frame() W:Open() frame() frame()
 
 	-- which tabs
 	click(drawer:find("Tabs"):find("Settings"))

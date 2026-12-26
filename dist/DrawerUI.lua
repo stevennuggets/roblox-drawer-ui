@@ -376,7 +376,7 @@ local Config = (function()
 local HttpService = game:GetService("HttpService")
 
 
-local Config = { Version = "1.80.0" }
+local Config = { Version = "1.81.0" }
 
 local function palette(hex: { [string]: string }): { [string]: Color3 }
 	local colors = {}
@@ -1137,18 +1137,18 @@ return Config
 end)()
 
 local Dome = (function()
--- The windows in VR are on a dome around the player: all as far away, and turned to its middle. Where one is there is told
--- as angles in radians, from straight ahead: X to the right, Y up.
+-- The windows in VR are on a dome around the player, turned to its middle. Where one is there is told as angles in radians,
+-- from straight ahead: X to the right, Y up. The less it is curved, the farther its middle is behind the player.
 local Dome = {}
 
--- frame: its middle, upright, and turned to what is straight ahead
-type Dome = { frame: CFrame, radius: number }
+-- frame: its middle, upright, and turned to what is straight ahead. curve: 1 if the player is in the middle, near 0 if it
+-- is almost a flat wall
+type Dome = { frame: CFrame, radius: number, curve: number }
 -- What a window takes up. at: its middle. The bar that moves it counts too, so down can be more than up
 type Area = { at: Vector2, wide: number, up: number, down: number } -- wide: half of it
 
-Dome.Gap = math.rad(1.5)
-Dome.Snap = math.rad(4)
-Dome.Low, Dome.High = math.rad(-50), math.rad(75) -- further, it would be under the feet or behind the head
+local GAP, SNAP = 0.06, 0.16 -- studs
+local LOW, HIGH = math.rad(-50), math.rad(75) -- further, it would be under the feet or behind the head
 
 -- The same direction, as less than half a turn
 function Dome.Turn(angle: number): number
@@ -1162,6 +1162,17 @@ end
 
 function Dome.At(dome: Dome, at: Vector2): CFrame
 	return dome.frame * CFrame.Angles(0, -at.X, 0) * CFrame.Angles(at.Y, 0, 0) * CFrame.new(0, 0, -dome.radius)
+end
+
+function Dome.Height(dome: Dome, angle: number): number
+	return math.clamp(angle, LOW * dome.curve, HIGH * dome.curve)
+end
+
+-- As large as that around the player, who is not in its middle
+function Dome.Resize(dome: Dome, eyes: Vector3, distance: number)
+	local by = distance / (dome.radius * dome.curve)
+	dome.frame = dome.frame.Rotation + eyes + (dome.frame.Position - eyes) * by
+	dome.radius *= by
 end
 
 -- Where a hand points at on it, from the inside
@@ -1184,26 +1195,27 @@ function Dome.Area(dome: Dome, at: Vector2, size: Vector2, under: number): Area
 end
 
 -- The angles for one next to another. side: -1 to its left, 1 to its right
-function Dome.Beside(area: Area, other: Area, side: number): Vector2
-	return Vector2.new(other.at.X + side * (other.wide + Dome.Gap + area.wide), other.at.Y)
+function Dome.Beside(dome: Dome, area: Area, other: Area, side: number): Vector2
+	return Vector2.new(other.at.X + side * (other.wide + GAP / dome.radius + area.wide), other.at.Y)
 end
 
 -- Lines it up with the nearest of the others: next to it, above it or below it
-function Dome.SnapTo(area: Area, others: { Area }): Vector2
+function Dome.SnapTo(dome: Dome, area: Area, others: { Area }): Vector2
 	local at, best, nearest = area.at, area.at, math.huge
+	local gap, snap = GAP / dome.radius, SNAP / dome.radius
 	local function near(value: number, to: number): number
-		return if math.abs(value - to) < Dome.Snap then to else value
+		return if math.abs(value - to) < snap then to else value
 	end
 	for _, other in others do
 		for _, side in { -1, 1 } do
-			local x = Dome.Beside(area, other, side).X
+			local x = Dome.Beside(dome, area, other, side).X
 			local off = math.abs(at.X - x)
-			if off < Dome.Snap and off < nearest and at.Y - area.down < other.at.Y + other.up and at.Y + area.up > other.at.Y - other.down then
+			if off < snap and off < nearest and at.Y - area.down < other.at.Y + other.up and at.Y + area.up > other.at.Y - other.down then
 				best, nearest = Vector2.new(x, near(at.Y, other.at.Y)), off
 			end
-			local y = if side == 1 then other.at.Y + other.up + Dome.Gap + area.down else other.at.Y - other.down - Dome.Gap - area.up
+			local y = if side == 1 then other.at.Y + other.up + gap + area.down else other.at.Y - other.down - gap - area.up
 			off = math.abs(at.Y - y)
-			if off < Dome.Snap and off < nearest and math.abs(at.X - other.at.X) < area.wide + other.wide then
+			if off < snap and off < nearest and math.abs(at.X - other.at.X) < area.wide + other.wide then
 				best, nearest = Vector2.new(near(at.X, other.at.X), y), off
 			end
 		end
@@ -1272,12 +1284,12 @@ type Context = {
 	resize: (key: string, percent: number?) -> (), -- nil: as it was at first
 	-- On a hand or arm, it only shows while it is mostly parallel to the view. LookAngle: up to how many degrees off that
 	-- is. LookDelay: for how many seconds it has to be, first
-	look: { LookToShow: boolean, LookAngle: number, LookDelay: number, Dashboard: boolean },
+	look: { LookToShow: boolean, LookAngle: number, LookDelay: number, Dashboard: boolean, DashboardCurve: number },
 	still: () -> boolean, -- without animations
 	open: () -> boolean, -- the panel is
 	-- Where the user put it, by way: position and orientation from the controller. "Panel": where the open panel is, from
 	-- a player who looks straight at it. The other ways: from the head. VR.Left and VR.Right: its angles on the dome, see
-	-- Dome.luau, the first one from the panel's; nil: right beside it. Saved
+	-- Dome.luau, from the panel's, as if the curve was 1; nil: right beside it. "Dome": how far away that is. Saved
 	worn: { [string]: { number } },
 	save: () -> (),
 	dragging: () -> boolean,
@@ -1335,7 +1347,8 @@ local KEYS_AT = CFrame.new(0, -0.8, -1.7) * CFrame.Angles(math.rad(-25), 0, 0)
 VR.Left, VR.Right, VR.Bar = "SideLeft", "SideRight", "Bar"
 local HANGS: { [string]: boolean } = { [VR.Left] = true, [VR.Right] = true, [VR.Bar] = true }
 local CLOSEST = 1.2 -- studs from the player to the dome
-local STILL = 0.02 -- radians; less was a click
+local STILL = 0.046 -- studs; less was a click
+local FLAT = 0.02 -- the least curve: its middle has to be somewhere
 local BEHIND = 0.05 -- the overlays are that much farther away than the panel, which has to be in front
 local THICK = 0.05
 local LOST = 10 -- farther away than this, what stays in the game comes back when the panel opens
@@ -1363,6 +1376,7 @@ function VR.SizeOf(way: string): string?
 	return if worn then worn.size else nil
 end
 
+VR.Curve = { Min = 0, Max = 100, Increment = 5 } -- percent
 VR.Dark = { Min = 0, Max = 100, Increment = 5 } -- percent
 VR.LookAngle = { Min = 10, Max = 80, Increment = 5 } -- degrees
 VR.LookDelay = { Min = 0, Max = 5, Increment = 0.25 } -- seconds
@@ -1435,7 +1449,7 @@ function VR.Board(context: Context): Board
 	local heldBy = RIGHT -- that hand
 	local heldFrom = CFrame.identity -- where it was when that began
 	-- On the dome instead: hit is where the hand pointed at first, start where the window was. spots: of all of them, by way
-	type Slide = { way: string, dome: Dome.Dome, hit: Vector2, start: Vector2, spots: { [string]: Vector2 }, moved: boolean, turned: boolean }
+	type Slide = { way: string, dome: Dome.Dome, eyes: CFrame, hit: Vector2, start: Vector2, spots: { [string]: Vector2 }, moved: boolean, turned: boolean }
 	local slid: Slide? = nil
 	local pushes: { [Enum.KeyCode]: Vector3 } = {}
 	local stretch: ((left: Vector3, right: Vector3) -> ())? = nil
@@ -1484,11 +1498,16 @@ function VR.Board(context: Context): Board
 	end
 
 	local STUD = SIZE.X / PIXELS.X -- of a pixel
-	-- Around where the player was when the panel went there
-	local function domeOf(place: CFrame): Dome.Dome
+	local function keptPanel(): CFrame -- from the player
 		local kept: { number }? = context.worn.Panel
-		local from = if kept then placeOf(kept) else CFrame.new(0, 0, -DISTANCE)
-		return { frame = before(place * from:Inverse(), place.Position), radius = math.max(CLOSEST, from.Position.Magnitude) }
+		return if kept then placeOf(kept) else CFrame.new(0, 0, -DISTANCE)
+	end
+	-- The one that the panel is on, turned to its middle
+	local function domeOf(place: CFrame): Dome.Dome
+		local size: { number }? = context.worn.Dome
+		local curve = math.max(FLAT, look.DashboardCurve / 100)
+		local radius = math.max(CLOSEST, if size then size[1] else keptPanel().Position.Magnitude) / curve
+		return { frame = before(place * CFrame.new(0, 0, radius), place.Position), radius = radius, curve = curve }
 	end
 	-- The middle of the window from that of its board, and half of its size, in studs
 	local function windowOn(factor: number): (Vector2, Vector2)
@@ -1513,11 +1532,13 @@ function VR.Board(context: Context): Board
 	-- Right beside the panel, where nobody moved it
 	local function besidePanel(way: string, dome: Dome.Dome, place: CFrame): Vector2
 		local main = panelArea(dome, place)
-		return Dome.Beside(sideArea(dome, main.at), main, if way == VR.Left then -1 else 1)
+		return Dome.Beside(dome, sideArea(dome, main.at), main, if way == VR.Left then -1 else 1)
 	end
 	local function spotOf(way: string, dome: Dome.Dome, place: CFrame): Vector2
 		local kept: { number }? = context.worn[way]
-		return if kept then Vector2.new(kept[1], kept[2]) else besidePanel(way, dome, place)
+		return if kept
+			then Dome.Angles(dome, place.Position) + Vector2.new(kept[1], kept[2]) * dome.curve
+			else besidePanel(way, dome, place)
 	end
 	local function hang(way: string, place: CFrame, factor: number): CFrame
 		if way == VR.Bar then -- past what moves the panel
@@ -1603,16 +1624,16 @@ function VR.Board(context: Context): Board
 		local hit = Dome.Hit(dome, hand)
 		local by = Vector2.new(Dome.Turn(hit.X - now.hit.X), hit.Y - now.hit.Y)
 		local push = pushed(Enum.KeyCode.Thumbstick2, passed).Y
-		if not now.moved and by.Magnitude < STILL and push == 0 then
+		if not now.moved and by.Magnitude * dome.radius < STILL and push == 0 then
 			return
 		end
 		now.moved = true
 		now.turned = now.turned or push ~= 0 or now.way == "Panel"
 		if push ~= 0 then
-			dome.radius = math.clamp(dome.radius + push * REACH, CLOSEST, FAR)
+			Dome.Resize(dome, now.eyes.Position, math.clamp(dome.radius * dome.curve + push * REACH, CLOSEST, FAR))
 			now.hit = Dome.Hit(dome, hand) - by
 		end
-		local at = Vector2.new(now.start.X + by.X, math.clamp(now.start.Y + by.Y, Dome.Low, Dome.High))
+		local at = Vector2.new(now.start.X + by.X, Dome.Height(dome, now.start.Y + by.Y))
 		local function area(way: string, spot: Vector2): Dome.Area
 			return if way == "Panel" then panelArea(dome, Dome.At(dome, spot)) else sideArea(dome, spot)
 		end
@@ -1623,7 +1644,7 @@ function VR.Board(context: Context): Board
 			end
 		end
 		local own = area(now.way, at)
-		now.spots[now.way] = at + Dome.SnapTo(own, others) - own.at -- the panel can be off the middle of its board
+		now.spots[now.way] = at + Dome.SnapTo(dome, own, others) - own.at -- the panel can be off the middle of its board
 	end
 	-- Let go: keeps where they are, from the panel
 	local function endSlide(now: Slide)
@@ -1636,15 +1657,18 @@ function VR.Board(context: Context): Board
 		if now.turned then
 			place = Dome.At(now.dome, now.spots.Panel)
 			main.place = place
-			context.worn.Panel = numbersOf(before(now.dome.frame, place.Position):ToObjectSpace(place))
+			context.worn.Panel = numbersOf(before(now.eyes, place.Position):ToObjectSpace(place))
+			context.worn.Dome = { now.dome.radius * now.dome.curve, 0, 0, 0, 0, 0 }
 		end
 		local dome = domeOf(place)
 		for _, way in { VR.Left, VR.Right } do
 			if context.shows(way) then
-				local spot = now.spots[way]
-				spot = Vector2.new(Dome.Turn(spot.X - now.spots.Panel.X), spot.Y)
-				local beside = (spot - besidePanel(way, dome, place)).Magnitude < 0.01 -- it stays there if the panel is resized
-				context.worn[way] = if beside then nil :: any else { spot.X, spot.Y, 0, 0, 0, 0 }
+				local off = now.spots[way] - now.spots.Panel
+				off = Vector2.new(Dome.Turn(off.X), off.Y)
+				local beside = besidePanel(way, dome, place) - Dome.Angles(dome, place.Position)
+				local stays = (off - beside).Magnitude * dome.radius < 0.02 -- right beside it, also when the panel is resized
+				off /= dome.curve
+				context.worn[way] = if stays then nil :: any else { off.X, off.Y, 0, 0, 0, 0 }
 			end
 		end
 		context.save()
@@ -2133,7 +2157,7 @@ function VR.Board(context: Context): Board
 				end
 				local own = way or "Panel"
 				local hit = Dome.Hit(dome, VRService:GetUserCFrame(heldBy))
-				slid = { way = own, dome = dome, hit = hit, start = spots[own], spots = spots, moved = false, turned = false }
+				slid = { way = own, dome = dome, eyes = at * keptPanel():Inverse(), hit = hit, start = spots[own], spots = spots, moved = false, turned = false }
 			elseif on and at then
 				table.clear(pushes)
 				heldBy = hand or VRService.GuiInputUserCFrame
@@ -2141,6 +2165,7 @@ function VR.Board(context: Context): Board
 			elseif held then
 				held = nil
 				if at and ((at.Position - heldFrom.Position).Magnitude > MOVED or at.LookVector:Dot(heldFrom.LookVector) < 0.999) then
+					context.worn.Dome = nil
 					context.worn.Panel = numbersOf(before(VRService:GetUserCFrame(Enum.UserCFrame.Head), at.Position):ToObjectSpace(at))
 					context.save()
 				elseif panel then
@@ -2158,7 +2183,7 @@ function VR.Board(context: Context): Board
 			pushes[stick] = by
 		end,
 		Home = function()
-			context.worn.Panel = nil
+			context.worn.Panel, context.worn.Dome = nil, nil
 			held, slid = nil, nil
 			if panel then
 				panel.place = nil
@@ -8834,6 +8859,7 @@ type Look = {
 	FloatInVR: boolean,
 	Dashboard: boolean,
 	DashboardDark: number,
+	DashboardCurve: number,
 	VROverlays: string,
 	LookToShow: boolean,
 	LookAngle: number,
@@ -10032,6 +10058,17 @@ function BuiltinTabs.Settings(
 			return not VR.On() or not look.FloatInVR or not look.Dashboard
 		end,
 	})
+	add("AddSlider", "DashboardCurve", {
+		Name = "Curve of the windows",
+		Info = "How much the windows beside the menu turn to you. 0% is like a flat wall, 100% goes all around you.",
+		Min = VR.Curve.Min,
+		Max = VR.Curve.Max,
+		Increment = VR.Curve.Increment,
+		Suffix = "%",
+		Hidden = function()
+			return not VR.On() or not look.FloatInVR or not look.Dashboard
+		end,
+	})
 	if autoLoad then
 		add("AddToggle", "RunAgain", {
 			Name = "Auto load after a teleport",
@@ -10364,6 +10401,7 @@ type WindowOptions = {
 	FloatInVR: boolean?, -- default true: with a headset, all of it is on a board of its own, not on the one with Roblox's menus
 	Dashboard: boolean?, -- default false: there, while the panel is open, the game goes dark and its own UI is hidden
 	DashboardDark: number?, -- percent, default 85
+	DashboardCurve: number?, -- percent, default 50: how much the windows there turn to the player. 0: like a flat wall
 	VROverlays: string?, -- there, where the overlays are: one of VR.Ways, default "View"
 	LookToShow: boolean?, -- default true: there, on a hand or arm, they only show while turned to face the view
 	LookAngle: number?, -- up to how many degrees off, 10 to 80, default 35
@@ -10535,6 +10573,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		FloatInVR = true,
 		Dashboard = false,
 		DashboardDark = 85,
+		DashboardCurve = 50,
 		VROverlays = "View",
 		LookToShow = true,
 		LookAngle = 35,
@@ -10571,7 +10610,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 	end
 	look.BackgroundImage = assert(Images.Clean(look.BackgroundImage), "DrawerUI: BackgroundImage is a Roblox image ID or link, or the name of a .png or .jpg file")
 	assert(table.find(Images.Fits, look.BackgroundImageFit), `DrawerUI: BackgroundImageFit is one of {table.concat(Images.Fits, ", ")}`)
-	for key, limit in { DashboardDark = VR.Dark, HandSize = VR.WornSize, ArmSize = VR.WornSize, LookAngle = VR.LookAngle, LookDelay = VR.LookDelay } :: { [string]: any } do
+	for key, limit in { DashboardDark = VR.Dark, DashboardCurve = VR.Curve, HandSize = VR.WornSize, ArmSize = VR.WornSize, LookAngle = VR.LookAngle, LookDelay = VR.LookDelay } :: { [string]: any } do
 		local clean = Config.CleanNumber((look :: any)[key], limit.Min, limit.Max, limit.Increment)
 		;(look :: any)[key] = assert(clean, `DrawerUI: {key} is a number, from {limit.Min} to {limit.Max}`)
 	end
