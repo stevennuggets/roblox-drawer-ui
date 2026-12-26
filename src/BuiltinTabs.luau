@@ -1066,7 +1066,7 @@ function BuiltinTabs.Settings(
 		})
 		add("AddToggle", "GripMoves", {
 			Name = "Grips move this menu",
-			Info = "Hold the grip of either hand to move and tilt it, and click the tabs with the laser. Off: the grips switch tabs.",
+			Info = "Hold the grip of either hand to move and tilt it, or both to stretch it, and click the tabs with the laser. Off: the grips switch tabs.",
 			Hidden = function()
 				return not VR.On() or not look.FloatInVR
 			end,

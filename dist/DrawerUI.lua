@@ -376,7 +376,7 @@ local Config = (function()
 local HttpService = game:GetService("HttpService")
 
 
-local Config = { Version = "1.71.0" }
+local Config = { Version = "1.72.0" }
 
 local function palette(hex: { [string]: string }): { [string]: Color3 }
 	local colors = {}
@@ -1198,6 +1198,8 @@ type Board = {
 	-- A hand holds all of it, to move it. Then it stays there. hand: nil for the one with the laser
 	Hold: (on: boolean, hand: Enum.UserCFrame?) -> (),
 	Held: () -> boolean,
+	-- Until it is nil: tells every frame what each hand points at on the panel's board, while both do
+	Stretch: (move: ((left: Vector3, right: Vector3) -> ())?) -> (),
 	Push: (stick: Enum.KeyCode, by: Vector3) -> (), -- while it does
 	Home: () -> (), -- in front of the player again, and following when they look away
 	At: (input: InputObject) -> Vector3, -- where it is, as AbsolutePosition counts
@@ -1310,6 +1312,7 @@ function VR.Board(context: Context): Board
 	local heldBy = RIGHT -- that hand
 	local heldFrom = CFrame.identity -- where it was when that began
 	local pushes: { [Enum.KeyCode]: Vector3 } = {}
+	local stretch: ((left: Vector3, right: Vector3) -> ())? = nil
 	local growing: number? = nil -- a size without rounding, while that changes
 	local pointed = Vector3.zero
 	local motion: Motion? = nil
@@ -1657,6 +1660,12 @@ function VR.Board(context: Context): Board
 			layer.dot.Visible = far < nearest + BEHIND
 		end
 		stopLaser(if nearest < math.huge then nearest * camera.HeadScale else nil)
+		if stretch then
+			local left, right = aim(main, LEFT), aim(main, RIGHT)
+			if left and right then
+				stretch(left, right)
+			end
+		end
 		if context.dragging() then
 			local before = pointed
 			if point() ~= before then
@@ -1879,6 +1888,9 @@ function VR.Board(context: Context): Board
 		end,
 		Held = function()
 			return held ~= nil
+		end,
+		Stretch = function(move)
+			stretch = move
 		end,
 		Push = function(stick, by)
 			pushes[stick] = by
@@ -8446,7 +8458,7 @@ function BuiltinTabs.Settings(
 		})
 		add("AddToggle", "GripMoves", {
 			Name = "Grips move this menu",
-			Info = "Hold the grip of either hand to move and tilt it, and click the tabs with the laser. Off: the grips switch tabs.",
+			Info = "Hold the grip of either hand to move and tilt it, or both to stretch it, and click the tabs with the laser. Off: the grips switch tabs.",
 			Hidden = function()
 				return not VR.On() or not look.FloatInVR
 			end,
@@ -9840,6 +9852,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 	local function gripsMove(): boolean
 		return gamepad and look.GripMoves and board.Floats()
 	end
+	local gripped: InputObject?, also: InputObject? = nil, nil -- the grips that hold the panel in VR, in that order
 	local function drawHints()
 		local hints: { Icons.Hint } = {}
 		-- aim: a floating window only listens to it while it is in use, so it is dimmed the rest of the time
@@ -9853,6 +9866,9 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 			end
 			if gamepad and not ignores(Enum.KeyCode.Thumbstick2) then
 				hint("Thumbstick2", "Nearer / farther", false)
+			end
+			if gripped then
+				hint("ButtonL1 + ButtonR1", "Stretch", false)
 			end
 			drawBar(hints)
 			return
@@ -10399,13 +10415,47 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 
 	local function moveBoard(input: InputObject, hand: Enum.UserCFrame?)
 		startDrag(input, function() end, function()
+			board.Stretch(nil)
 			board.Hold(false)
 			drawHints()
 		end)
 		board.Hold(true, hand) -- after what startDrag ends
 		drawHints()
 	end
-	local gripped: InputObject? = nil
+	-- Held with both hands: what they point at gets apart, and it grows as much, and goes along with them
+	local function stretchBoard()
+		local floating, grow = layout.Mode == "Floating", EDGES[layout.Edge].grow
+		local start: { apart: Vector3, middle: Vector3, size: UDim2, at: UDim2 }? = nil
+		board.Hold(false)
+		board.Stretch(function(left, right)
+			local apart, middle = (left - right):Abs(), (left + right) / 2
+			local from = start
+			if not from then
+				start = { apart = apart, middle = middle, size = drawer.Size, at = drawer.Position }
+				return
+			end
+			local scale = look.Scale / 100
+			local by, moved = (apart - from.apart) / scale, middle - from.middle
+			together(function()
+				if floating or grow.X ~= 0 then
+					setSize("Width", from.size.X.Offset + by.X)
+				end
+				if floating or grow.Y ~= 0 then
+					setSize("Height", from.size.Y.Offset + by.Y)
+				end
+			end)
+			applyLayout()
+			if floating then -- its middle goes with that between the hands
+				local more = from.size - drawer.Size -- as it is now, within its limits
+				place(drawer, {
+					x = from.at.X.Offset + moved.X + more.X.Offset * scale / 2,
+					y = from.at.Y.Offset + moved.Y + more.Y.Offset * scale / 2,
+				})
+				spots().window = { x = drawer.Position.X.Offset, y = drawer.Position.Y.Offset }
+			end
+		end)
+		drawHints()
+	end
 
 	keys = Keys.New({
 		title = title,
@@ -10420,13 +10470,25 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		-- Held, it moves the panel like the bar below it
 		grip = function(input, down)
 			local by = gripped
+			local holds = by ~= nil and drag ~= nil and drag.input == by
 			if not down then
-				if not by or by.KeyCode ~= input.KeyCode then
+				if by and also and also.KeyCode == input.KeyCode then
+					also = nil
+					if holds then
+						board.Stretch(nil)
+						board.Hold(true, VR.HandOf(by.KeyCode))
+						drawHints()
+					end
+					return true
+				elseif not by or by.KeyCode ~= input.KeyCode then
 					return false
 				end
-				gripped = nil
-				if drag and drag.input == by then
+				gripped, also = also, nil
+				if holds then
 					endDrag()
+					if gripped then
+						moveBoard(gripped, VR.HandOf(gripped.KeyCode))
+					end
 				end
 				return true
 			elseif not gripsMove() then
@@ -10434,11 +10496,18 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 			end
 			local hand = VR.HandOf(input.KeyCode)
 			local point = board.Aim(nil, hand)
+			if by and holds and point and by.KeyCode ~= input.KeyCode then
+				also = input
+				if not saved.full and not (layout.Mode == "Floating" and saved.minimized) then
+					stretchBoard()
+				end
+				return true
+			end
 			local on = point and (Builder.Covers(drawer, point) or Builder.Covers(shell.Mover, point))
 			if not on and floats() and not pad.Active() then
 				return false -- the game's, next to a window
 			elseif not drag then
-				gripped = input
+				gripped, also = input, nil
 				moveBoard(input, hand)
 			end
 			return true

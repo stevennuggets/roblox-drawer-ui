@@ -3,7 +3,7 @@
 A slide-in settings drawer for Roblox scripts, ported from [userscript-drawer-ui](https://github.com/stevennuggets/userscript-drawer-ui). One file, loaded with `loadstring`.
 
 ```lua
-local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.71.0/dist/DrawerUI.lua"))()
+local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.72.0/dist/DrawerUI.lua"))()
 
 local Window = DrawerUI:CreateWindow({ Title = "My menu", Store = DrawerUI.FileStore("my-menu") })
 local Main = Window:AddTab({ Name = "Main", Icon = "🏠" })
@@ -151,7 +151,7 @@ A floating window that was opened with the mouse leaves the gamepad's buttons to
 
 Nothing to set up. The panel and the messages float on a board of their own in front of the player, and the overlays on others. While the panel is open, the board holds still to be pointed at: it goes along when the player walks, and follows the head only when one looks away from it. The menu button hides Roblox's menus and not this. The laser works on it like a mouse. The button that opens the panel doesn't show there, unless `PadToggle` is off.
 
-The open panel can be moved and tilted like a headset's own windows. Point a hand at it, hold its grip and move the hand, or do so with the laser and the trigger on the bar below it: the panel goes and turns with it. Meanwhile, the left stick tilts and turns it, and the right stick moves it nearer or farther. After that it stays there and doesn't follow any more, and the next time it opens in front of the player, as high, as far away and tilted the same. Pressing the bar twice, or "Reset position" in the Layout tab, puts it back in front, following again.
+The open panel can be moved and tilted like a headset's own windows. Point a hand at it, hold its grip and move the hand, or do so with the laser and the trigger on the bar below it: the panel goes and turns with it. Meanwhile, the left stick tilts and turns it, and the right stick moves it nearer or farther. With the grips of both hands, it is stretched: moving the hands apart makes it larger, to the sides, up and down, or both. After that it stays there and doesn't follow any more, and the next time it opens in front of the player, as high, as far away and tilted the same. Pressing the bar twice, or "Reset position" in the Layout tab, puts it back in front, following again.
 
 The overlays don't go where the panel goes. They are where the user picks in the Overlays tab, or `VROverlays` says, also while the panel is open. While it is closed, so are the messages:
 
@@ -446,7 +446,7 @@ My script:
 Every built-in tab, with one control as an example. Fill in the tabs in the middle.
 
 ```lua
-local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.71.0/dist/DrawerUI.lua"))()
+local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.72.0/dist/DrawerUI.lua"))()
 
 local Window = DrawerUI:CreateWindow({
 	Title = "My script", -- unique per script: running it again replaces the window with this title
@@ -588,6 +588,7 @@ Settings saved by the other library aren't read. The user sets them once more, o
 
 A script keeps the version in its loadstring line until you change that line. From 1.6 or older, that line has `main` in it and always loads the newest version: replace it with the template's. When you update, check these:
 
+- **1.72:** none. New: in VR, holding the panel with both grips stretches it.
 - **1.71:** none. New: in VR, a floating window that is separate from Roblox's menus can be up to twice as wide and high.
 - **1.70:** none; `true` and `false` still work for `BlockSticks` and `IgnoreSticks`. New: they can be for one stick, `"Left"` or `"Right"`. In VR, the grip of either hand moves the panel, and no longer switches tabs, unless `GripMoves` is `false`.
 - **1.69:** none, but overlays on a hand or arm now have to face the view for 2 seconds before they show. `LookDelay = 0` is as before. New: sliders for that, and for how far they can be turned away (`LookAngle`).

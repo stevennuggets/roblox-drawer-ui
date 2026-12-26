@@ -90,6 +90,8 @@ export type Board = {
 	-- A hand holds all of it, to move it. Then it stays there. hand: nil for the one with the laser
 	Hold: (on: boolean, hand: Enum.UserCFrame?) -> (),
 	Held: () -> boolean,
+	-- Until it is nil: tells every frame what each hand points at on the panel's board, while both do
+	Stretch: (move: ((left: Vector3, right: Vector3) -> ())?) -> (),
 	Push: (stick: Enum.KeyCode, by: Vector3) -> (), -- while it does
 	Home: () -> (), -- in front of the player again, and following when they look away
 	At: (input: InputObject) -> Vector3, -- where it is, as AbsolutePosition counts
@@ -202,6 +204,7 @@ function VR.Board(context: Context): Board
 	local heldBy = RIGHT -- that hand
 	local heldFrom = CFrame.identity -- where it was when that began
 	local pushes: { [Enum.KeyCode]: Vector3 } = {}
+	local stretch: ((left: Vector3, right: Vector3) -> ())? = nil
 	local growing: number? = nil -- a size without rounding, while that changes
 	local pointed = Vector3.zero
 	local motion: Motion? = nil
@@ -549,6 +552,12 @@ function VR.Board(context: Context): Board
 			layer.dot.Visible = far < nearest + BEHIND
 		end
 		stopLaser(if nearest < math.huge then nearest * camera.HeadScale else nil)
+		if stretch then
+			local left, right = aim(main, LEFT), aim(main, RIGHT)
+			if left and right then
+				stretch(left, right)
+			end
+		end
 		if context.dragging() then
 			local before = pointed
 			if point() ~= before then
@@ -771,6 +780,9 @@ function VR.Board(context: Context): Board
 		end,
 		Held = function()
 			return held ~= nil
+		end,
+		Stretch = function(move)
+			stretch = move
 		end,
 		Push = function(stick, by)
 			pushes[stick] = by
