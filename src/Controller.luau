@@ -1471,7 +1471,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		return gamepad and look.GripMoves and board.Floats()
 	end
 	local gripped: InputObject?, also: InputObject? = nil, nil -- the grips that hold the panel in VR, in that order
-	local movedWay: string? = nil -- they hold a window beside it
+	local movedWay: string? = nil -- they hold a window beside it, or the keyboard
 	local function drawHints()
 		local hints: { Icons.Hint } = {}
 		-- aim: a floating window only listens to it while it is in use, so it is dimmed the rest of the time
@@ -1480,7 +1480,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		end
 		local onPad = pad.Active() or VR.On() -- there is no keyboard in VR, also not while one uses the laser
 		if board.Held() then
-			if gamepad and not look.Dashboard and not ignores(Enum.KeyCode.Thumbstick1) then
+			if gamepad and (not look.Dashboard or movedWay == VR.Keyboard) and not ignores(Enum.KeyCode.Thumbstick1) then
 				hint("Thumbstick1", "Tilt / turn", false)
 			end
 			if gamepad and not ignores(Enum.KeyCode.Thumbstick2) then
@@ -2170,6 +2170,10 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 					on, way = true, side.way
 				end
 			end
+			local typing = board.Aim(VR.Keyboard, hand)
+			if typing and keyboard.Covers(typing) then -- in front of them
+				on, way = true, VR.Keyboard
+			end
 			if not on and floats() and not pad.Active() then
 				return false -- the game's, next to a window
 			elseif not drag then
@@ -2210,6 +2214,31 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		end,
 	})
 
+	local function newMover(mover: TextButton, line: Frame, way: string?)
+		onHover(mover, function(hot)
+			put(line, "BackgroundColor3", if hot then "Accent" else "Muted", Theme.Tween.Hover)
+		end)
+		local pressedAt = -math.huge
+		mover.InputBegan:Connect(function(input)
+			if not isPress(input) then
+				return
+			elseif os.clock() - pressedAt < Theme.DoubleClick then
+				pressedAt = -math.huge
+				if way then
+					board.Reset(way)
+				else
+					board.Home()
+				end
+				return
+			end
+			pressedAt = os.clock()
+			moveBoard(input, nil, way)
+		end)
+		if way == VR.Keyboard then
+			return -- the menu, which has the tip, may be closed
+		end
+		tip(mover, if way then "Hold the trigger to move it. Press twice to put it back beside the menu." else "Hold the trigger to move it. Press twice to put it back in front of you.")
+	end
 	keyboard = Keyboard.New({
 		title = title,
 		shared = shared_,
@@ -2222,6 +2251,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		skin = skin,
 		put = put,
 		onHover = onHover,
+		mover = newMover,
 		playSound = sounds.Play,
 		toast = messages.Toast,
 	})
@@ -2370,28 +2400,6 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 			queueSave()
 			applyLayout()
 		end)
-	end
-	local function newMover(mover: TextButton, line: Frame, way: string?)
-		onHover(mover, function(hot)
-			put(line, "BackgroundColor3", if hot then "Accent" else "Muted", Theme.Tween.Hover)
-		end)
-		local pressedAt = -math.huge
-		mover.InputBegan:Connect(function(input)
-			if not isPress(input) then
-				return
-			elseif os.clock() - pressedAt < Theme.DoubleClick then
-				pressedAt = -math.huge
-				if way then
-					board.Reset(way)
-				else
-					board.Home()
-				end
-				return
-			end
-			pressedAt = os.clock()
-			moveBoard(input, nil, way)
-		end)
-		tip(mover, if way then "Hold the trigger to move it. Press twice to put it back beside the menu." else "Hold the trigger to move it. Press twice to put it back in front of you.")
 	end
 	newMover(shell.Mover, shell.MoverLine)
 	tip(shell.Minimize, "Minimize")
@@ -4174,6 +4182,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 			for _, side in sides() do
 				board.Reset(side.way)
 			end
+			board.Reset(VR.Keyboard)
 		end
 		setSize("Width", defaultLayout.Width)
 		setSize("Height", defaultLayout.Height)

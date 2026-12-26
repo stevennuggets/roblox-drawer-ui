@@ -284,6 +284,88 @@ h.test(function()
 	h.frame:Fire(0.016)
 	pull(nil)
 	is(shows(), true, "a shot doesn't lose a chat message")
+
+	-- the bar below it moves it
+	local mover = boardGui:find("Mover")
+	mover.fake.AbsolutePosition, mover.fake.AbsoluteSize = V2.new(414, 562), V2.new(196, 36)
+	local eyes = V3.new(0, 5, 0)
+	local function frames() for _ = 1, 40 do h.frame:Fire(0.05) end end
+	local function away(a, b) return (a - b).Magnitude end
+	point(500, 580)
+	is(board.CanQuery, true, "the laser stops at the bar")
+	is(pull(nil), "Sink", "a pull there doesn't shoot")
+	is(shows(), true, "nor close it")
+	local before = board.Position
+	local function grab()
+		mover.InputBegan:Fire(CLICK)
+		input.InputBegan:Fire(CLICK, true)
+		h.frame:Fire(0.016)
+	end
+	local function drop() input.InputEnded:Fire(CLICK) frames() task.wait(0.5) end -- the next press isn't a second one
+	grab()
+	is(send(State.Change, Key.Thumbstick2, V3.new(0, 0, 0)), "Sink", "the sticks are for it then")
+	vr.hands.RightHand = vr.hands.RightHand * CF.Angles(0, math.rad(40), 0)
+	frames()
+	local there = board.Position
+	is(away(there, before) > 0.7, true, "it goes with the hand")
+	drop()
+	is(away(board.Position, there) < 0.01, true, "and stays there")
+	is(send(State.Change, Key.Thumbstick2, V3.new(0, 0, 0)), "Pass", "the sticks are the game's again")
+	vr.hands.Head = CF.new(0, 5, 0) * CF.Angles(0, math.rad(-100), 0)
+	frames()
+	is(away(board.Position, there) < 0.01, true, "also when one looks away")
+	vr.hands.Head = CF.new(0, 5, 0)
+	local far = away(there, eyes)
+	send(State.Begin, Key.ButtonB)
+	send(State.End, Key.ButtonB)
+	is(`{shows()} {mover.Visible}`, "false false", "closed, with its bar")
+	open.Activated:Fire()
+	frames()
+	is(`{shows()} {math.abs(away(board.Position, eyes) - far) < 0.01} {math.abs(board.Position.X) < 0.01} {math.abs(board.Position.Y - there.Y) < 0.01}`, "true true true true", "the next time it is as far and as high, in front of the player")
+	point(500, 580)
+	grab() input.InputEnded:Fire(CLICK) grab() drop()
+	is(away(board.Position, before) < 0.02, true, "pressed twice it is back where it was at first")
+
+	-- in front of a window that is nearer
+	local panel
+	W:Open()
+	frames()
+	for _, part in h.camera:GetChildren() do if part.Name == "DrawerUI_k_VR" then panel = part end end
+	local drawer = root:find("DrawerUI_k_VR"):find("Drawer")
+	drawer.fake.AbsolutePosition, drawer.fake.AbsoluteSize = V2.new(100, 100), V2.new(1848, 1336) -- behind all of it
+	frames()
+	is(away(board.Position, before) < 0.02, true, "it stays while it is in front anyway")
+	local wide = board.Size.X
+	-- away with the stick, until it is farther than the window
+	point(500, 580)
+	grab()
+	send(State.Change, Key.Thumbstick2, V3.new(0, 1, 0))
+	for _ = 1, 40 do h.frame:Fire(0.05) end
+	send(State.Change, Key.Thumbstick2, V3.zero)
+	drop()
+	is(away(board.Position, eyes) < away(panel.Position, eyes), true, "it can't get behind the window")
+	is(board.Size.X < wide * 0.9, true, "it is smaller instead, as if it was that far away")
+	vr.hands.RightHand = CF.lookAt(V3.new(0.3, 4.6, 0), board.Position)
+	h.frame:Fire(0.016)
+	is(`{board.CanQuery} {panel.CanQuery} {boardGui:find("Dot").Visible}`, "true false true", "the laser is only for the keyboard")
+	vr.hands.RightHand = CF.lookAt(V3.new(0.3, 4.6, 0), panel.Position + V3.new(0, 1.2, 0))
+	h.frame:Fire(0.016)
+	is(`{board.CanQuery} {panel.CanQuery}`, "false true", "and next to it for the window")
+	W:ResetPosition()
+	frames()
+	is(away(board.Position, before) < 0.02, true, "Reset position is for it too")
+	W:Set("uiGripMoves", true)
+	local function grip(state)
+		return bound["DrawerUI/k/Panel"].fn("", state, { KeyCode = Key.ButtonR1, Position = V3.zero, UserInputType = Input.Gamepad1 }).Name
+	end
+	local menu = panel.Position
+	point(500, 400)
+	is(grip(State.Begin), "Sink", "a grip holds it")
+	vr.hands.RightHand = vr.hands.RightHand * CF.Angles(0, math.rad(40), 0)
+	frames()
+	is(`{away(board.Position, before) > 0.5} {away(panel.Position, menu) < 0.01}`, "true true", "and moves it, not the menu behind it")
+	grip(State.End)
+	W:Set("uiGripMoves", false)
 	W:Destroy()
 	is(shows(), false, "gone with the window")
 end)

@@ -376,7 +376,7 @@ local Config = (function()
 local HttpService = game:GetService("HttpService")
 
 
-local Config = { Version = "1.81.0" }
+local Config = { Version = "1.82.0" }
 
 local function palette(hex: { [string]: string }): { [string]: Color3 }
 	local colors = {}
@@ -1289,7 +1289,8 @@ type Context = {
 	open: () -> boolean, -- the panel is
 	-- Where the user put it, by way: position and orientation from the controller. "Panel": where the open panel is, from
 	-- a player who looks straight at it. The other ways: from the head. VR.Left and VR.Right: its angles on the dome, see
-	-- Dome.luau, from the panel's, as if the curve was 1; nil: right beside it. "Dome": how far away that is. Saved
+	-- Dome.luau, from the panel's, as if the curve was 1; nil: right beside it. "Dome": how far away that is.
+	-- VR.Keyboard: as the panel. Saved
 	worn: { [string]: { number } },
 	save: () -> (),
 	dragging: () -> boolean,
@@ -1319,8 +1320,9 @@ type Board = {
 	Grab: (way: string, on: boolean) -> (),
 	Grow: (way: string, by: number) -> (), -- percent. While it is grabbed, one that isn't on a hand or arm comes nearer
 	Reset: (way: string) -> (), -- its place, and its size on a hand or arm
+	Again: (way: string) -> (), -- it goes in front of where the player looks now, as the user put it
 	-- A hand holds all of it, to move it. Then it stays there. hand: nil for the one with the laser. way: nil for the
-	-- panel, or a window beside it. With Dashboard, they move over the dome one by one, and snap to each other
+	-- panel, or a window beside it, or VR.Keyboard. With Dashboard, they move over the dome one by one, and snap to each other
 	Hold: (on: boolean, hand: Enum.UserCFrame?, way: string?) -> (),
 	Held: () -> boolean,
 	-- Until it is nil: tells every frame what each hand points at on the panel's board, while both do
@@ -1348,6 +1350,8 @@ VR.Left, VR.Right, VR.Bar = "SideLeft", "SideRight", "Bar"
 local HANGS: { [string]: boolean } = { [VR.Left] = true, [VR.Right] = true, [VR.Bar] = true }
 local CLOSEST = 1.2 -- studs from the player to the dome
 local STILL = 0.046 -- studs; less was a click
+local IN_FRONT = 0.9 -- how far away the keyboard is at most, compared with a window behind it
+local IN_FACE = 0.5 -- studs; it doesn't get nearer than that for it
 local FLAT = 0.02 -- the least curve: its middle has to be somewhere
 local BEHIND = 0.05 -- the overlays are that much farther away than the panel, which has to be in front
 local THICK = 0.05
@@ -1422,6 +1426,7 @@ type Layer = {
 	dot: Frame, -- Roblox's own doesn't follow the laser there
 	part: Part?,
 	place: CFrame?, -- of the board, from where the headset's positions count from. It looks away from the player.
+	rest: CFrame?, -- only the keyboard's: where it would be if no window was in its way
 	stands: CFrame?, -- the board as it is drawn, from there
 	size: number, -- 1: as large as the panel's
 	factor: number, -- how many times more there is on it than PIXELS
@@ -1446,6 +1451,7 @@ function VR.Board(context: Context): Board
 	local layers: { [string]: Layer } = {} -- the overlays', by way
 	local arranging = false
 	local held: CFrame? = nil -- where the panel is, from the hand that holds it
+	local heldOn: Layer? = nil -- or that is where the keyboard is
 	local heldBy = RIGHT -- that hand
 	local heldFrom = CFrame.identity -- where it was when that began
 	-- On the dome instead: hit is where the hand pointed at first, start where the window was. spots: of all of them, by way
@@ -1553,12 +1559,11 @@ function VR.Board(context: Context): Board
 		return Dome.At(dome, spotOf(way, dome, place))
 	end
 
-	-- What the laser points at, and how far away that is. Roblox tells positions on the screen, which there is none of here.
-	local function aim(layer: Layer, by: Enum.UserCFrame?): (Vector3?, number)
+	-- Where a line meets a board, and how many times as long as "direction" it is until there
+	local function meet(layer: Layer, start: Vector3, direction: Vector3): (Vector3?, number)
 		local place = layer.place
 		if place then
-			local hand = VRService:GetUserCFrame(by or VRService.GuiInputUserCFrame)
-			local from, along = place:PointToObjectSpace(hand.Position), place:VectorToObjectSpace(hand.LookVector)
+			local from, along = place:PointToObjectSpace(start), place:VectorToObjectSpace(direction)
 			if from.Z > 0 and along.Z < 0 then -- else it points away
 				local far = -from.Z / along.Z
 				local hit = (from + along * far) / layer.size
@@ -1567,6 +1572,40 @@ function VR.Board(context: Context): Board
 			end
 		end
 		return nil, math.huge
+	end
+	-- What the laser points at, and how far away that is. Roblox tells positions on the screen, which there is none of here.
+	local function aim(layer: Layer, by: Enum.UserCFrame?): (Vector3?, number)
+		local hand = VRService:GetUserCFrame(by or VRService.GuiInputUserCFrame)
+		return meet(layer, hand.Position, hand.LookVector)
+	end
+	-- How much nearer to the eyes the keyboard has to be, to be in front of the windows. As much smaller, it looks as before.
+	-- Roblox draws the board last whose middle is the nearest, so that counts too.
+	local function nearer(rest: CFrame, eyes: Vector3): number
+		local half, best = Config.Theme.Size.Keyboard * STUD / 2, math.huge
+		local function against(layer: Layer, covers: (at: Vector3) -> boolean)
+			for x = -1, 1 do
+				for y = -1, 1 do
+					local at, far = meet(layer, eyes, rest * Vector3.new(x * half.X, y * half.Y, 0) - eyes)
+					if at and layer.place and covers(at) then
+						best = math.min(best, far, (layer.place.Position - eyes).Magnitude / (rest.Position - eyes).Magnitude)
+					end
+				end
+			end
+		end
+		if panel and context.open() then
+			local low, size = context.window()
+			against(panel, function(at)
+				return at.X >= low.X and at.Y >= low.Y and at.X <= low.X + size.X and at.Y <= low.Y + size.Y
+			end)
+		end
+		for way, layer in layers do
+			if HANGS[way] then
+				against(layer, function(at)
+					return context.on(way, at)
+				end)
+			end
+		end
+		return math.clamp(best * IN_FRONT, math.min(1, IN_FACE / (rest.Position - eyes).Magnitude), 1)
 	end
 	-- On the panel or a window beside it. What is dragged stays on the one it is on.
 	local function point(): Vector3
@@ -1748,8 +1787,8 @@ function VR.Board(context: Context): Board
 		if solid then
 			kept = if context.open() then context.worn.Panel else nil
 		end
-		local home = head * (if isKeyboard then KEYS_AT elseif kept and not worn then placeOf(kept) else CFrame.new(0, 0, -DISTANCE - (if isPanel then 0 else BEHIND)))
-		local at = layer.place or home
+		local home = head * (if isKeyboard and not kept then KEYS_AT elseif kept and not worn then placeOf(kept) else CFrame.new(0, 0, -DISTANCE - (if isPanel then 0 else BEHIND)))
+		local at = layer.rest or layer.place or home
 		if how == "World" and layer.spot then
 			local from = origin:ToObjectSpace(layer.spot)
 			at = from.Rotation + from.Position / scale
@@ -1767,7 +1806,7 @@ function VR.Board(context: Context): Board
 		if isPanel and slid then
 			slide(slid, passed)
 			at = if slid.turned then Dome.At(slid.dome, slid.spots.Panel) else at
-		elseif isPanel and held then
+		elseif held and layer == heldOn then
 			at = carry(held, at, head, passed)
 		elseif hangs and panel and panel.place then
 			at = hang(how, panel.place, panel.factor)
@@ -1779,7 +1818,7 @@ function VR.Board(context: Context): Board
 			layer.fixed, layer.spot = 1, nil
 		elseif how == "Smooth" then
 			at = at:Lerp(home, 1 - math.exp(-6 * passed))
-		elseif (how == "Away" or isKeyboard) and not (solid and kept) and not (isPanel and motion) then
+		elseif (how == "Away" or isKeyboard) and not ((solid or isKeyboard) and kept) and not (isPanel and motion) then
 			local off = (at.Position - home.Position).Magnitude
 			layer.following = off > LAG or (layer.following and off > 0.05)
 			if layer.following and not (isPanel and context.dragging()) then
@@ -1798,8 +1837,15 @@ function VR.Board(context: Context): Board
 		else
 			layer.fixed = 0
 		end
+		if isKeyboard then
+			local by, eyes = nearer(at, head.Position), head.Position
+			layer.size = if layer.rest then layer.size + (by - layer.size) * (1 - math.exp(-12 * passed)) else by
+			layer.rest = at
+			at = at.Rotation + eyes + (at.Position - eyes) * layer.size
+		else
+			layer.size = if worn then 1 + (context.size(worn.size) / 100 - 1) * layer.fixed else 1
+		end
 		layer.place = at
-		layer.size = if worn then 1 + (context.size(worn.size) / 100 - 1) * layer.fixed else 1
 		if worn then
 			local off = math.deg(math.acos(math.clamp(at.LookVector:Dot(head.LookVector), -1, 1)))
 			layer.seen = off < look.LookAngle + (if layer.seen then SLACK else 0)
@@ -1912,11 +1958,15 @@ function VR.Board(context: Context): Board
 		end
 		-- The dot is on what the laser stops at. On all of them, if several are there: one could cover the other's.
 		local hits: { [Layer]: number }, nearest = {}, math.huge
+		-- The keyboard has it for itself, whatever is before or behind it
+		local typing = layers[VR.Keyboard]
+		local key = if typing and not context.dragging() then aim(typing) else nil
+		local first = if key and context.on(VR.Keyboard, key) then typing else nil
 		local function touch(layer: Layer)
 			local at, far = aim(layer)
 			local part, size = layer.part, PIXELS * layer.factor
 			local past = layer == main and layer.factor > 1 and not (at and context.covers(at)) and not context.dragging()
-			if part and (past or (layer.way and (layer.way == VR.Keyboard or HANGS[layer.way]) and not (at and context.on(layer.way, at)))) then
+			if part and (past or (first and layer ~= first) or (layer.way and (layer.way == VR.Keyboard or HANGS[layer.way]) and not (at and context.on(layer.way, at)))) then
 				part.CanQuery = false -- next to a window, the keyboard or the bar it isn't in the way of the game
 			end
 			local stops = part ~= nil and part.CanQuery and layer.surface.Enabled
@@ -1981,6 +2031,7 @@ function VR.Board(context: Context): Board
 			dot = dot,
 			part = nil,
 			place = nil,
+			rest = nil,
 			size = 1,
 			factor = 1,
 			following = false,
@@ -2138,16 +2189,24 @@ function VR.Board(context: Context): Board
 			if worn then
 				context.resize(worn.size, nil)
 			elseif layer then
-				layer.place, layer.spot = nil, nil
+				layer.place, layer.spot, layer.rest = nil, nil, nil
 			end
 			context.save()
+		end,
+		Again = function(way)
+			local layer = layers[way]
+			if layer then
+				layer.place, layer.rest = nil, nil
+			end
 		end,
 		Hold = function(on, hand, way)
 			if slid then
 				endSlide(slid)
 			end
-			local at = if panel then panel.place else nil
-			if on and at and context.look.Dashboard then
+			local typing = way == VR.Keyboard
+			local layer = if not on then heldOn elseif typing then layers[VR.Keyboard] else panel
+			local at = if layer then layer.rest or layer.place else nil
+			if on and at and context.look.Dashboard and not typing then
 				table.clear(pushes)
 				heldBy = hand or VRService.GuiInputUserCFrame
 				local dome = domeOf(at)
@@ -2161,15 +2220,20 @@ function VR.Board(context: Context): Board
 			elseif on and at then
 				table.clear(pushes)
 				heldBy = hand or VRService.GuiInputUserCFrame
-				held, heldFrom = VRService:GetUserCFrame(heldBy):ToObjectSpace(at), at
+				held, heldFrom, heldOn = VRService:GetUserCFrame(heldBy):ToObjectSpace(at), at, layer
 			elseif held then
-				held = nil
+				held, heldOn = nil, nil
 				if at and ((at.Position - heldFrom.Position).Magnitude > MOVED or at.LookVector:Dot(heldFrom.LookVector) < 0.999) then
-					context.worn.Dome = nil
-					context.worn.Panel = numbersOf(before(VRService:GetUserCFrame(Enum.UserCFrame.Head), at.Position):ToObjectSpace(at))
+					local name = if layer == panel then "Panel" else VR.Keyboard
+					if layer == panel then
+						context.worn.Dome = nil
+					end
+					context.worn[name] = numbersOf(before(VRService:GetUserCFrame(Enum.UserCFrame.Head), at.Position):ToObjectSpace(at))
 					context.save()
-				elseif panel then
-					panel.place = heldFrom
+				elseif layer and layer.rest then
+					layer.rest = heldFrom
+				elseif layer then
+					layer.place = heldFrom
 				end
 			end
 		end,
@@ -3546,7 +3610,7 @@ end
 -- One key of the keyboard on the screen. width: in keys. text: what it writes, or says. upper: with Shift
 type KeySpec = { width: number, text: string, upper: string?, does: string?, button: string? }
 type Keycap = { Button: TextButton, Main: TextLabel, Small: TextLabel, Hint: Frame }
-type Keyboard = { Frame: TextButton, Text: TextLabel, Rows: { { Keycap } } }
+type Keyboard = { Frame: TextButton, Mover: TextButton, MoverLine: Frame, Text: TextLabel, Rows: { { Keycap } } }
 
 function Builder.Keyboard(rows: { { KeySpec } }): Keyboard
 	local text = label({ Name = "Text", Size = UDim2.new(1, -Space.Row * 2, 0, Size.KeyText), Position = UDim2.fromOffset(Space.Row, 0), ClipsDescendants = true })
@@ -3606,7 +3670,9 @@ function Builder.Keyboard(rows: { { KeySpec } }): Keyboard
 		Visible = false,
 		ZIndex = 50,
 	}, { corner(1.5), build(Instance.new("UISizeConstraint"), { MaxSize = Vector2.new(Size.Keyboard.X, math.huge) }), text, keys })
-	return { Frame = whole, Text = text, Rows = made }
+	local mover, moverLine = newMover()
+	mover.Position = UDim2.new(0.5, 0, 0.5, Size.Keyboard.Y / 2)
+	return { Frame = whole, Mover = mover, MoverLine = moverLine, Text = text, Rows = made }
 end
 
 -- Marks a favorite. It fits in the margin left of a control. White, so that the emoji keeps its own color.
@@ -6124,7 +6190,10 @@ function Keys.New(context: Context): Keys
 	local typeKey: TypeKey? = nil
 	local function typed(state: Enum.UserInputState, input: InputObject): Enum.ContextActionResult
 		local key, run = input.KeyCode, typeKey
-		if table.find(STICKS, key) and not rested[key] then
+		if table.find(STICKS, key) and context.moving() then -- also while the panel is closed
+			context.push(key, if Config.HasStick(look.IgnoreSticks, key) then Vector3.zero else input.Position)
+			return Enum.ContextActionResult.Sink
+		elseif table.find(STICKS, key) and not rested[key] then
 			rested[key] = input.Position.Magnitude < STICK_REST
 			return Enum.ContextActionResult.Pass
 		elseif not run or not run(key, state, input.Position) then
@@ -6675,6 +6744,7 @@ type Context = {
 	skin: (root: Instance) -> (),
 	put: (object: any, property: string, role: string) -> (),
 	onHover: (object: GuiObject, paint: (hot: boolean) -> ()) -> (),
+	mover: (bar: TextButton, line: Frame, way: string) -> (), -- moves that board when it is held
 	playSound: (effect: string, always: boolean?) -> (),
 	toast: (message: string, level: string?, seconds: number?) -> (),
 }
@@ -6849,7 +6919,7 @@ function Keyboard.New(context: Context): Keyboard
 		context.keys.Type(nil)
 		holdCursor(false)
 		if ui then
-			ui.Frame.Visible = false
+			ui.Frame.Visible, ui.Mover.Visible = false, false
 		end
 		for _, key in all do
 			key.hot = false -- Roblox may not tell that the laser left it
@@ -6948,6 +7018,21 @@ function Keyboard.New(context: Context): Keyboard
 		return nil
 	end
 
+	local function covers(point: Vector3?): boolean
+		local made = ui
+		if not target or not made or not point then
+			return false
+		end
+		return Builder.Covers(made.Frame, point) or (made.Mover.Visible and Builder.Covers(made.Mover, point))
+	end
+	local function over(input: InputObject): boolean
+		local point: Vector3? = input.Position
+		if board.Floats() then
+			point = (board.Aim(VR.Keyboard))
+		end
+		return covers(point)
+	end
+
 	-- --- gamepad ---
 	local function step(to: string)
 		local from = focus
@@ -6996,7 +7081,7 @@ function Keyboard.New(context: Context): Keyboard
 				elseif ended then
 					pressed, pulled = false, false
 				end
-				return aimed ~= nil -- the laser clicks. The game's gun must not
+				return covers((board.Aim(VR.Keyboard))) -- the laser clicks. The game's gun must not
 			elseif name == "ButtonA" then
 				if aimed and begin then
 					pressDown(aimed)
@@ -7047,16 +7132,6 @@ function Keyboard.New(context: Context): Keyboard
 	end
 
 	-- --- opening ---
-	local function covers(point: Vector3?): boolean
-		return target ~= nil and ui ~= nil and point ~= nil and Builder.Covers(ui.Frame, point)
-	end
-	local function over(input: InputObject): boolean
-		local point: Vector3? = input.Position
-		if board.Floats() then
-			point = (board.Aim(VR.Keyboard))
-		end
-		return covers(point)
-	end
 	local function paintHints()
 		for _, key in all do
 			local button = key.spec.button
@@ -7103,6 +7178,7 @@ function Keyboard.New(context: Context): Keyboard
 			end
 			table.insert(rows, line)
 		end
+		context.mover(made.Mover, made.MoverLine, VR.Keyboard)
 		ui = made
 		return made
 	end
@@ -7126,10 +7202,12 @@ function Keyboard.New(context: Context): Keyboard
 		frame.Parent = layer or context.root
 		frame.AnchorPoint = Vector2.new(0.5, if layer then 0.5 else 1)
 		frame.Position = if layer then UDim2.fromScale(0.5, 0.5) else UDim2.new(0.5, 0, 1, -Theme.Size.KeyboardMargin)
+		made.Mover.Parent, made.Mover.Visible = frame.Parent, layer ~= nil
 		if layer then
-			board.Reset(VR.Keyboard) -- in front of where the player looks now
+			board.Again(VR.Keyboard)
 		end
 		context.skin(frame)
+		context.skin(made.Mover)
 		paintHints()
 		paint()
 		paintText()
@@ -7253,6 +7331,7 @@ function Keyboard.New(context: Context): Keyboard
 		Paint = function()
 			if ui then
 				context.skin(ui.Frame) -- in VR it isn't with the rest
+				context.skin(ui.Mover)
 				paintHints()
 			end
 		end,
@@ -11542,7 +11621,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		return gamepad and look.GripMoves and board.Floats()
 	end
 	local gripped: InputObject?, also: InputObject? = nil, nil -- the grips that hold the panel in VR, in that order
-	local movedWay: string? = nil -- they hold a window beside it
+	local movedWay: string? = nil -- they hold a window beside it, or the keyboard
 	local function drawHints()
 		local hints: { Icons.Hint } = {}
 		-- aim: a floating window only listens to it while it is in use, so it is dimmed the rest of the time
@@ -11551,7 +11630,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		end
 		local onPad = pad.Active() or VR.On() -- there is no keyboard in VR, also not while one uses the laser
 		if board.Held() then
-			if gamepad and not look.Dashboard and not ignores(Enum.KeyCode.Thumbstick1) then
+			if gamepad and (not look.Dashboard or movedWay == VR.Keyboard) and not ignores(Enum.KeyCode.Thumbstick1) then
 				hint("Thumbstick1", "Tilt / turn", false)
 			end
 			if gamepad and not ignores(Enum.KeyCode.Thumbstick2) then
@@ -12241,6 +12320,10 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 					on, way = true, side.way
 				end
 			end
+			local typing = board.Aim(VR.Keyboard, hand)
+			if typing and keyboard.Covers(typing) then -- in front of them
+				on, way = true, VR.Keyboard
+			end
 			if not on and floats() and not pad.Active() then
 				return false -- the game's, next to a window
 			elseif not drag then
@@ -12281,6 +12364,31 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		end,
 	})
 
+	local function newMover(mover: TextButton, line: Frame, way: string?)
+		onHover(mover, function(hot)
+			put(line, "BackgroundColor3", if hot then "Accent" else "Muted", Theme.Tween.Hover)
+		end)
+		local pressedAt = -math.huge
+		mover.InputBegan:Connect(function(input)
+			if not isPress(input) then
+				return
+			elseif os.clock() - pressedAt < Theme.DoubleClick then
+				pressedAt = -math.huge
+				if way then
+					board.Reset(way)
+				else
+					board.Home()
+				end
+				return
+			end
+			pressedAt = os.clock()
+			moveBoard(input, nil, way)
+		end)
+		if way == VR.Keyboard then
+			return -- the menu, which has the tip, may be closed
+		end
+		tip(mover, if way then "Hold the trigger to move it. Press twice to put it back beside the menu." else "Hold the trigger to move it. Press twice to put it back in front of you.")
+	end
 	keyboard = Keyboard.New({
 		title = title,
 		shared = shared_,
@@ -12293,6 +12401,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		skin = skin,
 		put = put,
 		onHover = onHover,
+		mover = newMover,
 		playSound = sounds.Play,
 		toast = messages.Toast,
 	})
@@ -12441,28 +12550,6 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 			queueSave()
 			applyLayout()
 		end)
-	end
-	local function newMover(mover: TextButton, line: Frame, way: string?)
-		onHover(mover, function(hot)
-			put(line, "BackgroundColor3", if hot then "Accent" else "Muted", Theme.Tween.Hover)
-		end)
-		local pressedAt = -math.huge
-		mover.InputBegan:Connect(function(input)
-			if not isPress(input) then
-				return
-			elseif os.clock() - pressedAt < Theme.DoubleClick then
-				pressedAt = -math.huge
-				if way then
-					board.Reset(way)
-				else
-					board.Home()
-				end
-				return
-			end
-			pressedAt = os.clock()
-			moveBoard(input, nil, way)
-		end)
-		tip(mover, if way then "Hold the trigger to move it. Press twice to put it back beside the menu." else "Hold the trigger to move it. Press twice to put it back in front of you.")
 	end
 	newMover(shell.Mover, shell.MoverLine)
 	tip(shell.Minimize, "Minimize")
@@ -14245,6 +14332,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 			for _, side in sides() do
 				board.Reset(side.way)
 			end
+			board.Reset(VR.Keyboard)
 		end
 		setSize("Width", defaultLayout.Width)
 		setSize("Height", defaultLayout.Height)

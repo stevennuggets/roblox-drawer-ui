@@ -29,6 +29,7 @@ export type Context = {
 	skin: (root: Instance) -> (),
 	put: (object: any, property: string, role: string) -> (),
 	onHover: (object: GuiObject, paint: (hot: boolean) -> ()) -> (),
+	mover: (bar: TextButton, line: Frame, way: string) -> (), -- moves that board when it is held
 	playSound: (effect: string, always: boolean?) -> (),
 	toast: (message: string, level: string?, seconds: number?) -> (),
 }
@@ -203,7 +204,7 @@ function Keyboard.New(context: Context): Keyboard
 		context.keys.Type(nil)
 		holdCursor(false)
 		if ui then
-			ui.Frame.Visible = false
+			ui.Frame.Visible, ui.Mover.Visible = false, false
 		end
 		for _, key in all do
 			key.hot = false -- Roblox may not tell that the laser left it
@@ -302,6 +303,21 @@ function Keyboard.New(context: Context): Keyboard
 		return nil
 	end
 
+	local function covers(point: Vector3?): boolean
+		local made = ui
+		if not target or not made or not point then
+			return false
+		end
+		return Builder.Covers(made.Frame, point) or (made.Mover.Visible and Builder.Covers(made.Mover, point))
+	end
+	local function over(input: InputObject): boolean
+		local point: Vector3? = input.Position
+		if board.Floats() then
+			point = (board.Aim(VR.Keyboard))
+		end
+		return covers(point)
+	end
+
 	-- --- gamepad ---
 	local function step(to: string)
 		local from = focus
@@ -350,7 +366,7 @@ function Keyboard.New(context: Context): Keyboard
 				elseif ended then
 					pressed, pulled = false, false
 				end
-				return aimed ~= nil -- the laser clicks. The game's gun must not
+				return covers((board.Aim(VR.Keyboard))) -- the laser clicks. The game's gun must not
 			elseif name == "ButtonA" then
 				if aimed and begin then
 					pressDown(aimed)
@@ -401,16 +417,6 @@ function Keyboard.New(context: Context): Keyboard
 	end
 
 	-- --- opening ---
-	local function covers(point: Vector3?): boolean
-		return target ~= nil and ui ~= nil and point ~= nil and Builder.Covers(ui.Frame, point)
-	end
-	local function over(input: InputObject): boolean
-		local point: Vector3? = input.Position
-		if board.Floats() then
-			point = (board.Aim(VR.Keyboard))
-		end
-		return covers(point)
-	end
 	local function paintHints()
 		for _, key in all do
 			local button = key.spec.button
@@ -457,6 +463,7 @@ function Keyboard.New(context: Context): Keyboard
 			end
 			table.insert(rows, line)
 		end
+		context.mover(made.Mover, made.MoverLine, VR.Keyboard)
 		ui = made
 		return made
 	end
@@ -480,10 +487,12 @@ function Keyboard.New(context: Context): Keyboard
 		frame.Parent = layer or context.root
 		frame.AnchorPoint = Vector2.new(0.5, if layer then 0.5 else 1)
 		frame.Position = if layer then UDim2.fromScale(0.5, 0.5) else UDim2.new(0.5, 0, 1, -Theme.Size.KeyboardMargin)
+		made.Mover.Parent, made.Mover.Visible = frame.Parent, layer ~= nil
 		if layer then
-			board.Reset(VR.Keyboard) -- in front of where the player looks now
+			board.Again(VR.Keyboard)
 		end
 		context.skin(frame)
+		context.skin(made.Mover)
 		paintHints()
 		paint()
 		paintText()
@@ -607,6 +616,7 @@ function Keyboard.New(context: Context): Keyboard
 		Paint = function()
 			if ui then
 				context.skin(ui.Frame) -- in VR it isn't with the rest
+				context.skin(ui.Mover)
 				paintHints()
 			end
 		end,

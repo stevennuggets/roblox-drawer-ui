@@ -792,7 +792,7 @@ end
 -- One key of the keyboard on the screen. width: in keys. text: what it writes, or says. upper: with Shift
 export type KeySpec = { width: number, text: string, upper: string?, does: string?, button: string? }
 export type Keycap = { Button: TextButton, Main: TextLabel, Small: TextLabel, Hint: Frame }
-export type Keyboard = { Frame: TextButton, Text: TextLabel, Rows: { { Keycap } } }
+export type Keyboard = { Frame: TextButton, Mover: TextButton, MoverLine: Frame, Text: TextLabel, Rows: { { Keycap } } }
 
 function Builder.Keyboard(rows: { { KeySpec } }): Keyboard
 	local text = label({ Name = "Text", Size = UDim2.new(1, -Space.Row * 2, 0, Size.KeyText), Position = UDim2.fromOffset(Space.Row, 0), ClipsDescendants = true })
@@ -852,7 +852,9 @@ function Builder.Keyboard(rows: { { KeySpec } }): Keyboard
 		Visible = false,
 		ZIndex = 50,
 	}, { corner(1.5), build(Instance.new("UISizeConstraint"), { MaxSize = Vector2.new(Size.Keyboard.X, math.huge) }), text, keys })
-	return { Frame = whole, Text = text, Rows = made }
+	local mover, moverLine = newMover()
+	mover.Position = UDim2.new(0.5, 0, 0.5, Size.Keyboard.Y / 2)
+	return { Frame = whole, Mover = mover, MoverLine = moverLine, Text = text, Rows = made }
 end
 
 -- Marks a favorite. It fits in the margin left of a control. White, so that the emoji keeps its own color.

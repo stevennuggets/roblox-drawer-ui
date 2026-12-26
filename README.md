@@ -3,7 +3,7 @@
 A slide-in settings drawer for Roblox scripts, ported from [userscript-drawer-ui](https://github.com/stevennuggets/userscript-drawer-ui). One file, loaded with `loadstring`.
 
 ```lua
-local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.81.0/dist/DrawerUI.lua"))()
+local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.82.0/dist/DrawerUI.lua"))()
 
 local Window = DrawerUI:CreateWindow({ Title = "My menu", Store = DrawerUI.FileStore("my-menu") })
 local Main = Window:AddTab({ Name = "Main", Icon = "🏠" })
@@ -164,7 +164,7 @@ With a gamepad or in VR, a keyboard laid out like Steam's opens as soon as a tex
 | LB / RB | move the cursor in the text |
 | B | close it. The text stays in the box |
 
-In VR it is on a board of its own below the panel. Point at a key and pull the trigger, or press A. X, Y, B and the left stick press do the same as above. A click next to it closes it.
+In VR it is on a board of its own below the panel, and in front of it: where the two overlap, it comes nearer, and the laser is for the keyboard. Hold the bar below it with the trigger to move it. The sticks tilt it and move it nearer or farther meanwhile, and with "Grips move this menu" on, a grip holds it too while the menu is open. It opens there from then on, in front of the player. Press the bar twice to put it back. Point at a key and pull the trigger, or press A. X, Y, B and the left stick press do the same as above. A click next to it closes it.
 
 A press of A on a slider types its number. On the keyboard, 😀 shows emoji. Paste needs an executor with `getclipboard`: in others, that key is called Clear and empties the text.
 
@@ -494,7 +494,7 @@ My script:
 Every built-in tab, with one control as an example. Fill in the tabs in the middle.
 
 ```lua
-local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.81.0/dist/DrawerUI.lua"))()
+local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.82.0/dist/DrawerUI.lua"))()
 
 local Window = DrawerUI:CreateWindow({
 	Title = "My script", -- unique per script: running it again replaces the window with this title
@@ -637,6 +637,7 @@ Settings saved by the other library aren't read. The user sets them once more, o
 
 A script keeps the version in its loadstring line until you change that line. From 1.6 or older, that line has `main` in it and always loads the newest version: replace it with the template's. When you update, check these:
 
+- **1.82:** none. In VR, the [keyboard](#keyboard) can be moved, and is always in front of the windows.
 - **1.81:** none. New: `DashboardCurve`, how much the windows in VR turn to the player. They do so less than before.
 - **1.80:** none. The panel has its own settings in [VR](#vr). Both start with what was saved before.
 - **1.79:** none. New: in VR with "Dark around this menu", the bar opens apps: tabs with `App = true` in `AddTab`. The first one is `AddExecutorTab`. Also `Code` for `AddTextbox` and `End` for `AddBox`.

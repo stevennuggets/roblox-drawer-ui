@@ -251,7 +251,10 @@ function Keys.New(context: Context): Keys
 	local typeKey: TypeKey? = nil
 	local function typed(state: Enum.UserInputState, input: InputObject): Enum.ContextActionResult
 		local key, run = input.KeyCode, typeKey
-		if table.find(STICKS, key) and not rested[key] then
+		if table.find(STICKS, key) and context.moving() then -- also while the panel is closed
+			context.push(key, if Config.HasStick(look.IgnoreSticks, key) then Vector3.zero else input.Position)
+			return Enum.ContextActionResult.Sink
+		elseif table.find(STICKS, key) and not rested[key] then
 			rested[key] = input.Position.Magnitude < STICK_REST
 			return Enum.ContextActionResult.Pass
 		elseif not run or not run(key, state, input.Position) then
