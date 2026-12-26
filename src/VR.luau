@@ -32,9 +32,9 @@ function VR.Name(button: string): string?
 	return if VR.On() then VR.Names[button] else nil
 end
 
--- The grip of the hand with the laser
-function VR.LaserGrip(): string
-	return if VRService.GuiInputUserCFrame == Enum.UserCFrame.LeftHand then "ButtonL1" else "ButtonR1"
+-- The hand that a grip is of
+function VR.HandOf(grip: Enum.KeyCode): Enum.UserCFrame
+	return if grip == Enum.KeyCode.ButtonL1 then Enum.UserCFrame.LeftHand else Enum.UserCFrame.RightHand
 end
 
 -- The buttons that open the panel. The controllers have no D-pad.
@@ -79,12 +79,14 @@ export type Board = {
 	-- For the overlays that go one of VR.Ways. nil without boards of its own: they are with the panel then
 	Layer: (way: string) -> Frame?,
 	Arrange: (on: boolean) -> (), -- they are being moved: all of them show, for the laser too
-	Aim: (way: string?) -> (Vector3?, number), -- where the laser points at on that board or the panel's, and how far away that is
+	-- Where the laser, or that hand, points at on that board or the panel's, and how far away that is
+	Aim: (way: string?, hand: Enum.UserCFrame?) -> (Vector3?, number),
 	Grip: (way: string) -> string?, -- the button of the hand that can grab that board
 	Grab: (way: string, on: boolean) -> (),
 	Grow: (way: string, by: number) -> (), -- percent. While it is grabbed, one that isn't on a hand or arm comes nearer
 	Reset: (way: string) -> (), -- its place, and its size on a hand or arm
-	Hold: (on: boolean) -> boolean, -- the laser holds all of it, to move it. Then it stays there. Returns whether it was moved
+	-- A hand holds all of it, to move it. Then it stays there. hand: nil for the one with the laser
+	Hold: (on: boolean, hand: Enum.UserCFrame?) -> (),
 	Held: () -> boolean,
 	Push: (stick: Enum.KeyCode, by: Vector3) -> (), -- while it does
 	Home: () -> (), -- in front of the player again, and following when they look away
@@ -192,7 +194,7 @@ function VR.Board(context: Context): Board
 	local panel: Layer? = nil
 	local layers: { [string]: Layer } = {} -- the overlays', by way
 	local arranging = false
-	local held: CFrame? = nil -- where the panel is, from the hand with the laser
+	local held: CFrame? = nil -- where the panel is, from the hand that holds it
 	local heldBy = RIGHT -- that hand
 	local heldFrom = CFrame.identity -- where it was when that began
 	local pushes: { [Enum.KeyCode]: Vector3 } = {}
@@ -230,10 +232,10 @@ function VR.Board(context: Context): Board
 	end))
 
 	-- What the laser points at, and how far away that is. Roblox tells positions on the screen, which there is none of here.
-	local function aim(layer: Layer): (Vector3?, number)
+	local function aim(layer: Layer, by: Enum.UserCFrame?): (Vector3?, number)
 		local place = layer.place
 		if place then
-			local hand = VRService:GetUserCFrame(VRService.GuiInputUserCFrame)
+			local hand = VRService:GetUserCFrame(by or VRService.GuiInputUserCFrame)
 			local from, along = place:PointToObjectSpace(hand.Position), place:VectorToObjectSpace(hand.LookVector)
 			if from.Z > 0 and along.Z < 0 then -- else it points away
 				local far = -from.Z / along.Z
@@ -690,10 +692,10 @@ function VR.Board(context: Context): Board
 			letGo()
 			recall()
 		end,
-		Aim = function(way)
+		Aim = function(way, hand)
 			local layer = if way then layers[way] else panel
 			if layer then
-				return aim(layer)
+				return aim(layer, hand)
 			end
 			return nil, math.huge
 		end,
@@ -736,23 +738,21 @@ function VR.Board(context: Context): Board
 			end
 			context.save()
 		end,
-		Hold = function(on)
+		Hold = function(on, hand)
 			local at = if panel then panel.place else nil
 			if on and at then
 				table.clear(pushes)
-				heldBy = VRService.GuiInputUserCFrame
+				heldBy = hand or VRService.GuiInputUserCFrame
 				held, heldFrom = VRService:GetUserCFrame(heldBy):ToObjectSpace(at), at
 			elseif held then
 				held = nil
 				if at and ((at.Position - heldFrom.Position).Magnitude > MOVED or at.LookVector:Dot(heldFrom.LookVector) < 0.999) then
 					context.worn.Panel = numbersOf(before(VRService:GetUserCFrame(Enum.UserCFrame.Head), at.Position):ToObjectSpace(at))
 					context.save()
-					return true
 				elseif panel then
 					panel.place = heldFrom
 				end
 			end
-			return false
 		end,
 		Held = function()
 			return held ~= nil

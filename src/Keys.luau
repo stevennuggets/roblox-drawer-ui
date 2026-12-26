@@ -29,14 +29,14 @@ export type Second = { does: string, run: () -> () }
 export type Context = {
 	title: string,
 	shared: any, -- one table for every script on this client
-	look: { ToggleKey: string, PadToggle: string, BlockSticks: boolean, IgnoreSticks: boolean },
+	look: { ToggleKey: string, PadToggle: string, BlockSticks: string, IgnoreSticks: string },
 	gamepad: boolean,
 	tabKeys: boolean,
 	pad: Gamepad.Gamepad,
 	arrange: Arrange.Arrange,
-	moving: () -> boolean, -- the laser holds the panel in VR: the sticks tilt it
+	moving: () -> boolean, -- a hand holds the panel in VR: the sticks tilt it
 	push: (stick: Enum.KeyCode, by: Vector3) -> (),
-	grip: (input: InputObject, down: boolean) -> boolean, -- false: the laser isn't on the panel, or it isn't that hand's
+	grip: (input: InputObject, down: boolean) -> boolean, -- in VR. False: it doesn't move the panel
 	scroll: (by: Vector3) -> (), -- how far the right stick is pushed
 	isOpen: () -> boolean,
 	show: (open: boolean) -> (),
@@ -306,17 +306,17 @@ function Keys.New(context: Context): Keys
 		local arranging, moving = context.arrange.Active(), context.moving()
 		local ofStick = isStick or key == Enum.KeyCode.ButtonL3 or key == Enum.KeyCode.ButtonR3
 		-- Arranging and questions need the stick, whatever the settings
-		local ignored = look.IgnoreSticks and not arranging and not context.asking()
+		local ignored = ofStick and Config.HasStick(look.IgnoreSticks, key) and not arranging and not context.asking()
 		if key == Enum.KeyCode.Thumbstick1 then
 			pad.Input(key, false, Vector3.zero) -- until it counts, below: it would go on if a setting changes while it is held
 		elseif key == Enum.KeyCode.Thumbstick2 then
 			context.scroll(Vector3.zero) -- as well
 		end
-		if ofStick and not look.BlockSticks and not arranging and not moving and not context.asking() then
+		if ofStick and not Config.HasStick(look.BlockSticks, key) and not arranging and not moving and not context.asking() then
 			if isStick then
 				rested[key] = input.Position.Magnitude < STICK_REST -- if the setting changes now, the game hears that it is let go
 			end
-			-- Both walk and move over the controls, but not for a game that is played with a floating window next to it
+			-- The left one can walk and move over the controls, but not for a game that is played with a floating window next to it
 			if key == Enum.KeyCode.Thumbstick1 and not ignored and not recording and (pad.Active() or not context.floats()) then
 				if input.Position.Magnitude >= Theme.PadDeadzone then
 					pad.Start()
@@ -358,7 +358,7 @@ function Keys.New(context: Context): Keys
 			return Enum.ContextActionResult.Sink
 		end
 		if moving and isStick then
-			context.push(key, input.Position)
+			context.push(key, if ignored then Vector3.zero else input.Position) -- one that drifts would turn it
 			return Enum.ContextActionResult.Sink
 		end
 		if key == Enum.KeyCode.Thumbstick2 and not ignored and not recording and not context.asking() then

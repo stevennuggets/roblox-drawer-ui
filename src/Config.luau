@@ -4,7 +4,7 @@ local HttpService = game:GetService("HttpService")
 
 local Shades = require("./Shades")
 
-local Config = { Version = "1.69.0" }
+local Config = { Version = "1.70.0" }
 
 local function palette(hex: { [string]: string }): { [string]: Color3 }
 	local colors = {}
@@ -119,7 +119,6 @@ Config.Theme = {
 	SaveDelay = 0.5, -- changes within this many seconds are saved together
 	ResultTime = 1.2, -- how long a button shows how it went
 	DoubleClick = 0.35,
-	GripTap = 0.25, -- longer holds the panel, in VR
 	PadDelay = 0.4, -- a held direction repeats after this
 	PadRepeat = 0.09, -- and then this often
 	PadDeadzone = 0.5,
@@ -452,6 +451,24 @@ end
 
 function Config.CleanBoolean(value: any): boolean?
 	return if type(value) == "boolean" then value else nil
+end
+
+Config.Sticks = { { "None", "Neither" }, { "Left", "Left stick" }, { "Right", "Right stick" }, { "Both", "Both sticks" } }
+function Config.CleanSticks(value: any): string?
+	if type(value) == "boolean" then -- before 1.70 it was both or none
+		return if value then "Both" else "None"
+	end
+	for _, choice in Config.Sticks do
+		if choice[1] == value then
+			return value
+		end
+	end
+	return nil
+end
+-- key: a stick, or the press of one
+function Config.HasStick(sticks: string, key: Enum.KeyCode): boolean
+	local left = key == Enum.KeyCode.Thumbstick1 or key == Enum.KeyCode.ButtonL3
+	return sticks == "Both" or sticks == (if left then "Left" else "Right")
 end
 
 -- step: 0 for any number in between

@@ -346,8 +346,10 @@ export type WindowOptions = {
 	PadToggle: (string | Enum.KeyCode)?, -- gamepad buttons that open and close it, default "DPadDown+ButtonR3"
 	PadFocus: string?, -- "Fill" (default) | "Outline"
 	PadTabs: boolean?,
-	BlockSticks: boolean?, -- default true: the game doesn't get them while the panel is open
-	IgnoreSticks: boolean?, -- default false: they don't move over the panel's controls
+	-- "None" | "Left" | "Right" | "Both", or true and false for both and none
+	BlockSticks: (string | boolean)?, -- default "Both": the game doesn't get them while the panel is open
+	IgnoreSticks: (string | boolean)?, -- default "None": they do nothing in the panel
+	GripMoves: boolean?, -- default true: in VR, holding a grip moves the panel. False: the grips switch tabs
 	-- false: off. Or other sounds, by effect (see Sounds.Effects): { Click = "Pop", Open = 123456789, Tab = "None" }
 	Sounds: (boolean | { [string]: string | number })?,
 	SoundVolume: number?, -- percent, default 50
@@ -495,8 +497,9 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		PadToggle = padToggle,
 		PadFocus = "Fill",
 		PadTabs = false,
-		BlockSticks = true,
-		IgnoreSticks = false,
+		BlockSticks = "Both",
+		IgnoreSticks = "None",
+		GripMoves = true,
 		RunAgain = false,
 	}
 	for _, part in { layout, look } :: { any } do
@@ -505,6 +508,9 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 				part[key] = (options :: any)[key]
 			end
 		end
+	end
+	for _, key in { "BlockSticks", "IgnoreSticks" } do
+		(look :: any)[key] = assert(Config.CleanSticks((look :: any)[key]), `DrawerUI: {key} is None, Left, Right or Both`)
 	end
 	look.BackgroundImage = assert(Images.Clean(look.BackgroundImage), "DrawerUI: BackgroundImage is a Roblox image ID or link, or the name of a .png or .jpg file")
 	assert(table.find(Images.Fits, look.BackgroundImageFit), `DrawerUI: BackgroundImageFit is one of {table.concat(Images.Fits, ", ")}`)
@@ -584,6 +590,9 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 				read.values[flag] = nil
 				read.profiles[read.profile][flag] = value
 			end
+		end
+		for _, flag in { "uiBlockSticks", "uiIgnoreSticks" } do
+			read.values[flag] = Config.CleanSticks(read.values[flag])
 		end
 		return read
 	end
@@ -1346,6 +1355,13 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		local get = if object then seconds[object] else nil
 		return if get then get() else nil
 	end
+	local function ignores(stick: Enum.KeyCode): boolean
+		return Config.HasStick(look.IgnoreSticks, stick)
+	end
+	-- Instead of switching tabs
+	local function gripsMove(): boolean
+		return gamepad and look.GripMoves and board.Floats()
+	end
 	local function drawHints()
 		local hints: { Icons.Hint } = {}
 		-- aim: a floating window only listens to it while it is in use, so it is dimmed the rest of the time
@@ -1354,16 +1370,19 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		end
 		local onPad = pad.Active() or VR.On() -- there is no keyboard in VR, also not while one uses the laser
 		if board.Held() then
-			if gamepad then
+			if gamepad and not ignores(Enum.KeyCode.Thumbstick1) then
 				hint("Thumbstick1", "Tilt / turn", false)
+			end
+			if gamepad and not ignores(Enum.KeyCode.Thumbstick2) then
 				hint("Thumbstick2", "Nearer / farther", false)
 			end
 			drawBar(hints)
 			return
 		end
 		if onPad then
-			if look.IgnoreSticks and VR.On() then -- nothing moves it: those controllers have no D-pad
-				hint("Trigger + drag", "Scroll", true)
+			if ignores(Enum.KeyCode.Thumbstick1) and VR.On() then -- nothing moves it: those controllers have no D-pad
+				local scrolls = not ignores(Enum.KeyCode.Thumbstick2) and Config.HasStick(look.BlockSticks, Enum.KeyCode.Thumbstick2)
+				hint(if scrolls then "Thumbstick2" else "Trigger + drag", "Scroll", true)
 			else
 				hint("DPad", "Move", true)
 			end
@@ -1376,11 +1395,10 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 				hint("ButtonX", "Favorite", true)
 			end
 		end
-		if #tabs > 1 and (onPad or options.TabKeys ~= false) then
+		if gripsMove() then
+			hint("ButtonL1 / ButtonR1", "Hold to move", true)
+		elseif #tabs > 1 and (onPad or options.TabKeys ~= false) then
 			hint(if onPad then "ButtonL1 / ButtonR1" else "Q / E", "Switch tab", true)
-		end
-		if gamepad and board.Floats() then
-			hint(VR.LaserGrip(), "Hold to move", true)
 		end
 		hint(if onPad then "ButtonB" else "Esc", if onPad and messages.Staying() then "Clear message" else "Close", true)
 		if onPad then
@@ -1880,16 +1898,15 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		end)
 	end
 
-	local boardMoved = false
-	local function moveBoard(input: InputObject)
+	local function moveBoard(input: InputObject, hand: Enum.UserCFrame?)
 		startDrag(input, function() end, function()
-			boardMoved = board.Hold(false)
+			board.Hold(false)
 			drawHints()
 		end)
-		board.Hold(true) -- after what startDrag ends
+		board.Hold(true, hand) -- after what startDrag ends
 		drawHints()
 	end
-	local gripped: { key: Enum.KeyCode, input: InputObject, at: number }? = nil
+	local gripped: InputObject? = nil
 
 	keys = Keys.New({
 		title = title,
@@ -1901,26 +1918,29 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		arrange = arrange,
 		moving = board.Held,
 		push = board.Push,
-		-- Held, it moves the panel like the bar below it. A tap still switches tabs.
+		-- Held, it moves the panel like the bar below it
 		grip = function(input, down)
-			local before = gripped
-			if down then
-				local point = if board.Floats() and not drag and input.KeyCode.Name == VR.LaserGrip() then board.Aim() else nil
-				if not point or not (Builder.Covers(drawer, point) or Builder.Covers(shell.Mover, point)) then
+			local by = gripped
+			if not down then
+				if not by or by.KeyCode ~= input.KeyCode then
 					return false
 				end
-				gripped = { key = input.KeyCode, input = input, at = os.clock() }
-				moveBoard(input)
+				gripped = nil
+				if drag and drag.input == by then
+					endDrag()
+				end
 				return true
-			elseif not before or before.key ~= input.KeyCode then
+			elseif not gripsMove() then
 				return false
 			end
-			gripped = nil
-			if drag and drag.input == before.input then
-				endDrag()
-			end
-			if not boardMoved and os.clock() - before.at < Theme.GripTap and not messages.Asking() then
-				stepTab(if before.key == Enum.KeyCode.ButtonL1 then -1 else 1)
+			local hand = VR.HandOf(input.KeyCode)
+			local point = board.Aim(nil, hand)
+			local on = point and (Builder.Covers(drawer, point) or Builder.Covers(shell.Mover, point))
+			if not on and floats() and not pad.Active() then
+				return false -- the game's, next to a window
+			elseif not drag then
+				gripped = input
+				moveBoard(input, hand)
 			end
 			return true
 		end,
@@ -2065,7 +2085,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		moverAt = os.clock()
 		moveBoard(input)
 	end)
-	tip(shell.Mover, "Hold the trigger to move and tilt it. The grip does that anywhere on the panel. Press twice to put it back in front of you.")
+	tip(shell.Mover, "Hold the trigger to move and tilt it. Press twice to put it back in front of you.")
 	tip(shell.Minimize, "Minimize")
 	tip(shell.Fade, "Fade while the mouse is elsewhere")
 	tip(shell.Full, "Fullscreen")

@@ -41,8 +41,9 @@ export type Look = {
 	PadToggle: string, -- gamepad buttons, see Config.CleanPadKey
 	PadFocus: string, -- "Fill" | "Outline"
 	PadTabs: boolean,
-	BlockSticks: boolean,
-	IgnoreSticks: boolean,
+	BlockSticks: string, -- one of Config.Sticks
+	IgnoreSticks: string,
+	GripMoves: boolean,
 	RunAgain: boolean, -- after a teleport, see AutoLoad
 	-- Each style is one of Shades.Styles. From and To are the ends of a gradient; the accent's starts at Accent.
 	AccentStyle: string,
@@ -1052,14 +1053,23 @@ function BuiltinTabs.Settings(
 	add("AddKeybind", "ToggleKey", { Name = "Open / close", Panel = field(look, defaults, "PadToggle", actions.Apply, {}) })
 	if gamepad then
 		add("AddDropdown", "PadFocus", { Name = "Gamepad highlight", Options = { { "Outline", "White outline" }, { "Fill", "Filled with the accent color" } } })
-		add("AddToggle", "PadTabs", { Name = "Gamepad can move onto the tabs", Info = "Off: the D-pad and stick skip the tab bar. The shoulder buttons always switch tabs." })
-		add("AddToggle", "BlockSticks", {
+		add("AddToggle", "PadTabs", { Name = "Gamepad can move onto the tabs", Info = "Off: the D-pad and stick skip the tab bar. The shoulder buttons switch tabs either way, except in VR while the grips move this menu." })
+		add("AddDropdown", "BlockSticks", {
 			Name = "Disable the sticks in the game",
-			Info = "While this menu is open, they don't walk or turn the camera. A game or script that reads the controller directly still gets them.",
+			Options = Config.Sticks,
+			Info = "While this menu is open, the left one doesn't walk and the right one doesn't turn the camera. The right one scrolls here only if it is disabled in the game. A game or script that reads the controller directly still gets them.",
 		})
-		add("AddToggle", "IgnoreSticks", {
+		add("AddDropdown", "IgnoreSticks", {
 			Name = "Disable the sticks in this menu",
-			Info = "They don't move over the controls or scroll. Use the D-pad instead. In VR, use the laser: hold the trigger and drag to scroll.",
+			Options = Config.Sticks,
+			Info = "The left one doesn't move over the controls, for example if it drifts. The right one doesn't scroll. Use the D-pad instead. In VR, use the laser: hold the trigger and drag to scroll.",
+		})
+		add("AddToggle", "GripMoves", {
+			Name = "Grips move this menu",
+			Info = "Hold the grip of either hand to move and tilt it, and click the tabs with the laser. Off: the grips switch tabs.",
+			Hidden = function()
+				return not VR.On() or not look.FloatInVR
+			end,
 		})
 	end
 	add("AddToggle", "FloatInVR", {

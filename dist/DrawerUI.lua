@@ -376,7 +376,7 @@ local Config = (function()
 local HttpService = game:GetService("HttpService")
 
 
-local Config = { Version = "1.69.0" }
+local Config = { Version = "1.70.0" }
 
 local function palette(hex: { [string]: string }): { [string]: Color3 }
 	local colors = {}
@@ -491,7 +491,6 @@ Config.Theme = {
 	SaveDelay = 0.5, -- changes within this many seconds are saved together
 	ResultTime = 1.2, -- how long a button shows how it went
 	DoubleClick = 0.35,
-	GripTap = 0.25, -- longer holds the panel, in VR
 	PadDelay = 0.4, -- a held direction repeats after this
 	PadRepeat = 0.09, -- and then this often
 	PadDeadzone = 0.5,
@@ -826,6 +825,24 @@ function Config.CleanBoolean(value: any): boolean?
 	return if type(value) == "boolean" then value else nil
 end
 
+Config.Sticks = { { "None", "Neither" }, { "Left", "Left stick" }, { "Right", "Right stick" }, { "Both", "Both sticks" } }
+function Config.CleanSticks(value: any): string?
+	if type(value) == "boolean" then -- before 1.70 it was both or none
+		return if value then "Both" else "None"
+	end
+	for _, choice in Config.Sticks do
+		if choice[1] == value then
+			return value
+		end
+	end
+	return nil
+end
+-- key: a stick, or the press of one
+function Config.HasStick(sticks: string, key: Enum.KeyCode): boolean
+	local left = key == Enum.KeyCode.Thumbstick1 or key == Enum.KeyCode.ButtonL3
+	return sticks == "Both" or sticks == (if left then "Left" else "Right")
+end
+
 -- step: 0 for any number in between
 function Config.CleanNumber(value: any, min: number, max: number, step: number): number?
 	if type(value) ~= "number" or value ~= value then
@@ -1123,9 +1140,9 @@ function VR.Name(button: string): string?
 	return if VR.On() then VR.Names[button] else nil
 end
 
--- The grip of the hand with the laser
-function VR.LaserGrip(): string
-	return if VRService.GuiInputUserCFrame == Enum.UserCFrame.LeftHand then "ButtonL1" else "ButtonR1"
+-- The hand that a grip is of
+function VR.HandOf(grip: Enum.KeyCode): Enum.UserCFrame
+	return if grip == Enum.KeyCode.ButtonL1 then Enum.UserCFrame.LeftHand else Enum.UserCFrame.RightHand
 end
 
 -- The buttons that open the panel. The controllers have no D-pad.
@@ -1170,12 +1187,14 @@ type Board = {
 	-- For the overlays that go one of VR.Ways. nil without boards of its own: they are with the panel then
 	Layer: (way: string) -> Frame?,
 	Arrange: (on: boolean) -> (), -- they are being moved: all of them show, for the laser too
-	Aim: (way: string?) -> (Vector3?, number), -- where the laser points at on that board or the panel's, and how far away that is
+	-- Where the laser, or that hand, points at on that board or the panel's, and how far away that is
+	Aim: (way: string?, hand: Enum.UserCFrame?) -> (Vector3?, number),
 	Grip: (way: string) -> string?, -- the button of the hand that can grab that board
 	Grab: (way: string, on: boolean) -> (),
 	Grow: (way: string, by: number) -> (), -- percent. While it is grabbed, one that isn't on a hand or arm comes nearer
 	Reset: (way: string) -> (), -- its place, and its size on a hand or arm
-	Hold: (on: boolean) -> boolean, -- the laser holds all of it, to move it. Then it stays there. Returns whether it was moved
+	-- A hand holds all of it, to move it. Then it stays there. hand: nil for the one with the laser
+	Hold: (on: boolean, hand: Enum.UserCFrame?) -> (),
 	Held: () -> boolean,
 	Push: (stick: Enum.KeyCode, by: Vector3) -> (), -- while it does
 	Home: () -> (), -- in front of the player again, and following when they look away
@@ -1283,7 +1302,7 @@ function VR.Board(context: Context): Board
 	local panel: Layer? = nil
 	local layers: { [string]: Layer } = {} -- the overlays', by way
 	local arranging = false
-	local held: CFrame? = nil -- where the panel is, from the hand with the laser
+	local held: CFrame? = nil -- where the panel is, from the hand that holds it
 	local heldBy = RIGHT -- that hand
 	local heldFrom = CFrame.identity -- where it was when that began
 	local pushes: { [Enum.KeyCode]: Vector3 } = {}
@@ -1321,10 +1340,10 @@ function VR.Board(context: Context): Board
 	end))
 
 	-- What the laser points at, and how far away that is. Roblox tells positions on the screen, which there is none of here.
-	local function aim(layer: Layer): (Vector3?, number)
+	local function aim(layer: Layer, by: Enum.UserCFrame?): (Vector3?, number)
 		local place = layer.place
 		if place then
-			local hand = VRService:GetUserCFrame(VRService.GuiInputUserCFrame)
+			local hand = VRService:GetUserCFrame(by or VRService.GuiInputUserCFrame)
 			local from, along = place:PointToObjectSpace(hand.Position), place:VectorToObjectSpace(hand.LookVector)
 			if from.Z > 0 and along.Z < 0 then -- else it points away
 				local far = -from.Z / along.Z
@@ -1781,10 +1800,10 @@ function VR.Board(context: Context): Board
 			letGo()
 			recall()
 		end,
-		Aim = function(way)
+		Aim = function(way, hand)
 			local layer = if way then layers[way] else panel
 			if layer then
-				return aim(layer)
+				return aim(layer, hand)
 			end
 			return nil, math.huge
 		end,
@@ -1827,23 +1846,21 @@ function VR.Board(context: Context): Board
 			end
 			context.save()
 		end,
-		Hold = function(on)
+		Hold = function(on, hand)
 			local at = if panel then panel.place else nil
 			if on and at then
 				table.clear(pushes)
-				heldBy = VRService.GuiInputUserCFrame
+				heldBy = hand or VRService.GuiInputUserCFrame
 				held, heldFrom = VRService:GetUserCFrame(heldBy):ToObjectSpace(at), at
 			elseif held then
 				held = nil
 				if at and ((at.Position - heldFrom.Position).Magnitude > MOVED or at.LookVector:Dot(heldFrom.LookVector) < 0.999) then
 					context.worn.Panel = numbersOf(before(VRService:GetUserCFrame(Enum.UserCFrame.Head), at.Position):ToObjectSpace(at))
 					context.save()
-					return true
 				elseif panel then
 					panel.place = heldFrom
 				end
 			end
-			return false
 		end,
 		Held = function()
 			return held ~= nil
@@ -5116,14 +5133,14 @@ type Second = { does: string, run: () -> () }
 type Context = {
 	title: string,
 	shared: any, -- one table for every script on this client
-	look: { ToggleKey: string, PadToggle: string, BlockSticks: boolean, IgnoreSticks: boolean },
+	look: { ToggleKey: string, PadToggle: string, BlockSticks: string, IgnoreSticks: string },
 	gamepad: boolean,
 	tabKeys: boolean,
 	pad: Gamepad.Gamepad,
 	arrange: Arrange.Arrange,
-	moving: () -> boolean, -- the laser holds the panel in VR: the sticks tilt it
+	moving: () -> boolean, -- a hand holds the panel in VR: the sticks tilt it
 	push: (stick: Enum.KeyCode, by: Vector3) -> (),
-	grip: (input: InputObject, down: boolean) -> boolean, -- false: the laser isn't on the panel, or it isn't that hand's
+	grip: (input: InputObject, down: boolean) -> boolean, -- in VR. False: it doesn't move the panel
 	scroll: (by: Vector3) -> (), -- how far the right stick is pushed
 	isOpen: () -> boolean,
 	show: (open: boolean) -> (),
@@ -5393,17 +5410,17 @@ function Keys.New(context: Context): Keys
 		local arranging, moving = context.arrange.Active(), context.moving()
 		local ofStick = isStick or key == Enum.KeyCode.ButtonL3 or key == Enum.KeyCode.ButtonR3
 		-- Arranging and questions need the stick, whatever the settings
-		local ignored = look.IgnoreSticks and not arranging and not context.asking()
+		local ignored = ofStick and Config.HasStick(look.IgnoreSticks, key) and not arranging and not context.asking()
 		if key == Enum.KeyCode.Thumbstick1 then
 			pad.Input(key, false, Vector3.zero) -- until it counts, below: it would go on if a setting changes while it is held
 		elseif key == Enum.KeyCode.Thumbstick2 then
 			context.scroll(Vector3.zero) -- as well
 		end
-		if ofStick and not look.BlockSticks and not arranging and not moving and not context.asking() then
+		if ofStick and not Config.HasStick(look.BlockSticks, key) and not arranging and not moving and not context.asking() then
 			if isStick then
 				rested[key] = input.Position.Magnitude < STICK_REST -- if the setting changes now, the game hears that it is let go
 			end
-			-- Both walk and move over the controls, but not for a game that is played with a floating window next to it
+			-- The left one can walk and move over the controls, but not for a game that is played with a floating window next to it
 			if key == Enum.KeyCode.Thumbstick1 and not ignored and not recording and (pad.Active() or not context.floats()) then
 				if input.Position.Magnitude >= Theme.PadDeadzone then
 					pad.Start()
@@ -5445,7 +5462,7 @@ function Keys.New(context: Context): Keys
 			return Enum.ContextActionResult.Sink
 		end
 		if moving and isStick then
-			context.push(key, input.Position)
+			context.push(key, if ignored then Vector3.zero else input.Position) -- one that drifts would turn it
 			return Enum.ContextActionResult.Sink
 		end
 		if key == Enum.KeyCode.Thumbstick2 and not ignored and not recording and not context.asking() then
@@ -7358,8 +7375,9 @@ type Look = {
 	PadToggle: string, -- gamepad buttons, see Config.CleanPadKey
 	PadFocus: string, -- "Fill" | "Outline"
 	PadTabs: boolean,
-	BlockSticks: boolean,
-	IgnoreSticks: boolean,
+	BlockSticks: string, -- one of Config.Sticks
+	IgnoreSticks: string,
+	GripMoves: boolean,
 	RunAgain: boolean, -- after a teleport, see AutoLoad
 	-- Each style is one of Shades.Styles. From and To are the ends of a gradient; the accent's starts at Accent.
 	AccentStyle: string,
@@ -8369,14 +8387,23 @@ function BuiltinTabs.Settings(
 	add("AddKeybind", "ToggleKey", { Name = "Open / close", Panel = field(look, defaults, "PadToggle", actions.Apply, {}) })
 	if gamepad then
 		add("AddDropdown", "PadFocus", { Name = "Gamepad highlight", Options = { { "Outline", "White outline" }, { "Fill", "Filled with the accent color" } } })
-		add("AddToggle", "PadTabs", { Name = "Gamepad can move onto the tabs", Info = "Off: the D-pad and stick skip the tab bar. The shoulder buttons always switch tabs." })
-		add("AddToggle", "BlockSticks", {
+		add("AddToggle", "PadTabs", { Name = "Gamepad can move onto the tabs", Info = "Off: the D-pad and stick skip the tab bar. The shoulder buttons switch tabs either way, except in VR while the grips move this menu." })
+		add("AddDropdown", "BlockSticks", {
 			Name = "Disable the sticks in the game",
-			Info = "While this menu is open, they don't walk or turn the camera. A game or script that reads the controller directly still gets them.",
+			Options = Config.Sticks,
+			Info = "While this menu is open, the left one doesn't walk and the right one doesn't turn the camera. The right one scrolls here only if it is disabled in the game. A game or script that reads the controller directly still gets them.",
 		})
-		add("AddToggle", "IgnoreSticks", {
+		add("AddDropdown", "IgnoreSticks", {
 			Name = "Disable the sticks in this menu",
-			Info = "They don't move over the controls or scroll. Use the D-pad instead. In VR, use the laser: hold the trigger and drag to scroll.",
+			Options = Config.Sticks,
+			Info = "The left one doesn't move over the controls, for example if it drifts. The right one doesn't scroll. Use the D-pad instead. In VR, use the laser: hold the trigger and drag to scroll.",
+		})
+		add("AddToggle", "GripMoves", {
+			Name = "Grips move this menu",
+			Info = "Hold the grip of either hand to move and tilt it, and click the tabs with the laser. Off: the grips switch tabs.",
+			Hidden = function()
+				return not VR.On() or not look.FloatInVR
+			end,
 		})
 	end
 	add("AddToggle", "FloatInVR", {
@@ -8736,8 +8763,10 @@ type WindowOptions = {
 	PadToggle: (string | Enum.KeyCode)?, -- gamepad buttons that open and close it, default "DPadDown+ButtonR3"
 	PadFocus: string?, -- "Fill" (default) | "Outline"
 	PadTabs: boolean?,
-	BlockSticks: boolean?, -- default true: the game doesn't get them while the panel is open
-	IgnoreSticks: boolean?, -- default false: they don't move over the panel's controls
+	-- "None" | "Left" | "Right" | "Both", or true and false for both and none
+	BlockSticks: (string | boolean)?, -- default "Both": the game doesn't get them while the panel is open
+	IgnoreSticks: (string | boolean)?, -- default "None": they do nothing in the panel
+	GripMoves: boolean?, -- default true: in VR, holding a grip moves the panel. False: the grips switch tabs
 	-- false: off. Or other sounds, by effect (see Sounds.Effects): { Click = "Pop", Open = 123456789, Tab = "None" }
 	Sounds: (boolean | { [string]: string | number })?,
 	SoundVolume: number?, -- percent, default 50
@@ -8885,8 +8914,9 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		PadToggle = padToggle,
 		PadFocus = "Fill",
 		PadTabs = false,
-		BlockSticks = true,
-		IgnoreSticks = false,
+		BlockSticks = "Both",
+		IgnoreSticks = "None",
+		GripMoves = true,
 		RunAgain = false,
 	}
 	for _, part in { layout, look } :: { any } do
@@ -8895,6 +8925,9 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 				part[key] = (options :: any)[key]
 			end
 		end
+	end
+	for _, key in { "BlockSticks", "IgnoreSticks" } do
+		(look :: any)[key] = assert(Config.CleanSticks((look :: any)[key]), `DrawerUI: {key} is None, Left, Right or Both`)
 	end
 	look.BackgroundImage = assert(Images.Clean(look.BackgroundImage), "DrawerUI: BackgroundImage is a Roblox image ID or link, or the name of a .png or .jpg file")
 	assert(table.find(Images.Fits, look.BackgroundImageFit), `DrawerUI: BackgroundImageFit is one of {table.concat(Images.Fits, ", ")}`)
@@ -8974,6 +9007,9 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 				read.values[flag] = nil
 				read.profiles[read.profile][flag] = value
 			end
+		end
+		for _, flag in { "uiBlockSticks", "uiIgnoreSticks" } do
+			read.values[flag] = Config.CleanSticks(read.values[flag])
 		end
 		return read
 	end
@@ -9736,6 +9772,13 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		local get = if object then seconds[object] else nil
 		return if get then get() else nil
 	end
+	local function ignores(stick: Enum.KeyCode): boolean
+		return Config.HasStick(look.IgnoreSticks, stick)
+	end
+	-- Instead of switching tabs
+	local function gripsMove(): boolean
+		return gamepad and look.GripMoves and board.Floats()
+	end
 	local function drawHints()
 		local hints: { Icons.Hint } = {}
 		-- aim: a floating window only listens to it while it is in use, so it is dimmed the rest of the time
@@ -9744,16 +9787,19 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		end
 		local onPad = pad.Active() or VR.On() -- there is no keyboard in VR, also not while one uses the laser
 		if board.Held() then
-			if gamepad then
+			if gamepad and not ignores(Enum.KeyCode.Thumbstick1) then
 				hint("Thumbstick1", "Tilt / turn", false)
+			end
+			if gamepad and not ignores(Enum.KeyCode.Thumbstick2) then
 				hint("Thumbstick2", "Nearer / farther", false)
 			end
 			drawBar(hints)
 			return
 		end
 		if onPad then
-			if look.IgnoreSticks and VR.On() then -- nothing moves it: those controllers have no D-pad
-				hint("Trigger + drag", "Scroll", true)
+			if ignores(Enum.KeyCode.Thumbstick1) and VR.On() then -- nothing moves it: those controllers have no D-pad
+				local scrolls = not ignores(Enum.KeyCode.Thumbstick2) and Config.HasStick(look.BlockSticks, Enum.KeyCode.Thumbstick2)
+				hint(if scrolls then "Thumbstick2" else "Trigger + drag", "Scroll", true)
 			else
 				hint("DPad", "Move", true)
 			end
@@ -9766,11 +9812,10 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 				hint("ButtonX", "Favorite", true)
 			end
 		end
-		if #tabs > 1 and (onPad or options.TabKeys ~= false) then
+		if gripsMove() then
+			hint("ButtonL1 / ButtonR1", "Hold to move", true)
+		elseif #tabs > 1 and (onPad or options.TabKeys ~= false) then
 			hint(if onPad then "ButtonL1 / ButtonR1" else "Q / E", "Switch tab", true)
-		end
-		if gamepad and board.Floats() then
-			hint(VR.LaserGrip(), "Hold to move", true)
 		end
 		hint(if onPad then "ButtonB" else "Esc", if onPad and messages.Staying() then "Clear message" else "Close", true)
 		if onPad then
@@ -10270,16 +10315,15 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		end)
 	end
 
-	local boardMoved = false
-	local function moveBoard(input: InputObject)
+	local function moveBoard(input: InputObject, hand: Enum.UserCFrame?)
 		startDrag(input, function() end, function()
-			boardMoved = board.Hold(false)
+			board.Hold(false)
 			drawHints()
 		end)
-		board.Hold(true) -- after what startDrag ends
+		board.Hold(true, hand) -- after what startDrag ends
 		drawHints()
 	end
-	local gripped: { key: Enum.KeyCode, input: InputObject, at: number }? = nil
+	local gripped: InputObject? = nil
 
 	keys = Keys.New({
 		title = title,
@@ -10291,26 +10335,29 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		arrange = arrange,
 		moving = board.Held,
 		push = board.Push,
-		-- Held, it moves the panel like the bar below it. A tap still switches tabs.
+		-- Held, it moves the panel like the bar below it
 		grip = function(input, down)
-			local before = gripped
-			if down then
-				local point = if board.Floats() and not drag and input.KeyCode.Name == VR.LaserGrip() then board.Aim() else nil
-				if not point or not (Builder.Covers(drawer, point) or Builder.Covers(shell.Mover, point)) then
+			local by = gripped
+			if not down then
+				if not by or by.KeyCode ~= input.KeyCode then
 					return false
 				end
-				gripped = { key = input.KeyCode, input = input, at = os.clock() }
-				moveBoard(input)
+				gripped = nil
+				if drag and drag.input == by then
+					endDrag()
+				end
 				return true
-			elseif not before or before.key ~= input.KeyCode then
+			elseif not gripsMove() then
 				return false
 			end
-			gripped = nil
-			if drag and drag.input == before.input then
-				endDrag()
-			end
-			if not boardMoved and os.clock() - before.at < Theme.GripTap and not messages.Asking() then
-				stepTab(if before.key == Enum.KeyCode.ButtonL1 then -1 else 1)
+			local hand = VR.HandOf(input.KeyCode)
+			local point = board.Aim(nil, hand)
+			local on = point and (Builder.Covers(drawer, point) or Builder.Covers(shell.Mover, point))
+			if not on and floats() and not pad.Active() then
+				return false -- the game's, next to a window
+			elseif not drag then
+				gripped = input
+				moveBoard(input, hand)
 			end
 			return true
 		end,
@@ -10455,7 +10502,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		moverAt = os.clock()
 		moveBoard(input)
 	end)
-	tip(shell.Mover, "Hold the trigger to move and tilt it. The grip does that anywhere on the panel. Press twice to put it back in front of you.")
+	tip(shell.Mover, "Hold the trigger to move and tilt it. Press twice to put it back in front of you.")
 	tip(shell.Minimize, "Minimize")
 	tip(shell.Fade, "Fade while the mouse is elsewhere")
 	tip(shell.Full, "Fullscreen")
