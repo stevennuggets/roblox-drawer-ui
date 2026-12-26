@@ -703,13 +703,20 @@ function Builder.Covers(object: GuiObject, point: Vector3): boolean
 end
 
 -- The bar below the menu in VR, see Dashboard.luau
-export type Dashboard = { Frame: TextButton, Time: TextLabel, Date: TextLabel, Close: TextButton }
+export type Dashboard = { Frame: TextButton, Time: TextLabel, Date: TextLabel, Close: TextButton, Apps: Frame }
 
 function Builder.Dashboard(): Dashboard
 	local time = label({ Name = "Time", Size = UDim2.new(1, 0, 0.6, 0), Font = Theme.FontBold, TextSize = Theme.TextSize.Clock, TextYAlignment = Enum.TextYAlignment.Bottom })
 	local date = label({ Name = "Date", Size = UDim2.new(1, 0, 0.4, 0), Position = UDim2.fromScale(0, 0.6), TextColor3 = "Muted", TextSize = Theme.TextSize.Small, TextYAlignment = Enum.TextYAlignment.Top })
 	local close = windowButton("Close", "×")
 	close.AnchorPoint, close.Position = Vector2.new(1, 0.5), UDim2.fromScale(1, 0.5)
+	local apps = frame({ Name = "Apps", Size = UDim2.fromScale(1, 1) }, {
+		list(Space.Small, {
+			FillDirection = Enum.FillDirection.Horizontal,
+			HorizontalAlignment = Enum.HorizontalAlignment.Center,
+			VerticalAlignment = Enum.VerticalAlignment.Center,
+		}),
+	})
 	-- A button, so that a click on it doesn't reach what is behind it
 	local whole = button({
 		Name = "Dashboard",
@@ -718,25 +725,55 @@ function Builder.Dashboard(): Dashboard
 		Size = UDim2.fromOffset(Size.Dashboard.X, Size.Dashboard.Y),
 		BackgroundTransparency = 0,
 		BackgroundColor3 = "Background",
-	}, { corner(4), border(), padding(Space.Small, Space.Row * 2), time, date, close })
-	return { Frame = whole, Time = time, Date = date, Close = close }
+	}, { corner(4), border(), padding(Space.Small, Space.Row * 2), time, date, close, apps })
+	return { Frame = whole, Time = time, Date = date, Close = close, Apps = apps }
+end
+
+-- Opens an app, on that bar. It gets wider with them.
+function Builder.App(bar: Dashboard, name: string, icon: string): TextButton
+	local app = button({
+		Name = name,
+		Text = name,
+		Size = UDim2.fromOffset(Size.App.X, Size.App.Y),
+		BackgroundTransparency = 0,
+		BackgroundColor3 = "Card",
+		TextColor3 = "Muted",
+		TextSize = Theme.TextSize.Small,
+		TextXAlignment = Enum.TextXAlignment.Center,
+		TextYAlignment = Enum.TextYAlignment.Bottom,
+		TextTruncate = Enum.TextTruncate.AtEnd,
+	}, {
+		corner(),
+		padding(Space.Tiny, Space.Tiny),
+		label({ Name = "Icon", Text = icon, Size = UDim2.new(1, 0, 1, -Theme.TextSize.Small), TextSize = Theme.TextSize.Clock, TextXAlignment = Enum.TextXAlignment.Center }),
+	})
+	app.Parent = bar.Apps
+	local count = 0
+	for _, child in bar.Apps:GetChildren() do
+		count += if child:IsA("TextButton") then 1 else 0
+	end
+	local wide = 2 * (Size.DashboardEnds + Space.Row * 2) + count * (Size.App.X + Space.Small)
+	bar.Frame.Size = UDim2.fromOffset(math.max(Size.Dashboard.X, wide), Size.Dashboard.Y)
+	return app
 end
 
 -- A window beside the menu in VR, for one more tab
-export type Side = { Frame: TextButton, Scale: UIScale, Title: TextLabel, List: ScrollingFrame, Mover: TextButton, MoverLine: Frame }
+export type Side = { Frame: TextButton, Scale: UIScale, Title: TextLabel, Close: TextButton, List: ScrollingFrame, Mover: TextButton, MoverLine: Frame }
 
 function Builder.Side(): Side
 	local title = label({
 		Name = "Title",
 		AnchorPoint = Vector2.new(0.5, 0),
 		Position = UDim2.fromScale(0.5, 0),
-		Size = UDim2.new(1, -Space.Page * 2, 1, 0),
+		Size = UDim2.new(1, -(Size.CloseButton + Space.Page * 2) * 2, 1, 0),
 		Font = Theme.FontBold,
 		TextSize = Theme.TextSize.Title,
 		TextXAlignment = Enum.TextXAlignment.Center,
 		TextTruncate = Enum.TextTruncate.AtEnd,
 		Text = "",
 	})
+	local close = windowButton("Close", "×")
+	close.AnchorPoint, close.Position, close.Visible = Vector2.new(1, 0.5), UDim2.new(1, -Space.Page, 0.5, 0), false
 	local cards = scroller("List", { padding(Space.Page, Space.Page), list(Space.Small) })
 	cards.Position, cards.Size = UDim2.fromOffset(0, Size.Header), UDim2.new(1, 0, 1, -Size.Header)
 	local scale = Instance.new("UIScale")
@@ -747,9 +784,9 @@ function Builder.Side(): Side
 		BackgroundTransparency = 0,
 		BackgroundColor3 = "Background",
 		ClipsDescendants = true,
-	}, { corner(), border(), scale, frame({ Name = "Header", Size = UDim2.new(1, 0, 0, Size.Header) }, { title }), cards })
+	}, { corner(), border(), scale, frame({ Name = "Header", Size = UDim2.new(1, 0, 0, Size.Header) }, { title, close }), cards })
 	local mover, moverLine = newMover()
-	return { Frame = whole, Scale = scale, Title = title, List = cards, Mover = mover, MoverLine = moverLine }
+	return { Frame = whole, Scale = scale, Title = title, Close = close, List = cards, Mover = mover, MoverLine = moverLine }
 end
 
 -- One key of the keyboard on the screen. width: in keys. text: what it writes, or says. upper: with Shift

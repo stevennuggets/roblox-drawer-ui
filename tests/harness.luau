@@ -234,7 +234,11 @@ env = {
 		HttpGet = function() return library end,
 	},
 	workspace = { CurrentCamera = camera },
-	loadstring = function(source) return luau.load(source, { environment = env }) end,
+	loadstring = function(source)
+		local ok, result = pcall(luau.load, source, { environment = env })
+		if ok then return result end
+		return nil, tostring(result)
+	end,
 	Instance = { new = newInstance },
 	Enum = Enum, UDim = roblox.UDim, UDim2 = roblox.UDim2, Vector2 = roblox.Vector2, Vector3 = roblox.Vector3, CFrame = roblox.CFrame, Color3 = roblox.Color3, ColorSequence = roblox.ColorSequence, ColorSequenceKeypoint = roblox.ColorSequenceKeypoint, NumberRange = roblox.NumberRange, NumberSequence = roblox.NumberSequence, NumberSequenceKeypoint = roblox.NumberSequenceKeypoint,
 	typeof = roblox.typeof or typeof,
@@ -259,7 +263,11 @@ env = {
 	readfile = function(path) return files[path] end,
 	writefile = function(path, text) files[path] = text end,
 	setclipboard = function(text) env.clipboard = text end,
-	print = function(...) table.insert(printed, table.concat({ ... }, " ")) end,
+	print = function(...)
+		local parts = table.pack(...)
+		for index = 1, parts.n do parts[index] = tostring(parts[index]) end
+		table.insert(printed, table.concat(parts, " "))
+	end,
 	warn = function(message) error("unexpected warning: " .. message) end,
 }
 local function run(file) luau.load(fs.readFile(file), { environment = env })() task.wait(0.05) end

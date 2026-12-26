@@ -131,6 +131,7 @@ export type TextboxOptions = {
 	Placeholder: string?,
 	MaxLength: number?,
 	Rows: number?, -- a bigger box with several lines
+	Code: boolean?, -- in a font where all characters are as wide
 	Live: boolean?, -- false: applies on Enter or when the box is left, not on every key
 	Default: string?,
 	Flag: string?,
@@ -196,7 +197,8 @@ export type ButtonOptions = {
 	Hidden: Gate?,
 	Info: string?,
 }
-export type BoxOptions = { Name: string, Text: string | () -> string, Disabled: Gate?, Hidden: Gate?, Info: string? }
+-- End: when the text gets longer, it scrolls to its end
+export type BoxOptions = { Name: string, Text: string | () -> string, End: boolean?, Disabled: Gate?, Hidden: Gate?, Info: string? }
 export type Common = { Disabled: Gate?, Hidden: Gate?, Info: string? }
 -- Open: starts unfolded; after that the saved state decides
 export type GroupOptions = { Name: string, Open: boolean?, Disabled: Gate?, Hidden: Gate?, Info: string? }
@@ -226,6 +228,7 @@ export type TabOptions = {
 	Icon: string?,
 	Open: boolean?,
 	Side: string?, -- "Left" | "Right": in VR, with Dashboard on, it has a window of its own beside the menu. Else it is a tab like the others
+	App: boolean?, -- there, it is opened with a button on the bar below the menu. Else it is a tab like the others
 }
 -- Controls added to the window itself go above the tabs' own
 export type Window = Controls & {
@@ -237,6 +240,7 @@ export type Window = Controls & {
 	AddSoundsTab: (self: any) -> (), -- pick the sound of each effect
 	AddSettingsTab: (self: any) -> (), -- theme, size, sounds on or off, key, reset
 	AddOverlaysTab: (self: any) -> (), -- show and pin each overlay
+	AddExecutorTab: (self: any) -> (), -- an app that runs the code one types, or saved scripts
 	AddLogsTab: (self: any) -> (), -- what Log wrote, with a filter
 	AddOverlay: (self: any, options: Overlays.Options) -> (), -- a small window over the game
 	AddPerformanceOverlay: (self: any, options: Overlays.First?) -> (), -- FPS, frame times, memory
@@ -2372,6 +2376,18 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 			show(false)
 		end)
 	end
+	local paintApps: { () -> () } = {}
+	local function launch(app: string)
+		if dashboard then
+			dashboard.Launch(app)
+		end
+		saved.full, saved.minimized = false, false -- else there are no windows beside it
+		queueSave()
+		applyLayout()
+		for _, paint in paintApps do
+			paint()
+		end
+	end
 	local besides = Dashboard.New({
 		look = look,
 		board = board,
@@ -2385,6 +2401,13 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 	})
 	dashboard = besides
 	for _, side in besides.Sides do
+		windowButton(side.ui.Close, function()
+			return false
+		end, function()
+			if side.tab then
+				launch(side.tab)
+			end
+		end)
 		newMover(side.ui.Mover, side.ui.MoverLine, side.way)
 	end
 	handle.Activated:Connect(function()
@@ -3555,6 +3578,9 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 
 			AddTextbox = function(_: any, o: TextboxOptions)
 				local ui = Builder.Textbox(o.Name, o.Placeholder, o.Rows or 1)
+				if o.Code then
+					ui.Box.Font = Theme.FontMono
+				end
 				mount(ui.Row, o)
 				local element = bind(o.Name, o.Default or "", o.Flag, o.Callback, function(raw: any): string?
 					return Config.CleanText(raw, o.MaxLength)
@@ -3685,6 +3711,11 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 				end
 				ui.Text:GetPropertyChangedSignal("AbsoluteSize"):Connect(fit)
 				fit()
+				if o.End then
+					ui.List:GetPropertyChangedSignal("AbsoluteCanvasSize"):Connect(function()
+						ui.List.CanvasPosition = Vector2.new(0, ui.List.AbsoluteCanvasSize.Y)
+					end)
+				end
 				pad.Add({ object = ui.List, scroll = ui.List })
 			end,
 
@@ -3760,13 +3791,23 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		return slot
 	end, "", top.fold)
 
+	local function firstLetter(name: string): string
+		return string.sub(name, 1, utf8.offset(name, 2) :: number - 1)
+	end
 	local function addTab(_: any, tabOptions: TabOptions): Tab
 		local name, icon = tabOptions.Name, tabOptions.Icon
 		for _, other in tabs do
 			assert(other.name ~= name, `DrawerUI: there is already a tab called "{name}"`)
 		end
-		if tabOptions.Side and dashboard then
-			dashboard.Use(tabOptions.Side, name)
+		if tabOptions.App then
+			local app = besides.AddApp(name, icon or firstLetter(name))
+			table.insert(paintApps, windowButton(app, function()
+				return besides.IsOpen(name)
+			end, function()
+				launch(name)
+			end))
+		elseif tabOptions.Side then
+			besides.Use(tabOptions.Side, name)
 		end
 		local built = Builder.Tab(name)
 		local ui = built.Section
@@ -3831,7 +3872,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		end
 		local function layoutTab(tabSize: Vector2, showName: boolean)
 			local size, side = Theme.Size, layout.Tabs
-			local letter = icon or string.sub(name, 1, utf8.offset(name, 2) :: number - 1)
+			local letter = icon or firstLetter(name)
 			built.Button.Size = UDim2.fromOffset(tabSize.X, tabSize.Y)
 			local picture = icons.Tab(name, icon)
 			built.Button.Text = if picture then "" elseif showName then (if icon then `{icon} {name}` else name) else letter
@@ -3955,6 +3996,13 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 				return favorites.Any()
 			end,
 		})
+	end
+	window.AddExecutorTab = function()
+		BuiltinTabs.Executor(addTab(nil, { Name = "Executor", Icon = "⌨", App = true }), function()
+			if not destroyed then -- what it runs can go on after that
+				refresh()
+			end
+		end, messages.Toast)
 	end
 	window.AddLogsTab = function()
 		addTab(nil, { Name = "Logs", Icon = "📜" }):AddLog()

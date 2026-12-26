@@ -4,7 +4,7 @@ local HttpService = game:GetService("HttpService")
 
 local Shades = require("./Shades")
 
-local Config = { Version = "1.78.0" }
+local Config = { Version = "1.79.0" }
 
 local function palette(hex: { [string]: string }): { [string]: Color3 }
 	local colors = {}
@@ -100,6 +100,8 @@ Config.Theme = {
 		Keyboard = Vector2.new(960, 356), -- on the screen: at most as wide
 		KeyboardMargin = 16,
 		Dashboard = Vector2.new(640, 72),
+		App = Vector2.new(84, 56), -- on that bar
+		DashboardEnds = 150, -- for the time, and as much on the other side
 		KeyText = 44, -- the line with what was typed
 		KeyGap = 4,
 		Snap = 8, -- an overlay jumps to an edge from this close
@@ -184,6 +186,7 @@ local FOLDER = "DrawerUI"
 Config.SoundFolder = `{FOLDER}/sounds`
 Config.ImageFolder = `{FOLDER}/images`
 Config.IconFolder = `{FOLDER}/icons`
+Config.ScriptFolder = `{FOLDER}/scripts`
 Config.Source = `https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v{Config.Version}` -- this version's files
 
 -- One by one: not every executor makes the outer ones too
@@ -242,6 +245,7 @@ end
 local function fileName(name: string): string
 	return (string.gsub(name, '[<>:"/\\|?*%c]', "_")) -- what Windows doesn't allow in one
 end
+Config.FileName = fileName
 
 -- Where the Profiles tab exports to and imports from
 function Config.ExportPath(title: string): string

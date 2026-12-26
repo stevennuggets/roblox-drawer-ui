@@ -3,7 +3,7 @@
 A slide-in settings drawer for Roblox scripts, ported from [userscript-drawer-ui](https://github.com/stevennuggets/userscript-drawer-ui). One file, loaded with `loadstring`.
 
 ```lua
-local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.78.0/dist/DrawerUI.lua"))()
+local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.79.0/dist/DrawerUI.lua"))()
 
 local Window = DrawerUI:CreateWindow({ Title = "My menu", Store = DrawerUI.FileStore("my-menu") })
 local Main = Window:AddTab({ Name = "Main", Icon = "🏠" })
@@ -105,8 +105,8 @@ These are first-run values, which the user can change in the built-in tabs:
 
 Methods:
 
-- `AddTab({ Name, Icon, Open, Side })`: `Open = true` starts the section expanded when `Pages` is off. `Side = "Left"` or `"Right"` gives it a window of its own in [VR](#vr)
-- `AddFavoritesTab()`, `AddLayoutTab()`, `AddOverlaysTab()`, `AddLogsTab()`, `AddProfilesTab()`, `AddSoundsTab()`, `AddSettingsTab()`
+- `AddTab({ Name, Icon, Open, Side, App })`: `Open = true` starts the section expanded when `Pages` is off. `Side = "Left"` or `"Right"` gives it a window of its own in [VR](#vr), `App = true` makes it an app of the launcher there
+- `AddFavoritesTab()`, `AddLayoutTab()`, `AddOverlaysTab()`, `AddLogsTab()`, `AddProfilesTab()`, `AddSoundsTab()`, `AddSettingsTab()`, `AddExecutorTab()`
 - every `Add…` from [Controls](#controls): on the window itself, the control goes above the tabs' own
 - `Open()`, `Close()`, `Toggle()`, `IsOpen()`, `Destroy()`
 - `Confirm(question)`: asks in the panel's style, waits, and returns `true` or `false`. A closed panel opens for it and closes again.
@@ -124,6 +124,7 @@ Methods:
 Call `AddFavoritesTab` before your own tabs and the other built-in tabs last:
 
 - **Favorites:** the controls the user gave a star, all in one place. With this tab, a ⭐ shows at the left edge of the control, row or group the mouse is on. A click on it adds it, and another one removes it. With a gamepad, that is X. A group comes along with everything in it. While the Favorites tab shows, they are in there instead of in their own tab, also when all sections show at once. They are saved by tab, group and name, so renaming one of those loses the star. "Reset everything to defaults" clears them.
+- **Executor:** a box to write code in, "Run", and what that code prints. Code can be saved under a name, and the scripts in the `DrawerUI/scripts` folder of the executor's workspace can be run, changed and deleted. In [VR](#vr) it is an app.
 - **Logs:** what `Window:Log` wrote, and what went wrong: warnings and errors shown with `Window:Toast`, errors in the functions you give the library (`Callback`, `Pressed`, `Text` and so on), and settings that couldn't be loaded or saved. With a filter, copy and clear.
 - **Overlays:** a switch for all of them, with a shortcut for keyboard and gamepad, switches to show and pin each overlay, snapping, and one set of controls for the look of all of them, or of the one you pick: text, text outline, background, outline and size. A look can be saved under a name, and used in every script. For the performance overlay also what it shows.
 - **Layout:** drawer or floating window, edge, tab bar side, tab sizes and names, one page per tab or one long list, pane sizes, width and height, faded opacity.
@@ -207,6 +208,16 @@ Map:AddToggle({ Name = "Show players", Flag = "mapPlayers", Default = true })
 ```
 
 It takes the same controls as any tab. Without a headset, with "Dark around this menu" off, or in full screen, it is a tab in the panel like the others. The laser works on all of the windows, the highlight of a gamepad only on the panel. They are as large as the panel.
+
+The bar is also a launcher. A tab with `App = true` isn't in the panel then, but has a button on the bar. That opens it in a window beside the panel, and closes it again:
+
+```lua
+Window:AddExecutorTab() -- the first app: write code and run it
+local Radio = Window:AddTab({ Name = "Radio", Icon = "🔊", App = true })
+Radio:AddSlider({ Name = "Volume", Flag = "radioVolume", Min = 0, Max = 100, Default = 50 })
+```
+
+Two windows fit beside the panel. One more app takes the place of the one opened first, or of a tab with a `Side`, which is in the panel until that app is closed. Everywhere else, apps are tabs like the others.
 
 The windows are on a dome around the player, all as far away and turned to them. Each one moves by itself, with a grip or with the trigger on the bar below it, and snaps to the others: beside, above or below them. Meanwhile, the right stick makes the dome smaller or larger. They stay there the next time too. Pressing the bar below one twice puts it back beside the panel, "Reset position" in the Layout tab does so for all.
 
@@ -339,13 +350,13 @@ The built-in sounds are `Click`, `Soft click`, `Bright click`, `Metal click`, `S
 | `AddRangeSlider` | a slider with two ends. Its value is a list, `{ low, high }`. `Min`, `Max`, `Default` (`{ 20, 80 }`; all of it if left out), `Increment`, `Suffix`, `Format`, `Live` |
 | `AddDropdown` | `Options`, `Default`, `Placeholder` (adds a first choice whose value is `""`) |
 | `AddMultiDropdown` | `Options`, `Default` (a list) |
-| `AddTextbox` | `Default`, `Placeholder`, `MaxLength`, `Rows` (several lines), `Live` (`false`: applies on Enter or when left) |
+| `AddTextbox` | `Default`, `Placeholder`, `MaxLength`, `Rows` (several lines), `Live` (`false`: applies on Enter or when left), `Code` (`true`: in a font where all characters are as wide) |
 | `AddColorPicker` | `Default` (a `Color3`) |
 | `AddPalette` | `Default` (a list of `Color3`), `Max` (12) |
 | `AddKeybind` | `Default` (an `Enum.KeyCode`, `Enum.UserInputType.MouseButton2`, or text like `"Alt+Shift+T"`, `"MouseButton2"` or `"None"`), `Pad` (gamepad buttons that do the same, such as `"ButtonL2"` or `"ButtonL1+ButtonX"`; `"None"` if left out), `Pressed` and `Released` (run when it goes down and up). Its value is the text. `:IsHeld()` tells whether it is down now, on either. The box shows and sets the gamepad's buttons while the panel is used with a gamepad, else the key. To set the left mouse button, click the box, then click it again. The buttons are saved as `<Flag>.pad`. A key without Shift, Ctrl or Alt also works while one of those is held. |
 | `AddSound` | `Default` (a name from the [built-in sounds](#sounds-of-your-script), a Roblox sound ID, or a file in `DrawerUI/sounds`; `"Ping"` if left out), `Volume` (percent, 0 to 200; 100 if left out). `:Play()` plays it, unless it is greyed out. Its value is what the user picked, or `""` for the default. The volume is saved as `<Flag>.volume`. |
 | `AddButton` | `Callback` (may yield: shows a spinner, then ✅ or ❌), `Progress` (`true`: a bar and a percentage instead of the spinner; `Callback` gets a function that sets them, from 0 to 1), `Confirm` (a question to answer first) |
-| `AddBox` | `Text`: a dark box for longer text, or a function returning it |
+| `AddBox` | `Text`: a dark box for longer text, or a function returning it. `End = true`: scrolls to its end when it gets longer |
 | `AddLabel(text, options)` | text, or a function returning it |
 | `AddLog()` | the log viewer, if you want it outside its own tab |
 | `AddRow(options)` | returns a row; controls added to it go side by side, and wrap when it is too narrow |
@@ -481,7 +492,7 @@ My script:
 Every built-in tab, with one control as an example. Fill in the tabs in the middle.
 
 ```lua
-local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.78.0/dist/DrawerUI.lua"))()
+local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.79.0/dist/DrawerUI.lua"))()
 
 local Window = DrawerUI:CreateWindow({
 	Title = "My script", -- unique per script: running it again replaces the window with this title
@@ -583,6 +594,7 @@ Mode:SetOptions({ "c", "d" }) -- change a dropdown's options later
 - Use `Disabled` for what the user can turn on again nearby, and `Hidden` for what makes no sense right now, such as the options of a mode that isn't picked.
 - Keep `Text`, `Disabled`, `Hidden` and `Format` functions quick and without waiting. They run after every change, and an overlay's text also once a second.
 - A button's `Callback` may wait or error: the button shows a spinner, and an error goes to a toast and the log. Errors in the other functions you give the library go to the log. So does a toast with the level `Warn` or `Error`: don't also write it with `Window:Log`. An error in the script's own loops and connections isn't noticed: catch it there with `pcall`, and show it with `Window:Toast(message, "Error")`. If a button's `Callback` takes several seconds and its steps can be counted, set `Progress = true` and call `progress(done / total)` after each step.
+- Add `AddExecutorTab`, `App` and `Side` only if the user asks for them.
 - Don't use a textbox for passwords or keys: values are saved as plain text.
 
 ### Moving from another library
@@ -623,6 +635,7 @@ Settings saved by the other library aren't read. The user sets them once more, o
 
 A script keeps the version in its loadstring line until you change that line. From 1.6 or older, that line has `main` in it and always loads the newest version: replace it with the template's. When you update, check these:
 
+- **1.79:** none. New: in VR with "Dark around this menu", the bar opens apps: tabs with `App = true` in `AddTab`. The first one is `AddExecutorTab`. Also `Code` for `AddTextbox` and `End` for `AddBox`.
 - **1.78:** none. All tabs are in the panel again in VR. New: `Side` in `AddTab`, for a tab that gets a window of its own beside it. With "Dark around this menu", the windows are on a dome around the player, where each one can be moved and snaps to the others. `DashboardWindows` from 1.77 is gone.
 - **1.77:** none. In VR with "Dark around this menu", windows beside the panel.
 - **1.76:** none. New: in VR, "Dark around this menu" darkens the game and hides its UI while the panel is open. Options: `Dashboard`, `DashboardDark`.

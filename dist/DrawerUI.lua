@@ -376,7 +376,7 @@ local Config = (function()
 local HttpService = game:GetService("HttpService")
 
 
-local Config = { Version = "1.78.0" }
+local Config = { Version = "1.79.0" }
 
 local function palette(hex: { [string]: string }): { [string]: Color3 }
 	local colors = {}
@@ -472,6 +472,8 @@ Config.Theme = {
 		Keyboard = Vector2.new(960, 356), -- on the screen: at most as wide
 		KeyboardMargin = 16,
 		Dashboard = Vector2.new(640, 72),
+		App = Vector2.new(84, 56), -- on that bar
+		DashboardEnds = 150, -- for the time, and as much on the other side
 		KeyText = 44, -- the line with what was typed
 		KeyGap = 4,
 		Snap = 8, -- an overlay jumps to an edge from this close
@@ -556,6 +558,7 @@ local FOLDER = "DrawerUI"
 Config.SoundFolder = `{FOLDER}/sounds`
 Config.ImageFolder = `{FOLDER}/images`
 Config.IconFolder = `{FOLDER}/icons`
+Config.ScriptFolder = `{FOLDER}/scripts`
 Config.Source = `https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v{Config.Version}` -- this version's files
 
 -- One by one: not every executor makes the outer ones too
@@ -614,6 +617,7 @@ end
 local function fileName(name: string): string
 	return (string.gsub(name, '[<>:"/\\|?*%c]', "_")) -- what Windows doesn't allow in one
 end
+Config.FileName = fileName
 
 -- Where the Profiles tab exports to and imports from
 function Config.ExportPath(title: string): string
@@ -3411,13 +3415,20 @@ function Builder.Covers(object: GuiObject, point: Vector3): boolean
 end
 
 -- The bar below the menu in VR, see Dashboard.luau
-type Dashboard = { Frame: TextButton, Time: TextLabel, Date: TextLabel, Close: TextButton }
+type Dashboard = { Frame: TextButton, Time: TextLabel, Date: TextLabel, Close: TextButton, Apps: Frame }
 
 function Builder.Dashboard(): Dashboard
 	local time = label({ Name = "Time", Size = UDim2.new(1, 0, 0.6, 0), Font = Theme.FontBold, TextSize = Theme.TextSize.Clock, TextYAlignment = Enum.TextYAlignment.Bottom })
 	local date = label({ Name = "Date", Size = UDim2.new(1, 0, 0.4, 0), Position = UDim2.fromScale(0, 0.6), TextColor3 = "Muted", TextSize = Theme.TextSize.Small, TextYAlignment = Enum.TextYAlignment.Top })
 	local close = windowButton("Close", "×")
 	close.AnchorPoint, close.Position = Vector2.new(1, 0.5), UDim2.fromScale(1, 0.5)
+	local apps = frame({ Name = "Apps", Size = UDim2.fromScale(1, 1) }, {
+		list(Space.Small, {
+			FillDirection = Enum.FillDirection.Horizontal,
+			HorizontalAlignment = Enum.HorizontalAlignment.Center,
+			VerticalAlignment = Enum.VerticalAlignment.Center,
+		}),
+	})
 	-- A button, so that a click on it doesn't reach what is behind it
 	local whole = button({
 		Name = "Dashboard",
@@ -3426,25 +3437,55 @@ function Builder.Dashboard(): Dashboard
 		Size = UDim2.fromOffset(Size.Dashboard.X, Size.Dashboard.Y),
 		BackgroundTransparency = 0,
 		BackgroundColor3 = "Background",
-	}, { corner(4), border(), padding(Space.Small, Space.Row * 2), time, date, close })
-	return { Frame = whole, Time = time, Date = date, Close = close }
+	}, { corner(4), border(), padding(Space.Small, Space.Row * 2), time, date, close, apps })
+	return { Frame = whole, Time = time, Date = date, Close = close, Apps = apps }
+end
+
+-- Opens an app, on that bar. It gets wider with them.
+function Builder.App(bar: Dashboard, name: string, icon: string): TextButton
+	local app = button({
+		Name = name,
+		Text = name,
+		Size = UDim2.fromOffset(Size.App.X, Size.App.Y),
+		BackgroundTransparency = 0,
+		BackgroundColor3 = "Card",
+		TextColor3 = "Muted",
+		TextSize = Theme.TextSize.Small,
+		TextXAlignment = Enum.TextXAlignment.Center,
+		TextYAlignment = Enum.TextYAlignment.Bottom,
+		TextTruncate = Enum.TextTruncate.AtEnd,
+	}, {
+		corner(),
+		padding(Space.Tiny, Space.Tiny),
+		label({ Name = "Icon", Text = icon, Size = UDim2.new(1, 0, 1, -Theme.TextSize.Small), TextSize = Theme.TextSize.Clock, TextXAlignment = Enum.TextXAlignment.Center }),
+	})
+	app.Parent = bar.Apps
+	local count = 0
+	for _, child in bar.Apps:GetChildren() do
+		count += if child:IsA("TextButton") then 1 else 0
+	end
+	local wide = 2 * (Size.DashboardEnds + Space.Row * 2) + count * (Size.App.X + Space.Small)
+	bar.Frame.Size = UDim2.fromOffset(math.max(Size.Dashboard.X, wide), Size.Dashboard.Y)
+	return app
 end
 
 -- A window beside the menu in VR, for one more tab
-type Side = { Frame: TextButton, Scale: UIScale, Title: TextLabel, List: ScrollingFrame, Mover: TextButton, MoverLine: Frame }
+type Side = { Frame: TextButton, Scale: UIScale, Title: TextLabel, Close: TextButton, List: ScrollingFrame, Mover: TextButton, MoverLine: Frame }
 
 function Builder.Side(): Side
 	local title = label({
 		Name = "Title",
 		AnchorPoint = Vector2.new(0.5, 0),
 		Position = UDim2.fromScale(0.5, 0),
-		Size = UDim2.new(1, -Space.Page * 2, 1, 0),
+		Size = UDim2.new(1, -(Size.CloseButton + Space.Page * 2) * 2, 1, 0),
 		Font = Theme.FontBold,
 		TextSize = Theme.TextSize.Title,
 		TextXAlignment = Enum.TextXAlignment.Center,
 		TextTruncate = Enum.TextTruncate.AtEnd,
 		Text = "",
 	})
+	local close = windowButton("Close", "×")
+	close.AnchorPoint, close.Position, close.Visible = Vector2.new(1, 0.5), UDim2.new(1, -Space.Page, 0.5, 0), false
 	local cards = scroller("List", { padding(Space.Page, Space.Page), list(Space.Small) })
 	cards.Position, cards.Size = UDim2.fromOffset(0, Size.Header), UDim2.new(1, 0, 1, -Size.Header)
 	local scale = Instance.new("UIScale")
@@ -3455,9 +3496,9 @@ function Builder.Side(): Side
 		BackgroundTransparency = 0,
 		BackgroundColor3 = "Background",
 		ClipsDescendants = true,
-	}, { corner(), border(), scale, frame({ Name = "Header", Size = UDim2.new(1, 0, 0, Size.Header) }, { title }), cards })
+	}, { corner(), border(), scale, frame({ Name = "Header", Size = UDim2.new(1, 0, 0, Size.Header) }, { title, close }), cards })
 	local mover, moverLine = newMover()
-	return { Frame = whole, Scale = scale, Title = title, List = cards, Mover = mover, MoverLine = moverLine }
+	return { Frame = whole, Scale = scale, Title = title, Close = close, List = cards, Mover = mover, MoverLine = moverLine }
 end
 
 -- One key of the keyboard on the screen. width: in keys. text: what it writes, or says. upper: with Shift
@@ -5200,7 +5241,8 @@ end)()
 
 local Dashboard = (function()
 -- In VR, the menu as a headset's own: while it is open, the game goes dark, the game's UI is out of the way, a bar with
--- the time is below it, and a script can have a window on each side, see TabOptions.Side.
+-- the time is below it, and beside it are up to two more windows:
+-- a tab with a Side, or an app that was opened with its button on the bar, see TabOptions.
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 
@@ -5209,8 +5251,8 @@ local Theme = Config.Theme
 
 local Dashboard = {}
 
--- way: VR.Left or VR.Right. tab: the one it is for, nil if the script has none
-type Side = { way: string, ui: Builder.Side, tab: string? }
+-- way: VR.Left or VR.Right. tab: what is in it. home: the tab that has this as its Side. since: a higher one was opened later
+type Side = { way: string, ui: Builder.Side, tab: string?, home: string?, since: number }
 type Context = {
 	look: { Dashboard: boolean, DashboardDark: number },
 	board: VR.Board,
@@ -5227,7 +5269,10 @@ type Dashboard = {
 	Covers: (way: string, point: Vector3) -> boolean, -- there is something, there
 	Use: (side: string, tab: string) -> (), -- "Left" or "Right"
 	Arrange: (size: UDim2, scale: number) -> (), -- as large as the middle one
-	ListOf: (tab: string) -> ScrollingFrame?, -- where its card goes, if a window at the side has it
+	AddApp: (tab: string, icon: string) -> TextButton, -- it is only in a window while that is open
+	Launch: (tab: string) -> (), -- opens an app, or closes it
+	IsOpen: (tab: string) -> boolean, -- in a window
+	ListOf: (tab: string) -> ScrollingFrame?, -- where its card goes, if that isn't the panel
 	SideOf: (object: Instance) -> Side?, -- the window it is in
 	Paint: () -> (), -- the theme changed
 	Destroy: () -> (),
@@ -5237,9 +5282,12 @@ function Dashboard.New(context: Context): Dashboard
 	local board, bar = context.board, context.bar
 	local shown, folded = false, false
 	local sides: { Side } = {
-		{ way = VR.Left, ui = Builder.Side(), tab = nil },
-		{ way = VR.Right, ui = Builder.Side(), tab = nil },
+		{ way = VR.Left, ui = Builder.Side(), tab = nil, home = nil, since = 0 },
+		{ way = VR.Right, ui = Builder.Side(), tab = nil, home = nil, since = 0 },
 	}
+	local apps: { [string]: boolean } = {}
+	local closet = Instance.new("ScrollingFrame") -- where the closed ones are, out of sight
+	local opened = 0
 	local connections: { RBXScriptConnection } = {}
 	local hidden: { [LayerCollector]: boolean } = {} -- the game's, that were on
 
@@ -5318,6 +5366,19 @@ function Dashboard.New(context: Context): Dashboard
 	local function three(): boolean
 		return context.look.Dashboard and board.Floats() and not context.full()
 	end
+	local function put(side: Side, tab: string?)
+		side.tab, side.ui.Title.Text = tab, tab or ""
+		side.ui.Close.Visible = tab ~= side.home
+		side.ui.List.CanvasPosition = Vector2.zero
+	end
+	local function sideWith(tab: string): Side?
+		for _, side in sides do
+			if side.tab == tab then
+				return side
+			end
+		end
+		return nil
+	end
 	local function shows(way: string): boolean
 		if way == VR.Bar then
 			return shown and not context.covered()
@@ -5372,8 +5433,32 @@ function Dashboard.New(context: Context): Dashboard
 		Use = function(name, tab)
 			local side = if name == "Left" then sides[1] else sides[2]
 			assert(name == "Left" or name == "Right", "DrawerUI: Side is Left or Right")
-			assert(not side.tab, `DrawerUI: "{side.tab}" is at the {name} already`)
-			side.tab, side.ui.Title.Text = tab, tab
+			assert(not side.home, `DrawerUI: "{side.home}" is at the {name} already`)
+			side.home = tab
+			put(side, side.tab or tab)
+		end,
+		AddApp = function(tab, icon)
+			apps[tab] = true
+			local button = Builder.App(bar, tab, icon)
+			context.skin(bar.Frame)
+			return button
+		end,
+		Launch = function(tab)
+			local side = sideWith(tab)
+			if side then
+				side.since = 0
+				put(side, side.home)
+				return
+			end
+			-- An empty one, or that with what is there the longest
+			local left, right = sides[1], sides[2]
+			local best = if right.tab and (not left.tab or left.since < right.since) then left else right
+			opened += 1
+			best.since = opened
+			put(best, tab)
+		end,
+		IsOpen = function(tab)
+			return sideWith(tab) ~= nil
 		end,
 		Arrange = function(size, scale)
 			for _, side in sides do
@@ -5382,12 +5467,8 @@ function Dashboard.New(context: Context): Dashboard
 			end
 		end,
 		ListOf = function(tab)
-			for _, side in if three() then sides else {} do
-				if side.tab == tab then
-					return side.ui.List
-				end
-			end
-			return nil
+			local side = if three() then sideWith(tab) else nil
+			return if side then side.ui.List elseif apps[tab] and three() then closet else nil
 		end,
 		SideOf = function(object)
 			for _, side in sides do
@@ -5407,6 +5488,7 @@ function Dashboard.New(context: Context): Dashboard
 				effect:Destroy()
 			end
 			bar.Frame:Destroy()
+			closet:Destroy()
 			for _, side in sides do
 				side.ui.Frame:Destroy()
 				side.ui.Mover:Destroy()
@@ -8918,6 +9000,178 @@ function BuiltinTabs.Profiles(tab: any, profiles: Profiles.Profiles, toast: (mes
 	tab:AddLabel("Changes are saved to the current profile as you make them. The panel's own theme, size, sounds and layout are the same in every profile.")
 end
 
+-- Write code and run it. refresh: shows the output
+function BuiltinTabs.Executor(tab: any, refresh: () -> (), toast: (message: string, level: string?, seconds: number?) -> ())
+	local lines: { string } = {}
+	local waiting = false
+	local function show()
+		if not waiting then -- a script may print in every frame
+			waiting = true
+			task.delay(0.1, function()
+				waiting = false
+				refresh()
+			end)
+		end
+	end
+	local function say(text: string)
+		table.insert(lines, text)
+		if #lines > 100 then
+			table.remove(lines, 1)
+		end
+		show()
+	end
+	local function printer(run: (...any) -> (), mark: string): (...any) -> ()
+		return function(...)
+			run(...)
+			local parts = table.pack(...)
+			for index = 1, parts.n do
+				parts[index] = tostring(parts[index])
+			end
+			say(mark .. table.concat(parts, " ", 1, parts.n))
+		end
+	end
+	local ownPrint, ownWarn = printer(print, ""), printer(warn, "⚠ ")
+	local function run(code: string)
+		assert(loadstring, "this executor has no loadstring")
+		if not string.find(code, "%S") then
+			error("There is no code to run", 0)
+		end
+		-- On its first line, so that the numbers of the lines stay right
+		local ready, problem = loadstring(`local print, warn = ...; {code}`, "=script")
+		if not ready then
+			say(`❌ {problem}`)
+			error(problem, 0)
+		end
+		-- Not in the button's thread: many scripts never end
+		local started, failed = false, nil :: string?
+		task.spawn(function()
+			local ok, err = pcall(ready :: any, ownPrint, ownWarn)
+			if not ok then
+				failed = tostring(err)
+				say(`❌ {failed}`)
+				if started then -- too late for the button
+					toast(failed :: string, "Error")
+				end
+			end
+		end)
+		started = true
+		if failed then
+			error(failed, 0)
+		end
+	end
+
+	local code = tab:AddTextbox({ Name = "Code", Placeholder = 'print("Hello")', Rows = 8, Code = true })
+	local row = tab:AddRow()
+	row:AddButton({
+		Name = "Run",
+		Callback = function()
+			run(code:Get())
+		end,
+	})
+	row:AddButton({
+		Name = "Clear",
+		Callback = function()
+			code:Set("")
+		end,
+	})
+	tab:AddBox({
+		Name = "Output",
+		End = true,
+		Text = function()
+			return if #lines == 0 then "What the code prints shows here" else table.concat(lines, "\n")
+		end,
+	})
+	tab:AddButton({
+		Name = "Clear output",
+		Callback = function()
+			table.clear(lines)
+			refresh()
+		end,
+	})
+
+	if not (listfiles and writefile and readfile and isfile and isfolder and makefolder) then
+		return
+	end
+	local folder = Config.ScriptFolder
+	local files: { string } = {}
+	local function look()
+		table.clear(files)
+		for _, name in Config.NamesIn(folder) do
+			local ending = string.match(string.lower(name), "%.(%w+)$")
+			if ending == "lua" or ending == "luau" or ending == "txt" then
+				table.insert(files, name)
+			end
+		end
+		table.sort(files)
+	end
+	look()
+	local pick = tab:AddDropdown({
+		Name = "Saved scripts",
+		Info = `The files in {folder}, in the executor's workspace folder`,
+		Options = files,
+		Placeholder = "Pick one",
+	})
+	local function read(): string
+		return readfile(`{folder}/{pick:Get()}`)
+	end
+	local picked = tab:AddRow({
+		Hidden = function()
+			return pick:Get() == ""
+		end,
+	})
+	picked:AddButton({
+		Name = "Run it",
+		Callback = function()
+			run(read())
+		end,
+	})
+	picked:AddButton({
+		Name = "Edit it",
+		Info = "Puts it in the code box, over what is there",
+		Callback = function()
+			code:Set(read())
+		end,
+	})
+	if delfile then
+		picked:AddButton({
+			Name = "Delete it",
+			Confirm = "Delete this script's file?",
+			Callback = function()
+				delfile(`{folder}/{pick:Get()}`)
+				look()
+				pick:SetOptions(files, "")
+			end,
+		})
+	end
+	local typed = tab:AddTextbox({ Name = "Save the code as", Placeholder = "A name for it", MaxLength = 60 })
+	local save = tab:AddRow()
+	save:AddButton({
+		Name = "Save",
+		Info = "A script that already has this name is replaced",
+		Callback = function()
+			local name = Config.FileName(string.match(typed:Get(), "^%s*(.-)%s*$") :: string)
+			if name == "" then
+				error("Type a name for the script first", 0)
+			end
+			local file = if string.find(string.lower(name), "%.luau?$") then name else `{name}.lua`
+			Config.MakeFolder(folder)
+			writefile(`{folder}/{file}`, code:Get())
+			look()
+			pick:SetOptions(files, file)
+			typed:Set("")
+			toast(`Saved {file}`, "Success")
+		end,
+	})
+	save:AddButton({
+		Name = "Look for new files",
+		Callback = function()
+			local before = pick:Get()
+			look()
+			pick:SetOptions(files, if table.find(files, before) then before else "")
+		end,
+	})
+end
+
 local function outlineSize(value: number): string
 	return if value == 0 then "Off" else `{value}px`
 end
@@ -9882,6 +10136,7 @@ type TextboxOptions = {
 	Placeholder: string?,
 	MaxLength: number?,
 	Rows: number?, -- a bigger box with several lines
+	Code: boolean?, -- in a font where all characters are as wide
 	Live: boolean?, -- false: applies on Enter or when the box is left, not on every key
 	Default: string?,
 	Flag: string?,
@@ -9947,7 +10202,8 @@ type ButtonOptions = {
 	Hidden: Gate?,
 	Info: string?,
 }
-type BoxOptions = { Name: string, Text: string | () -> string, Disabled: Gate?, Hidden: Gate?, Info: string? }
+-- End: when the text gets longer, it scrolls to its end
+type BoxOptions = { Name: string, Text: string | () -> string, End: boolean?, Disabled: Gate?, Hidden: Gate?, Info: string? }
 type Common = { Disabled: Gate?, Hidden: Gate?, Info: string? }
 -- Open: starts unfolded; after that the saved state decides
 type GroupOptions = { Name: string, Open: boolean?, Disabled: Gate?, Hidden: Gate?, Info: string? }
@@ -9977,6 +10233,7 @@ type TabOptions = {
 	Icon: string?,
 	Open: boolean?,
 	Side: string?, -- "Left" | "Right": in VR, with Dashboard on, it has a window of its own beside the menu. Else it is a tab like the others
+	App: boolean?, -- there, it is opened with a button on the bar below the menu. Else it is a tab like the others
 }
 -- Controls added to the window itself go above the tabs' own
 type Window = Controls & {
@@ -9988,6 +10245,7 @@ type Window = Controls & {
 	AddSoundsTab: (self: any) -> (), -- pick the sound of each effect
 	AddSettingsTab: (self: any) -> (), -- theme, size, sounds on or off, key, reset
 	AddOverlaysTab: (self: any) -> (), -- show and pin each overlay
+	AddExecutorTab: (self: any) -> (), -- an app that runs the code one types, or saved scripts
 	AddLogsTab: (self: any) -> (), -- what Log wrote, with a filter
 	AddOverlay: (self: any, options: Overlays.Options) -> (), -- a small window over the game
 	AddPerformanceOverlay: (self: any, options: Overlays.First?) -> (), -- FPS, frame times, memory
@@ -12123,6 +12381,18 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 			show(false)
 		end)
 	end
+	local paintApps: { () -> () } = {}
+	local function launch(app: string)
+		if dashboard then
+			dashboard.Launch(app)
+		end
+		saved.full, saved.minimized = false, false -- else there are no windows beside it
+		queueSave()
+		applyLayout()
+		for _, paint in paintApps do
+			paint()
+		end
+	end
 	local besides = Dashboard.New({
 		look = look,
 		board = board,
@@ -12136,6 +12406,13 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 	})
 	dashboard = besides
 	for _, side in besides.Sides do
+		windowButton(side.ui.Close, function()
+			return false
+		end, function()
+			if side.tab then
+				launch(side.tab)
+			end
+		end)
 		newMover(side.ui.Mover, side.ui.MoverLine, side.way)
 	end
 	handle.Activated:Connect(function()
@@ -13306,6 +13583,9 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 
 			AddTextbox = function(_: any, o: TextboxOptions)
 				local ui = Builder.Textbox(o.Name, o.Placeholder, o.Rows or 1)
+				if o.Code then
+					ui.Box.Font = Theme.FontMono
+				end
 				mount(ui.Row, o)
 				local element = bind(o.Name, o.Default or "", o.Flag, o.Callback, function(raw: any): string?
 					return Config.CleanText(raw, o.MaxLength)
@@ -13436,6 +13716,11 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 				end
 				ui.Text:GetPropertyChangedSignal("AbsoluteSize"):Connect(fit)
 				fit()
+				if o.End then
+					ui.List:GetPropertyChangedSignal("AbsoluteCanvasSize"):Connect(function()
+						ui.List.CanvasPosition = Vector2.new(0, ui.List.AbsoluteCanvasSize.Y)
+					end)
+				end
 				pad.Add({ object = ui.List, scroll = ui.List })
 			end,
 
@@ -13511,13 +13796,23 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		return slot
 	end, "", top.fold)
 
+	local function firstLetter(name: string): string
+		return string.sub(name, 1, utf8.offset(name, 2) :: number - 1)
+	end
 	local function addTab(_: any, tabOptions: TabOptions): Tab
 		local name, icon = tabOptions.Name, tabOptions.Icon
 		for _, other in tabs do
 			assert(other.name ~= name, `DrawerUI: there is already a tab called "{name}"`)
 		end
-		if tabOptions.Side and dashboard then
-			dashboard.Use(tabOptions.Side, name)
+		if tabOptions.App then
+			local app = besides.AddApp(name, icon or firstLetter(name))
+			table.insert(paintApps, windowButton(app, function()
+				return besides.IsOpen(name)
+			end, function()
+				launch(name)
+			end))
+		elseif tabOptions.Side then
+			besides.Use(tabOptions.Side, name)
 		end
 		local built = Builder.Tab(name)
 		local ui = built.Section
@@ -13582,7 +13877,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		end
 		local function layoutTab(tabSize: Vector2, showName: boolean)
 			local size, side = Theme.Size, layout.Tabs
-			local letter = icon or string.sub(name, 1, utf8.offset(name, 2) :: number - 1)
+			local letter = icon or firstLetter(name)
 			built.Button.Size = UDim2.fromOffset(tabSize.X, tabSize.Y)
 			local picture = icons.Tab(name, icon)
 			built.Button.Text = if picture then "" elseif showName then (if icon then `{icon} {name}` else name) else letter
@@ -13706,6 +14001,13 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 				return favorites.Any()
 			end,
 		})
+	end
+	window.AddExecutorTab = function()
+		BuiltinTabs.Executor(addTab(nil, { Name = "Executor", Icon = "⌨", App = true }), function()
+			if not destroyed then -- what it runs can go on after that
+				refresh()
+			end
+		end, messages.Toast)
 	end
 	window.AddLogsTab = function()
 		addTab(nil, { Name = "Logs", Icon = "📜" }):AddLog()

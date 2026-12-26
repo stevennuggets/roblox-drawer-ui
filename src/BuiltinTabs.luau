@@ -272,6 +272,178 @@ function BuiltinTabs.Profiles(tab: any, profiles: Profiles.Profiles, toast: (mes
 	tab:AddLabel("Changes are saved to the current profile as you make them. The panel's own theme, size, sounds and layout are the same in every profile.")
 end
 
+-- Write code and run it. refresh: shows the output
+function BuiltinTabs.Executor(tab: any, refresh: () -> (), toast: (message: string, level: string?, seconds: number?) -> ())
+	local lines: { string } = {}
+	local waiting = false
+	local function show()
+		if not waiting then -- a script may print in every frame
+			waiting = true
+			task.delay(0.1, function()
+				waiting = false
+				refresh()
+			end)
+		end
+	end
+	local function say(text: string)
+		table.insert(lines, text)
+		if #lines > 100 then
+			table.remove(lines, 1)
+		end
+		show()
+	end
+	local function printer(run: (...any) -> (), mark: string): (...any) -> ()
+		return function(...)
+			run(...)
+			local parts = table.pack(...)
+			for index = 1, parts.n do
+				parts[index] = tostring(parts[index])
+			end
+			say(mark .. table.concat(parts, " ", 1, parts.n))
+		end
+	end
+	local ownPrint, ownWarn = printer(print, ""), printer(warn, "⚠ ")
+	local function run(code: string)
+		assert(loadstring, "this executor has no loadstring")
+		if not string.find(code, "%S") then
+			error("There is no code to run", 0)
+		end
+		-- On its first line, so that the numbers of the lines stay right
+		local ready, problem = loadstring(`local print, warn = ...; {code}`, "=script")
+		if not ready then
+			say(`❌ {problem}`)
+			error(problem, 0)
+		end
+		-- Not in the button's thread: many scripts never end
+		local started, failed = false, nil :: string?
+		task.spawn(function()
+			local ok, err = pcall(ready :: any, ownPrint, ownWarn)
+			if not ok then
+				failed = tostring(err)
+				say(`❌ {failed}`)
+				if started then -- too late for the button
+					toast(failed :: string, "Error")
+				end
+			end
+		end)
+		started = true
+		if failed then
+			error(failed, 0)
+		end
+	end
+
+	local code = tab:AddTextbox({ Name = "Code", Placeholder = 'print("Hello")', Rows = 8, Code = true })
+	local row = tab:AddRow()
+	row:AddButton({
+		Name = "Run",
+		Callback = function()
+			run(code:Get())
+		end,
+	})
+	row:AddButton({
+		Name = "Clear",
+		Callback = function()
+			code:Set("")
+		end,
+	})
+	tab:AddBox({
+		Name = "Output",
+		End = true,
+		Text = function()
+			return if #lines == 0 then "What the code prints shows here" else table.concat(lines, "\n")
+		end,
+	})
+	tab:AddButton({
+		Name = "Clear output",
+		Callback = function()
+			table.clear(lines)
+			refresh()
+		end,
+	})
+
+	if not (listfiles and writefile and readfile and isfile and isfolder and makefolder) then
+		return
+	end
+	local folder = Config.ScriptFolder
+	local files: { string } = {}
+	local function look()
+		table.clear(files)
+		for _, name in Config.NamesIn(folder) do
+			local ending = string.match(string.lower(name), "%.(%w+)$")
+			if ending == "lua" or ending == "luau" or ending == "txt" then
+				table.insert(files, name)
+			end
+		end
+		table.sort(files)
+	end
+	look()
+	local pick = tab:AddDropdown({
+		Name = "Saved scripts",
+		Info = `The files in {folder}, in the executor's workspace folder`,
+		Options = files,
+		Placeholder = "Pick one",
+	})
+	local function read(): string
+		return readfile(`{folder}/{pick:Get()}`)
+	end
+	local picked = tab:AddRow({
+		Hidden = function()
+			return pick:Get() == ""
+		end,
+	})
+	picked:AddButton({
+		Name = "Run it",
+		Callback = function()
+			run(read())
+		end,
+	})
+	picked:AddButton({
+		Name = "Edit it",
+		Info = "Puts it in the code box, over what is there",
+		Callback = function()
+			code:Set(read())
+		end,
+	})
+	if delfile then
+		picked:AddButton({
+			Name = "Delete it",
+			Confirm = "Delete this script's file?",
+			Callback = function()
+				delfile(`{folder}/{pick:Get()}`)
+				look()
+				pick:SetOptions(files, "")
+			end,
+		})
+	end
+	local typed = tab:AddTextbox({ Name = "Save the code as", Placeholder = "A name for it", MaxLength = 60 })
+	local save = tab:AddRow()
+	save:AddButton({
+		Name = "Save",
+		Info = "A script that already has this name is replaced",
+		Callback = function()
+			local name = Config.FileName(string.match(typed:Get(), "^%s*(.-)%s*$") :: string)
+			if name == "" then
+				error("Type a name for the script first", 0)
+			end
+			local file = if string.find(string.lower(name), "%.luau?$") then name else `{name}.lua`
+			Config.MakeFolder(folder)
+			writefile(`{folder}/{file}`, code:Get())
+			look()
+			pick:SetOptions(files, file)
+			typed:Set("")
+			toast(`Saved {file}`, "Success")
+		end,
+	})
+	save:AddButton({
+		Name = "Look for new files",
+		Callback = function()
+			local before = pick:Get()
+			look()
+			pick:SetOptions(files, if table.find(files, before) then before else "")
+		end,
+	})
+end
+
 local function outlineSize(value: number): string
 	return if value == 0 then "Off" else `{value}px`
 end

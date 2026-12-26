@@ -1,6 +1,7 @@
 --!strict
 -- In VR, the menu as a headset's own: while it is open, the game goes dark, the game's UI is out of the way, a bar with
--- the time is below it, and a script can have a window on each side, see TabOptions.Side.
+-- the time is below it, and beside it are up to two more windows:
+-- a tab with a Side, or an app that was opened with its button on the bar, see TabOptions.
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 
@@ -12,8 +13,8 @@ local Theme = Config.Theme
 
 local Dashboard = {}
 
--- way: VR.Left or VR.Right. tab: the one it is for, nil if the script has none
-export type Side = { way: string, ui: Builder.Side, tab: string? }
+-- way: VR.Left or VR.Right. tab: what is in it. home: the tab that has this as its Side. since: a higher one was opened later
+export type Side = { way: string, ui: Builder.Side, tab: string?, home: string?, since: number }
 export type Context = {
 	look: { Dashboard: boolean, DashboardDark: number },
 	board: VR.Board,
@@ -30,7 +31,10 @@ export type Dashboard = {
 	Covers: (way: string, point: Vector3) -> boolean, -- there is something, there
 	Use: (side: string, tab: string) -> (), -- "Left" or "Right"
 	Arrange: (size: UDim2, scale: number) -> (), -- as large as the middle one
-	ListOf: (tab: string) -> ScrollingFrame?, -- where its card goes, if a window at the side has it
+	AddApp: (tab: string, icon: string) -> TextButton, -- it is only in a window while that is open
+	Launch: (tab: string) -> (), -- opens an app, or closes it
+	IsOpen: (tab: string) -> boolean, -- in a window
+	ListOf: (tab: string) -> ScrollingFrame?, -- where its card goes, if that isn't the panel
 	SideOf: (object: Instance) -> Side?, -- the window it is in
 	Paint: () -> (), -- the theme changed
 	Destroy: () -> (),
@@ -40,9 +44,12 @@ function Dashboard.New(context: Context): Dashboard
 	local board, bar = context.board, context.bar
 	local shown, folded = false, false
 	local sides: { Side } = {
-		{ way = VR.Left, ui = Builder.Side(), tab = nil },
-		{ way = VR.Right, ui = Builder.Side(), tab = nil },
+		{ way = VR.Left, ui = Builder.Side(), tab = nil, home = nil, since = 0 },
+		{ way = VR.Right, ui = Builder.Side(), tab = nil, home = nil, since = 0 },
 	}
+	local apps: { [string]: boolean } = {}
+	local closet = Instance.new("ScrollingFrame") -- where the closed ones are, out of sight
+	local opened = 0
 	local connections: { RBXScriptConnection } = {}
 	local hidden: { [LayerCollector]: boolean } = {} -- the game's, that were on
 
@@ -121,6 +128,19 @@ function Dashboard.New(context: Context): Dashboard
 	local function three(): boolean
 		return context.look.Dashboard and board.Floats() and not context.full()
 	end
+	local function put(side: Side, tab: string?)
+		side.tab, side.ui.Title.Text = tab, tab or ""
+		side.ui.Close.Visible = tab ~= side.home
+		side.ui.List.CanvasPosition = Vector2.zero
+	end
+	local function sideWith(tab: string): Side?
+		for _, side in sides do
+			if side.tab == tab then
+				return side
+			end
+		end
+		return nil
+	end
 	local function shows(way: string): boolean
 		if way == VR.Bar then
 			return shown and not context.covered()
@@ -175,8 +195,32 @@ function Dashboard.New(context: Context): Dashboard
 		Use = function(name, tab)
 			local side = if name == "Left" then sides[1] else sides[2]
 			assert(name == "Left" or name == "Right", "DrawerUI: Side is Left or Right")
-			assert(not side.tab, `DrawerUI: "{side.tab}" is at the {name} already`)
-			side.tab, side.ui.Title.Text = tab, tab
+			assert(not side.home, `DrawerUI: "{side.home}" is at the {name} already`)
+			side.home = tab
+			put(side, side.tab or tab)
+		end,
+		AddApp = function(tab, icon)
+			apps[tab] = true
+			local button = Builder.App(bar, tab, icon)
+			context.skin(bar.Frame)
+			return button
+		end,
+		Launch = function(tab)
+			local side = sideWith(tab)
+			if side then
+				side.since = 0
+				put(side, side.home)
+				return
+			end
+			-- An empty one, or that with what is there the longest
+			local left, right = sides[1], sides[2]
+			local best = if right.tab and (not left.tab or left.since < right.since) then left else right
+			opened += 1
+			best.since = opened
+			put(best, tab)
+		end,
+		IsOpen = function(tab)
+			return sideWith(tab) ~= nil
 		end,
 		Arrange = function(size, scale)
 			for _, side in sides do
@@ -185,12 +229,8 @@ function Dashboard.New(context: Context): Dashboard
 			end
 		end,
 		ListOf = function(tab)
-			for _, side in if three() then sides else {} do
-				if side.tab == tab then
-					return side.ui.List
-				end
-			end
-			return nil
+			local side = if three() then sideWith(tab) else nil
+			return if side then side.ui.List elseif apps[tab] and three() then closet else nil
 		end,
 		SideOf = function(object)
 			for _, side in sides do
@@ -210,6 +250,7 @@ function Dashboard.New(context: Context): Dashboard
 				effect:Destroy()
 			end
 			bar.Frame:Destroy()
+			closet:Destroy()
 			for _, side in sides do
 				side.ui.Frame:Destroy()
 				side.ui.Mover:Destroy()
