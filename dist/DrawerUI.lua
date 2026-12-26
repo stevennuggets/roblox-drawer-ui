@@ -376,7 +376,7 @@ local Config = (function()
 local HttpService = game:GetService("HttpService")
 
 
-local Config = { Version = "1.70.3" }
+local Config = { Version = "1.71.0" }
 
 local function palette(hex: { [string]: string }): { [string]: Color3 }
 	local colors = {}
@@ -1154,6 +1154,8 @@ type Context = {
 	gui: ScreenGui,
 	root: Frame, -- what is in it, and goes to the board of its own
 	solid: () -> boolean, -- there is something to click on that board
+	wide: () -> boolean, -- it is VR.Wide times as large, around the same middle: for a window, which can go past the root
+	covers: (at: Vector3) -> boolean, -- while it is, whether there is something at that point. Else the laser goes on
 	how: () -> string, -- one of VR.Ways: where it is while there is not. That is for the messages.
 	size: (key: string) -> number, -- HandSize or ArmSize, in percent of the board in front of the player
 	resize: (key: string, percent: number?) -> (), -- nil: as it was at first
@@ -1209,6 +1211,7 @@ local LONG_PRESS = 1 -- seconds; that one does something else
 local SIZE = Vector2.new(2.5, 1.875)
 local DISTANCE = 2.3
 local PIXELS = Vector2.new(1024, 768)
+VR.Wide = 2
 local BEHIND = 0.05 -- the overlays are that much farther away than the panel, which has to be in front
 local THICK = 0.05
 local LOST = 10 -- farther away than this, what stays in the game comes back when the panel opens
@@ -1282,6 +1285,7 @@ type Layer = {
 	place: CFrame?, -- of the board, from where the headset's positions count from. It looks away from the player.
 	stands: CFrame?, -- the board as it is drawn, from there
 	size: number, -- 1: as large as the panel's
+	factor: number, -- how many times more there is on it than PIXELS
 	following: boolean,
 	fixed: number, -- 0 to 1: how far it is on its way to the view or the hand
 	spot: CFrame?, -- where it stays in the game
@@ -1348,7 +1352,8 @@ function VR.Board(context: Context): Board
 			if from.Z > 0 and along.Z < 0 then -- else it points away
 				local far = -from.Z / along.Z
 				local hit = (from + along * far) / layer.size
-				return Vector3.new((hit.X / SIZE.X + 0.5) * PIXELS.X, (0.5 - hit.Y / SIZE.Y) * PIXELS.Y, 0), far
+				local middle = PIXELS * layer.factor / 2
+				return Vector3.new(middle.X + hit.X / SIZE.X * PIXELS.X, middle.Y - hit.Y / SIZE.Y * PIXELS.Y, 0), far
 			end
 		end
 		return nil, math.huge
@@ -1563,7 +1568,12 @@ function VR.Board(context: Context): Board
 				large *= math.max(part, 0.01)
 			end
 		end
-		local size = SIZE * scale * large
+		local factor = if isPanel and context.wide() then VR.Wide else 1
+		if layer.factor ~= factor then
+			layer.factor = factor
+			gui.CanvasSize = PIXELS * factor
+		end
+		local size = SIZE * scale * large * factor
 		board.Size = Vector3.new(size.X, size.Y, THICK)
 		local now = origin * (shown.Rotation + shown.Position * scale)
 		if how == "World" then
@@ -1628,8 +1638,12 @@ function VR.Board(context: Context): Board
 		local hits: { [Layer]: number }, nearest = {}, math.huge
 		local function touch(layer: Layer)
 			local at, far = aim(layer)
-			local stops = layer.part ~= nil and layer.part.CanQuery and layer.surface.Enabled
-			if stops and at and at.X >= 0 and at.X <= PIXELS.X and at.Y >= 0 and at.Y <= PIXELS.Y then
+			local part, size = layer.part, PIXELS * layer.factor
+			if part and layer.factor > 1 and not (at and context.covers(at)) and not context.dragging() then
+				part.CanQuery = false -- next to the window it isn't in the way of the game
+			end
+			local stops = part ~= nil and part.CanQuery and layer.surface.Enabled
+			if stops and at and at.X >= 0 and at.X <= size.X and at.Y >= 0 and at.Y <= size.Y then
 				hits[layer], nearest = far, math.min(nearest, far)
 				layer.dot.Position = UDim2.fromOffset(at.X, at.Y)
 			end
@@ -1687,6 +1701,7 @@ function VR.Board(context: Context): Board
 			part = nil,
 			place = nil,
 			size = 1,
+			factor = 1,
 			following = false,
 			fixed = 0,
 			spot = nil,
@@ -1710,7 +1725,9 @@ function VR.Board(context: Context): Board
 			return
 		end
 		if on then
-			panel = newLayer(context.root, nil)
+			local root, middle = context.root, Vector2.new(0.5, 0.5)
+			root.Size, root.Position, root.AnchorPoint = UDim2.fromOffset(PIXELS.X, PIXELS.Y), UDim2.fromScale(0.5, 0.5), middle
+			panel = newLayer(root, nil)
 			-- After everything that moves the camera, or it would shake, and after Roblox's laser: it was done at 5000
 			RunService:BindToRenderStep(step, 5000, update)
 			following = RunService.Heartbeat:Connect(follow)
@@ -1721,7 +1738,9 @@ function VR.Board(context: Context): Board
 			end
 			stopLaser(nil)
 			endMotion()
-			context.root.Parent = context.gui
+			local root = context.root
+			root.Size, root.Position, root.AnchorPoint = UDim2.fromScale(1, 1), UDim2.new(), Vector2.zero
+			root.Parent = context.gui
 			for way, layer in layers do
 				for _, child in layer.root:GetChildren() do
 					child.Parent = context.root -- until the overlays are laid out again
@@ -2572,6 +2591,7 @@ type Shell = {
 	Main: Frame,
 	Hints: Frame,
 	Fader: CanvasGroup,
+	FaderPadding: UIPadding,
 	Grip: TextButton,
 	GripLine: Frame,
 	Mover: TextButton,
@@ -2865,12 +2885,13 @@ function Builder.Shell(title: string, showHints: boolean, showSearch: boolean): 
 		ring,
 	})
 	-- Holds the drawer only while fading is on, because a CanvasGroup can blur text on low graphics settings
+	local faderPadding = Instance.new("UIPadding")
 	local fader = build(Instance.new("CanvasGroup"), {
 		Name = "Fader",
 		Size = UDim2.fromScale(1, 1),
 		BackgroundTransparency = 1,
 		ZIndex = 3,
-	})
+	}, { faderPadding })
 
 	local toasts = frame({
 		Name = "Toasts",
@@ -2952,6 +2973,7 @@ function Builder.Shell(title: string, showHints: boolean, showSearch: boolean): 
 		Main = main,
 		Hints = hints,
 		Fader = fader,
+		FaderPadding = faderPadding,
 		Grip = grip,
 		GripLine = gripLine,
 		Mover = mover,
@@ -3759,7 +3781,9 @@ function Builder.Dialog(question: string): Dialog
 	local scale = Instance.new("UIScale")
 	local root = button({
 		Name = "Dialog",
-		Size = UDim2.fromScale(1, 1),
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 0.5),
+		Size = UDim2.fromScale(2, 2), -- a window in VR can be larger than the root
 		BackgroundTransparency = Theme.DimTransparency,
 		BackgroundColor3 = "Dim",
 		Selectable = false,
@@ -5910,7 +5934,7 @@ type Context = {
 	shows: () -> boolean, -- false: the user turned all of them off
 	way: (name: string) -> string, -- one of VR.Ways: where it is in VR
 	layer: (way: string) -> Frame, -- what it is on there. gui, if it isn't separate from the panel
-	place: (object: GuiObject, point: Config.Point) -> (),
+	place: (object: GuiObject, point: Config.Point, near: boolean?) -> (),
 	draggable: (
 		grip: GuiObject,
 		object: GuiObject,
@@ -9440,6 +9464,14 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 	local function room(): Vector2
 		return gui.AbsoluteSize - Vector2.new(0, if board.Floats() then Theme.Size.Mover else 0)
 	end
+	-- A window in VR can go past that on all sides, as its board gets larger
+	local function wide(): boolean
+		return board.Floats() and layout.Mode == "Floating"
+	end
+	local function reach(): (Vector2, Vector2)
+		local more = if wide() then gui.AbsoluteSize * (VR.Wide - 1) / 2 else Vector2.zero
+		return -more, room() + more
+	end
 	local function placeMover()
 		local size, at, screen = drawer.Size, drawer.Position, gui.AbsoluteSize
 		local wide, high = size.X.Offset * look.Scale / 100, size.Y.Offset * look.Scale / 100
@@ -9449,9 +9481,12 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 			at.Y.Scale * screen.Y + at.Y.Offset + (1 - anchor.Y) * high
 		)
 	end
-	-- Puts the top left corner at a point, kept on screen
-	local function place(object: GuiObject, point: Config.Point)
-		local screen = if object == drawer then room() else gui.AbsoluteSize
+	-- Puts the top left corner at a point, kept on screen. near: also a window in VR, if it fits
+	local function place(object: GuiObject, point: Config.Point, near: boolean?)
+		local low, high = Vector2.zero, if object == drawer then room() else gui.AbsoluteSize
+		if object == drawer and not near then
+			low, high = reach()
+		end
 		-- AbsoluteSize may not have caught up with a Size that was just set
 		local set = object.Size.X.Offset -- 0: as wide as what is in it
 		local width = if object == drawer then set * shell.Scale.Scale elseif set > 0 then set else object.AbsoluteSize.X
@@ -9463,8 +9498,8 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		local inSight = if VR.On() then height else math.min(Theme.Size.Handle, height)
 		object.AnchorPoint = Vector2.zero
 		object.Position = UDim2.fromOffset(
-			math.clamp(point.x, 0, math.max(0, screen.X - width)),
-			math.clamp(point.y, 0, math.max(0, screen.Y - inSight))
+			math.clamp(point.x, low.X, math.max(low.X, high.X - width)),
+			math.clamp(point.y, low.Y, math.max(low.Y, high.Y - inSight))
 		)
 		if object == drawer then
 			placeMover()
@@ -9969,7 +10004,8 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 
 		-- the drawer, sized before scaling so that the scaled one fits the screen
 		local scale, screen = look.Scale / 100, room()
-		local width, height = screen.X / scale, screen.Y / scale
+		local low, high = reach()
+		local width, height = (high.X - low.X) / scale, (high.Y - low.Y) / scale
 		if not full and (floating or not across) then
 			width = math.min(width, layout.Width)
 		end
@@ -9982,11 +10018,18 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		shell.Scale.Scale = scale
 		drawer.Size = UDim2.fromOffset(width, height)
 		local parent: Instance = if floating and saved.fade then shell.Fader else gui
+		-- It cuts off what goes past it. With the padding, places in it are still those in the root
+		local around = if wide() then (VR.Wide - 1) / 2 else 0
+		shell.Fader.Size, shell.Fader.Position = UDim2.fromScale(1 + 2 * around, 1 + 2 * around), UDim2.fromScale(-around, -around)
+		local inset = UDim.new(around / (1 + 2 * around), 0)
+		local inside = shell.FaderPadding
+		inside.PaddingLeft, inside.PaddingRight, inside.PaddingTop, inside.PaddingBottom = inset, inset, inset, inset
 		if drawer.Parent ~= parent then
 			drawer.Parent = parent
 		end
 		if floating then
-			place(drawer, if full then { x = 0, y = 0 } else spots().window or saved.window or { x = screen.X, y = size.FloatTop })
+			local spot = if full then { x = low.X, y = low.Y } else spots().window
+			place(drawer, spot or saved.window or { x = screen.X, y = size.FloatTop }, spot == nil)
 		else
 			drawer.Position = edge.at - UDim2.fromOffset(0, edge.at.Y.Scale * (gui.AbsoluteSize.Y - screen.Y))
 			placeMover()
@@ -10191,6 +10234,12 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		root = gui,
 		solid = function()
 			return isOpen or handle.Visible
+		end,
+		wide = function()
+			return layout.Mode == "Floating" and drawer.Visible and not aside
+		end,
+		covers = function(point)
+			return Builder.Covers(gui, point) or Builder.Covers(drawer, point) or Builder.Covers(shell.Mover, point)
 		end,
 		how = function()
 			return look.VROverlays

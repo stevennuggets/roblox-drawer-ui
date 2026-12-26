@@ -106,6 +106,11 @@ local function newInstance(class)
 			if key == "PlaybackLoudness" then return loudness[state.real.SoundId] * (if loudness.countsVolume then state.real.Volume else 1) end
 			if key == "AbsoluteCanvasSize" or key == "AbsoluteWindowSize" then return roblox.Vector2.new(200, 300) end
 			local whole = class == "ScreenGui" or class == "SurfaceGui" or class == "CanvasGroup" or state.real.Name == "Root"
+			if state.real.Name == "Root" and state.real.Size.X.Offset > 0 and state.parent then -- in the middle of VR's board
+				local size = roblox.Vector2.new(state.real.Size.X.Offset, state.real.Size.Y.Offset)
+				if key == "AbsoluteSize" then return size end
+				if key == "AbsolutePosition" then return (state.parent.AbsoluteSize - size) / 2 end
+			end
 			if key == "AbsolutePosition" then return roblox.Vector2.new(if whole then 0 else 100, 0) end
 			if key == "AbsoluteSize" and state.real.Name == "Whole" then return roblox.Vector2.new(#state.real.Text * 10, 20) end -- text on one line
 			if key == "AbsoluteSize" and (state.real.Name == "Root" or class == "CanvasGroup") and state.parent then return state.parent.AbsoluteSize end

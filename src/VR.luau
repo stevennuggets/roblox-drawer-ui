@@ -46,6 +46,8 @@ export type Context = {
 	gui: ScreenGui,
 	root: Frame, -- what is in it, and goes to the board of its own
 	solid: () -> boolean, -- there is something to click on that board
+	wide: () -> boolean, -- it is VR.Wide times as large, around the same middle: for a window, which can go past the root
+	covers: (at: Vector3) -> boolean, -- while it is, whether there is something at that point. Else the laser goes on
 	how: () -> string, -- one of VR.Ways: where it is while there is not. That is for the messages.
 	size: (key: string) -> number, -- HandSize or ArmSize, in percent of the board in front of the player
 	resize: (key: string, percent: number?) -> (), -- nil: as it was at first
@@ -101,6 +103,7 @@ local LONG_PRESS = 1 -- seconds; that one does something else
 local SIZE = Vector2.new(2.5, 1.875)
 local DISTANCE = 2.3
 local PIXELS = Vector2.new(1024, 768)
+VR.Wide = 2
 local BEHIND = 0.05 -- the overlays are that much farther away than the panel, which has to be in front
 local THICK = 0.05
 local LOST = 10 -- farther away than this, what stays in the game comes back when the panel opens
@@ -174,6 +177,7 @@ type Layer = {
 	place: CFrame?, -- of the board, from where the headset's positions count from. It looks away from the player.
 	stands: CFrame?, -- the board as it is drawn, from there
 	size: number, -- 1: as large as the panel's
+	factor: number, -- how many times more there is on it than PIXELS
 	following: boolean,
 	fixed: number, -- 0 to 1: how far it is on its way to the view or the hand
 	spot: CFrame?, -- where it stays in the game
@@ -240,7 +244,8 @@ function VR.Board(context: Context): Board
 			if from.Z > 0 and along.Z < 0 then -- else it points away
 				local far = -from.Z / along.Z
 				local hit = (from + along * far) / layer.size
-				return Vector3.new((hit.X / SIZE.X + 0.5) * PIXELS.X, (0.5 - hit.Y / SIZE.Y) * PIXELS.Y, 0), far
+				local middle = PIXELS * layer.factor / 2
+				return Vector3.new(middle.X + hit.X / SIZE.X * PIXELS.X, middle.Y - hit.Y / SIZE.Y * PIXELS.Y, 0), far
 			end
 		end
 		return nil, math.huge
@@ -455,7 +460,12 @@ function VR.Board(context: Context): Board
 				large *= math.max(part, 0.01)
 			end
 		end
-		local size = SIZE * scale * large
+		local factor = if isPanel and context.wide() then VR.Wide else 1
+		if layer.factor ~= factor then
+			layer.factor = factor
+			gui.CanvasSize = PIXELS * factor
+		end
+		local size = SIZE * scale * large * factor
 		board.Size = Vector3.new(size.X, size.Y, THICK)
 		local now = origin * (shown.Rotation + shown.Position * scale)
 		if how == "World" then
@@ -520,8 +530,12 @@ function VR.Board(context: Context): Board
 		local hits: { [Layer]: number }, nearest = {}, math.huge
 		local function touch(layer: Layer)
 			local at, far = aim(layer)
-			local stops = layer.part ~= nil and layer.part.CanQuery and layer.surface.Enabled
-			if stops and at and at.X >= 0 and at.X <= PIXELS.X and at.Y >= 0 and at.Y <= PIXELS.Y then
+			local part, size = layer.part, PIXELS * layer.factor
+			if part and layer.factor > 1 and not (at and context.covers(at)) and not context.dragging() then
+				part.CanQuery = false -- next to the window it isn't in the way of the game
+			end
+			local stops = part ~= nil and part.CanQuery and layer.surface.Enabled
+			if stops and at and at.X >= 0 and at.X <= size.X and at.Y >= 0 and at.Y <= size.Y then
 				hits[layer], nearest = far, math.min(nearest, far)
 				layer.dot.Position = UDim2.fromOffset(at.X, at.Y)
 			end
@@ -579,6 +593,7 @@ function VR.Board(context: Context): Board
 			part = nil,
 			place = nil,
 			size = 1,
+			factor = 1,
 			following = false,
 			fixed = 0,
 			spot = nil,
@@ -602,7 +617,9 @@ function VR.Board(context: Context): Board
 			return
 		end
 		if on then
-			panel = newLayer(context.root, nil)
+			local root, middle = context.root, Vector2.new(0.5, 0.5)
+			root.Size, root.Position, root.AnchorPoint = UDim2.fromOffset(PIXELS.X, PIXELS.Y), UDim2.fromScale(0.5, 0.5), middle
+			panel = newLayer(root, nil)
 			-- After everything that moves the camera, or it would shake, and after Roblox's laser: it was done at 5000
 			RunService:BindToRenderStep(step, 5000, update)
 			following = RunService.Heartbeat:Connect(follow)
@@ -613,7 +630,9 @@ function VR.Board(context: Context): Board
 			end
 			stopLaser(nil)
 			endMotion()
-			context.root.Parent = context.gui
+			local root = context.root
+			root.Size, root.Position, root.AnchorPoint = UDim2.fromScale(1, 1), UDim2.new(), Vector2.zero
+			root.Parent = context.gui
 			for way, layer in layers do
 				for _, child in layer.root:GetChildren() do
 					child.Parent = context.root -- until the overlays are laid out again

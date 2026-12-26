@@ -140,6 +140,7 @@ export type Shell = {
 	Main: Frame,
 	Hints: Frame,
 	Fader: CanvasGroup,
+	FaderPadding: UIPadding,
 	Grip: TextButton,
 	GripLine: Frame,
 	Mover: TextButton,
@@ -433,12 +434,13 @@ function Builder.Shell(title: string, showHints: boolean, showSearch: boolean): 
 		ring,
 	})
 	-- Holds the drawer only while fading is on, because a CanvasGroup can blur text on low graphics settings
+	local faderPadding = Instance.new("UIPadding")
 	local fader = build(Instance.new("CanvasGroup"), {
 		Name = "Fader",
 		Size = UDim2.fromScale(1, 1),
 		BackgroundTransparency = 1,
 		ZIndex = 3,
-	})
+	}, { faderPadding })
 
 	local toasts = frame({
 		Name = "Toasts",
@@ -520,6 +522,7 @@ function Builder.Shell(title: string, showHints: boolean, showSearch: boolean): 
 		Main = main,
 		Hints = hints,
 		Fader = fader,
+		FaderPadding = faderPadding,
 		Grip = grip,
 		GripLine = gripLine,
 		Mover = mover,
@@ -1327,7 +1330,9 @@ function Builder.Dialog(question: string): Dialog
 	local scale = Instance.new("UIScale")
 	local root = button({
 		Name = "Dialog",
-		Size = UDim2.fromScale(1, 1),
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 0.5),
+		Size = UDim2.fromScale(2, 2), -- a window in VR can be larger than the root
 		BackgroundTransparency = Theme.DimTransparency,
 		BackgroundColor3 = "Dim",
 		Selectable = false,

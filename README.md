@@ -3,7 +3,7 @@
 A slide-in settings drawer for Roblox scripts, ported from [userscript-drawer-ui](https://github.com/stevennuggets/userscript-drawer-ui). One file, loaded with `loadstring`.
 
 ```lua
-local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.70.3/dist/DrawerUI.lua"))()
+local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.71.0/dist/DrawerUI.lua"))()
 
 local Window = DrawerUI:CreateWindow({ Title = "My menu", Store = DrawerUI.FileStore("my-menu") })
 local Main = Window:AddTab({ Name = "Main", Icon = "🏠" })
@@ -171,7 +171,7 @@ On a hand or an arm, they only show while it is turned to face the view: looking
 
 To move them, the Overlays tab has a button "Arrange with the VR controllers". The panel goes out of the way, and all of them show. Point the laser at one, hold the trigger and drag it, or its lower right corner to resize it. The sticks and buttons do what [they do with a gamepad](#messages-and-overlays). Hold a grip to move and tilt all that is in the same place: the other hand's for overlays on a hand or arm, else the right one. Meanwhile, the right stick makes it larger or smaller on a hand or arm, and moves it nearer or farther elsewhere, and Y puts it back as it was at first. The other grip picks the next overlay. The places and sizes are the same in all games. If the script allows no gamepad, the laser does it alone, and a click on the bar with the hints ends it.
 
-The window and the overlays have their own places in VR. Until they are moved there, they are where they are on the screen, but never over the edge of the board.
+The window and the overlays have their own places in VR. Until they are moved there, they are where they are on the screen, but never over the edge of the board. A floating window can be dragged and resized far past that edge, to twice the board's width and height.
 
 Which place each overlay has is remembered for each game. A game where nothing was picked yet starts with the last one picked in another.
 
@@ -446,7 +446,7 @@ My script:
 Every built-in tab, with one control as an example. Fill in the tabs in the middle.
 
 ```lua
-local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.70.3/dist/DrawerUI.lua"))()
+local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.71.0/dist/DrawerUI.lua"))()
 
 local Window = DrawerUI:CreateWindow({
 	Title = "My script", -- unique per script: running it again replaces the window with this title
@@ -588,6 +588,7 @@ Settings saved by the other library aren't read. The user sets them once more, o
 
 A script keeps the version in its loadstring line until you change that line. From 1.6 or older, that line has `main` in it and always loads the newest version: replace it with the template's. When you update, check these:
 
+- **1.71:** none. New: in VR, a floating window that is separate from Roblox's menus can be up to twice as wide and high.
 - **1.70:** none; `true` and `false` still work for `BlockSticks` and `IgnoreSticks`. New: they can be for one stick, `"Left"` or `"Right"`. In VR, the grip of either hand moves the panel, and no longer switches tabs, unless `GripMoves` is `false`.
 - **1.69:** none, but overlays on a hand or arm now have to face the view for 2 seconds before they show. `LookDelay = 0` is as before. New: sliders for that, and for how far they can be turned away (`LookAngle`).
 - **1.68:** none. Overlays on a hand or arm fade in and out as they are turned to the view and away.

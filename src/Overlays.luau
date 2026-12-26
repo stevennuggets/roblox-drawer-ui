@@ -58,7 +58,7 @@ export type Context = {
 	shows: () -> boolean, -- false: the user turned all of them off
 	way: (name: string) -> string, -- one of VR.Ways: where it is in VR
 	layer: (way: string) -> Frame, -- what it is on there. gui, if it isn't separate from the panel
-	place: (object: GuiObject, point: Config.Point) -> (),
+	place: (object: GuiObject, point: Config.Point, near: boolean?) -> (),
 	draggable: (
 		grip: GuiObject,
 		object: GuiObject,

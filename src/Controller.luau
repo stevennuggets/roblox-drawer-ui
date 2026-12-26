@@ -1001,6 +1001,14 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 	local function room(): Vector2
 		return gui.AbsoluteSize - Vector2.new(0, if board.Floats() then Theme.Size.Mover else 0)
 	end
+	-- A window in VR can go past that on all sides, as its board gets larger
+	local function wide(): boolean
+		return board.Floats() and layout.Mode == "Floating"
+	end
+	local function reach(): (Vector2, Vector2)
+		local more = if wide() then gui.AbsoluteSize * (VR.Wide - 1) / 2 else Vector2.zero
+		return -more, room() + more
+	end
 	local function placeMover()
 		local size, at, screen = drawer.Size, drawer.Position, gui.AbsoluteSize
 		local wide, high = size.X.Offset * look.Scale / 100, size.Y.Offset * look.Scale / 100
@@ -1010,9 +1018,12 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 			at.Y.Scale * screen.Y + at.Y.Offset + (1 - anchor.Y) * high
 		)
 	end
-	-- Puts the top left corner at a point, kept on screen
-	local function place(object: GuiObject, point: Config.Point)
-		local screen = if object == drawer then room() else gui.AbsoluteSize
+	-- Puts the top left corner at a point, kept on screen. near: also a window in VR, if it fits
+	local function place(object: GuiObject, point: Config.Point, near: boolean?)
+		local low, high = Vector2.zero, if object == drawer then room() else gui.AbsoluteSize
+		if object == drawer and not near then
+			low, high = reach()
+		end
 		-- AbsoluteSize may not have caught up with a Size that was just set
 		local set = object.Size.X.Offset -- 0: as wide as what is in it
 		local width = if object == drawer then set * shell.Scale.Scale elseif set > 0 then set else object.AbsoluteSize.X
@@ -1024,8 +1035,8 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		local inSight = if VR.On() then height else math.min(Theme.Size.Handle, height)
 		object.AnchorPoint = Vector2.zero
 		object.Position = UDim2.fromOffset(
-			math.clamp(point.x, 0, math.max(0, screen.X - width)),
-			math.clamp(point.y, 0, math.max(0, screen.Y - inSight))
+			math.clamp(point.x, low.X, math.max(low.X, high.X - width)),
+			math.clamp(point.y, low.Y, math.max(low.Y, high.Y - inSight))
 		)
 		if object == drawer then
 			placeMover()
@@ -1530,7 +1541,8 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 
 		-- the drawer, sized before scaling so that the scaled one fits the screen
 		local scale, screen = look.Scale / 100, room()
-		local width, height = screen.X / scale, screen.Y / scale
+		local low, high = reach()
+		local width, height = (high.X - low.X) / scale, (high.Y - low.Y) / scale
 		if not full and (floating or not across) then
 			width = math.min(width, layout.Width)
 		end
@@ -1543,11 +1555,18 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		shell.Scale.Scale = scale
 		drawer.Size = UDim2.fromOffset(width, height)
 		local parent: Instance = if floating and saved.fade then shell.Fader else gui
+		-- It cuts off what goes past it. With the padding, places in it are still those in the root
+		local around = if wide() then (VR.Wide - 1) / 2 else 0
+		shell.Fader.Size, shell.Fader.Position = UDim2.fromScale(1 + 2 * around, 1 + 2 * around), UDim2.fromScale(-around, -around)
+		local inset = UDim.new(around / (1 + 2 * around), 0)
+		local inside = shell.FaderPadding
+		inside.PaddingLeft, inside.PaddingRight, inside.PaddingTop, inside.PaddingBottom = inset, inset, inset, inset
 		if drawer.Parent ~= parent then
 			drawer.Parent = parent
 		end
 		if floating then
-			place(drawer, if full then { x = 0, y = 0 } else spots().window or saved.window or { x = screen.X, y = size.FloatTop })
+			local spot = if full then { x = low.X, y = low.Y } else spots().window
+			place(drawer, spot or saved.window or { x = screen.X, y = size.FloatTop }, spot == nil)
 		else
 			drawer.Position = edge.at - UDim2.fromOffset(0, edge.at.Y.Scale * (gui.AbsoluteSize.Y - screen.Y))
 			placeMover()
@@ -1752,6 +1771,12 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		root = gui,
 		solid = function()
 			return isOpen or handle.Visible
+		end,
+		wide = function()
+			return layout.Mode == "Floating" and drawer.Visible and not aside
+		end,
+		covers = function(point)
+			return Builder.Covers(gui, point) or Builder.Covers(drawer, point) or Builder.Covers(shell.Mover, point)
 		end,
 		how = function()
 			return look.VROverlays
