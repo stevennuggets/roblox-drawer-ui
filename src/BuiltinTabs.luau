@@ -1075,6 +1075,11 @@ function BuiltinTabs.Settings(
 	local function add(method: string, key: string, options: { [string]: any })
 		tab[method](tab, field(look, defaults, key, actions.Apply, options))
 	end
+	tab:AddLabel("These are the settings for VR. Without the headset, the menu has its own.", {
+		Hidden = function()
+			return not VR.On()
+		end,
+	})
 	local themed: { string } = {} -- what a saved theme holds
 	local function addTo(where: any, method: string, key: string, options: { [string]: any }): any
 		table.insert(themed, key)

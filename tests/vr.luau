@@ -1066,7 +1066,7 @@ h.test(function()
 	W:Destroy()
 	is(#camera.children, 0, "no board is left behind")
 
-	-- places from a large screen, on the smaller board. Then each has its own
+	-- places of overlays from a large screen, on the smaller board. Then each has its own
 	vr.GuiInputUserCFrame = Enum.UserCFrame.RightHand
 	vr.hands = { Head = CF.new(0, 5, 0) }
 	camera.CFrame = CF.new()
@@ -1087,7 +1087,7 @@ h.test(function()
 	end
 	local function at(object) return `{object.Position.X.Offset} {object.Position.Y.Offset}` end
 	run(5000)
-	is(`{at(clock)} {at(frame_)}`, "824 668 684 132", "all of them is on the board, with room for the bar below the window")
+	is(`{at(clock)} {at(frame_)}`, "824 668 684 56", "all of them is on the board, with room for the bar below the window")
 	clock.fake.AbsoluteSize = V2.new(200, 300)
 	clock:GetPropertyChangedSignal("AbsoluteSize"):Fire()
 	is(at(clock), "824 468", "also when its text gets longer")
@@ -1173,7 +1173,8 @@ h.test(function()
 	W:ResetPosition()
 	task.wait(0.7)
 	local kept = h.files["DrawerUI/p.json"]
-	is(`{string.find(kept, "vrX", 1, true)} {string.find(kept, "1700", 1, true)} {string.find(kept, "584", 1, true)} {string.find(kept, "1500", 1, true)}`, "nil nil nil nil", "a reset forgets both")
+	local function has(what) return string.find(kept, what, 1, true) ~= nil end
+	is(`{has("vrX")} {has("584")} {has("1700")} {has("1500")}`, "false false true true", "a reset is only for VR, while it is on")
 	is(string.find(tostring(select(2, pcall(run, "big"))), "HandSize is a number", 1, true) ~= nil, true, "a size that isn't a number")
 
 	-- a window like a headset's own: the laser holds the bar below it, and it goes and tilts with the hand

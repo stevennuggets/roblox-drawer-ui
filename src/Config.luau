@@ -4,7 +4,7 @@ local HttpService = game:GetService("HttpService")
 
 local Shades = require("./Shades")
 
-local Config = { Version = "1.79.0" }
+local Config = { Version = "1.80.0" }
 
 local function palette(hex: { [string]: string }): { [string]: Color3 }
 	local colors = {}
@@ -153,18 +153,22 @@ export type Point = { x: number, y: number }
 -- Also what the user changed of its look, by the names in Config.OverlayLook. Colors as hex text.
 -- vrX, vrY: where it is in VR, once it was moved there. The board there is smaller than most screens.
 export type OverlayState = { show: boolean?, pin: boolean?, x: number?, y: number?, vrX: number?, vrY: number?, [string]: any }
+-- What the panel has of its own in VR and on a screen
+export type Own = {
+	values: { [string]: any }, -- of the Layout, Settings and Sounds tabs, by flag
+	full: boolean,
+	panes: boolean?, -- side by side: nil until the user picks, which is only in fullscreen
+	minimized: boolean, -- this and fade: only while floating
+	fade: boolean,
+}
 -- window, handle: where the user dragged them
-export type Saved = {
-	values: { [string]: any }, -- of the Layout and Settings tabs, by flag
+export type Saved = Own & {
+	vr: Own, -- the rest of that is for a screen
 	page: string?,
 	open: boolean?,
 	window: Point?,
 	handle: Point?,
 	vrSpots: { window: Point?, handle: Point? }, -- the same in VR, once they were dragged there
-	full: boolean,
-	panes: boolean?, -- side by side: nil until the user picks, which is only in fullscreen
-	minimized: boolean, -- this and fade: only while floating
-	fade: boolean,
 	overlays: { [string]: OverlayState }, -- by name
 	overlayLook: OverlayState, -- of all of them
 	vrOverlays: { [string]: string }, -- the VROverlays picked in each game, by its GameId. In others, the last one picked counts.
@@ -320,10 +324,12 @@ function Config.CleanSaved(raw: any): Saved
 		keepLook(saved.overlayLook, overlayLook)
 		overlayLook.Lines = nil -- only one overlay has them
 	end
+	local once = type(saved.vr) ~= "table" -- before 1.80, VR had most of what a screen had
 	local overlays: { [string]: OverlayState } = {}
 	for name, state in if type(saved.overlays) == "table" then saved.overlays else {} do
 		if type(name) == "string" and type(state) == "table" then
 			local point, inVR = cleanPoint(state), cleanPoint({ x = state.vrX, y = state.vrY })
+			inVR = inVR or (if once then point else nil)
 			local kept: OverlayState = {
 				show = Config.CleanBoolean(state.show),
 				pin = Config.CleanBoolean(state.pin),
@@ -372,17 +378,28 @@ function Config.CleanSaved(raw: any): Saved
 	for _, name in { profile, Config.DefaultProfile } do
 		profiles[name] = profiles[name] or {}
 	end
+	local function ownOf(from: any): Own
+		return {
+			values = if type(from.values) == "table" then table.clone(from.values) else {},
+			full = from.full == true,
+			panes = Config.CleanBoolean(from.panes),
+			minimized = from.minimized == true,
+			fade = from.fade == true,
+		}
+	end
+	local screen = ownOf(saved)
 	return {
-		values = if type(saved.values) == "table" then table.clone(saved.values) else {},
+		values = screen.values,
+		full = screen.full,
+		panes = screen.panes,
+		minimized = screen.minimized,
+		fade = screen.fade,
+		vr = ownOf(if once then saved else saved.vr),
 		page = if type(saved.page) == "string" then saved.page else nil,
 		open = if type(saved.open) == "boolean" then saved.open else nil,
 		window = cleanPoint(saved.window),
 		handle = cleanPoint(saved.handle),
-		vrSpots = { window = cleanPoint(spots.window), handle = cleanPoint(spots.handle) },
-		full = saved.full == true,
-		panes = Config.CleanBoolean(saved.panes),
-		minimized = saved.minimized == true,
-		fade = saved.fade == true,
+		vrSpots = { window = cleanPoint(spots.window), handle = cleanPoint(spots.handle) or (if once then cleanPoint(saved.handle) else nil) },
 		overlays = overlays,
 		overlayLook = overlayLook,
 		vrOverlays = vrOverlays,

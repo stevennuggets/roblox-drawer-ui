@@ -160,14 +160,15 @@ local function middleOf(height: number): number
 	return if whole > height then whole / 2 - GuiService:GetGuiInset().Y else height / 2
 end
 
--- Where the user put it. In VR it is where it is on a screen, until it is moved there.
+-- Where the user put it. VR has its own.
 local function spotOf(state: Config.OverlayState): Config.Point?
-	if VR.On() and state.vrX and state.vrY then
-		return { x = state.vrX, y = state.vrY }
+	local x, y = state.x, state.y
+	if VR.On() then
+		x, y = state.vrX, state.vrY
 	end
-	return if state.x and state.y then { x = state.x, y = state.y } else nil
+	return if x and y then { x = x, y = y } else nil
 end
-local function keepSpot(state: Config.OverlayState, x: number, y: number)
+local function keepSpot(state: Config.OverlayState, x: number?, y: number?)
 	if VR.On() then
 		state.vrX, state.vrY = x, y
 	else
@@ -175,7 +176,7 @@ local function keepSpot(state: Config.OverlayState, x: number, y: number)
 	end
 end
 local function forgetSpot(state: Config.OverlayState)
-	state.x, state.y, state.vrX, state.vrY = nil, nil, nil, nil
+	keepSpot(state, nil, nil)
 end
 
 -- The usual look. The colors that are not in it are the theme's.
@@ -664,7 +665,13 @@ function Overlays.New(context: Context): Overlays
 		Reset = function()
 			table.clear(shared)
 			for _, state in context.saved do
+				local x, y, vrX, vrY = state.x, state.y, state.vrX, state.vrY
 				table.clear(state)
+				if VR.On() then
+					state.x, state.y = x, y
+				else
+					state.vrX, state.vrY = vrX, vrY
+				end
 			end
 			changed()
 		end,

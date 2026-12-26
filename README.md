@@ -3,7 +3,7 @@
 A slide-in settings drawer for Roblox scripts, ported from [userscript-drawer-ui](https://github.com/stevennuggets/userscript-drawer-ui). One file, loaded with `loadstring`.
 
 ```lua
-local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.79.0/dist/DrawerUI.lua"))()
+local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.80.0/dist/DrawerUI.lua"))()
 
 local Window = DrawerUI:CreateWindow({ Title = "My menu", Store = DrawerUI.FileStore("my-menu") })
 local Main = Window:AddTab({ Name = "Main", Icon = "🏠" })
@@ -174,6 +174,8 @@ A press of A on a slider types its number. On the keyboard, 😀 shows emoji. Pa
 
 Nothing to set up. The panel and the messages float on a board of their own in front of the player, and the overlays on others. While the panel is open, the board holds still to be pointed at: it goes along when the player walks, and follows the head only when one looks away from it. The menu button hides Roblox's menus and not this. The laser works on it like a mouse. The button that opens the panel doesn't show there, unless `PadToggle` is off.
 
+VR has its own settings: what the user changes in the Settings, Layout and Sounds tabs with the headset on only counts there, and the same without it. So do places, fullscreen, minimized, side by side and fading. Putting the headset on or off switches between them, also while the script runs. "Reset everything to defaults" and "Reset position" only change those of the panel that are in use. The values of the script's own controls, profiles, favorites, and the look of the overlays are the same in both.
+
 The open panel can be moved and tilted like a headset's own windows. Point a hand at it, hold its grip and move the hand, or do so with the laser and the trigger on the bar below it: the panel goes and turns with it. Meanwhile, the left stick tilts and turns it (not with "Dark around this menu", see below), and the right stick moves it nearer or farther. With the grips of both hands, it is stretched: moving the hands apart makes it larger, to the sides, up and down, or both. After that it stays there and doesn't follow any more, and the next time it opens in front of the player, as high, as far away and tilted the same. Pressing the bar twice, or "Reset position" in the Layout tab, puts it back in front, following again.
 
 The overlays don't go where the panel goes. They are where the user picks in the Overlays tab, or `VROverlays` says, also while the panel is open. While it is closed, so are the messages:
@@ -194,7 +196,7 @@ On a hand or an arm, they only show while it is turned to face the view: looking
 
 To move them, the Overlays tab has a button "Arrange with the VR controllers". The panel goes out of the way, and all of them show. Point the laser at one, hold the trigger and drag it, or its lower right corner to resize it. The sticks and buttons do what [they do with a gamepad](#messages-and-overlays). Hold a grip to move and tilt all that is in the same place: the other hand's for overlays on a hand or arm, else the right one. Meanwhile, the right stick makes it larger or smaller on a hand or arm, and moves it nearer or farther elsewhere, and Y puts it back as it was at first. The other grip picks the next overlay. The places and sizes are the same in all games. If the script allows no gamepad, the laser does it alone, and a click on the bar with the hints ends it.
 
-The window and the overlays have their own places in VR. Until they are moved there, they are where they are on the screen, but never over the edge of the board. A floating window can be dragged and resized far past that edge, to twice the board's width and height.
+The window and the overlays have their own places in VR, never over the edge of the board. A floating window can be dragged and resized far past that edge, to twice the board's width and height.
 
 Which place each overlay has is remembered for each game. A game where nothing was picked yet starts with the last one picked in another.
 
@@ -492,7 +494,7 @@ My script:
 Every built-in tab, with one control as an example. Fill in the tabs in the middle.
 
 ```lua
-local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.79.0/dist/DrawerUI.lua"))()
+local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.80.0/dist/DrawerUI.lua"))()
 
 local Window = DrawerUI:CreateWindow({
 	Title = "My script", -- unique per script: running it again replaces the window with this title
@@ -635,6 +637,7 @@ Settings saved by the other library aren't read. The user sets them once more, o
 
 A script keeps the version in its loadstring line until you change that line. From 1.6 or older, that line has `main` in it and always loads the newest version: replace it with the template's. When you update, check these:
 
+- **1.80:** none. The panel has its own settings in [VR](#vr). Both start with what was saved before.
 - **1.79:** none. New: in VR with "Dark around this menu", the bar opens apps: tabs with `App = true` in `AddTab`. The first one is `AddExecutorTab`. Also `Code` for `AddTextbox` and `End` for `AddBox`.
 - **1.78:** none. All tabs are in the panel again in VR. New: `Side` in `AddTab`, for a tab that gets a window of its own beside it. With "Dark around this menu", the windows are on a dome around the player, where each one can be moved and snaps to the others. `DashboardWindows` from 1.77 is gone.
 - **1.77:** none. In VR with "Dark around this menu", windows beside the panel.

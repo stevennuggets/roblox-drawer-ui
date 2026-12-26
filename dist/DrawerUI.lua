@@ -376,7 +376,7 @@ local Config = (function()
 local HttpService = game:GetService("HttpService")
 
 
-local Config = { Version = "1.79.0" }
+local Config = { Version = "1.80.0" }
 
 local function palette(hex: { [string]: string }): { [string]: Color3 }
 	local colors = {}
@@ -525,18 +525,22 @@ type Point = { x: number, y: number }
 -- Also what the user changed of its look, by the names in Config.OverlayLook. Colors as hex text.
 -- vrX, vrY: where it is in VR, once it was moved there. The board there is smaller than most screens.
 type OverlayState = { show: boolean?, pin: boolean?, x: number?, y: number?, vrX: number?, vrY: number?, [string]: any }
+-- What the panel has of its own in VR and on a screen
+type Own = {
+	values: { [string]: any }, -- of the Layout, Settings and Sounds tabs, by flag
+	full: boolean,
+	panes: boolean?, -- side by side: nil until the user picks, which is only in fullscreen
+	minimized: boolean, -- this and fade: only while floating
+	fade: boolean,
+}
 -- window, handle: where the user dragged them
-type Saved = {
-	values: { [string]: any }, -- of the Layout and Settings tabs, by flag
+type Saved = Own & {
+	vr: Own, -- the rest of that is for a screen
 	page: string?,
 	open: boolean?,
 	window: Point?,
 	handle: Point?,
 	vrSpots: { window: Point?, handle: Point? }, -- the same in VR, once they were dragged there
-	full: boolean,
-	panes: boolean?, -- side by side: nil until the user picks, which is only in fullscreen
-	minimized: boolean, -- this and fade: only while floating
-	fade: boolean,
 	overlays: { [string]: OverlayState }, -- by name
 	overlayLook: OverlayState, -- of all of them
 	vrOverlays: { [string]: string }, -- the VROverlays picked in each game, by its GameId. In others, the last one picked counts.
@@ -692,10 +696,12 @@ function Config.CleanSaved(raw: any): Saved
 		keepLook(saved.overlayLook, overlayLook)
 		overlayLook.Lines = nil -- only one overlay has them
 	end
+	local once = type(saved.vr) ~= "table" -- before 1.80, VR had most of what a screen had
 	local overlays: { [string]: OverlayState } = {}
 	for name, state in if type(saved.overlays) == "table" then saved.overlays else {} do
 		if type(name) == "string" and type(state) == "table" then
 			local point, inVR = cleanPoint(state), cleanPoint({ x = state.vrX, y = state.vrY })
+			inVR = inVR or (if once then point else nil)
 			local kept: OverlayState = {
 				show = Config.CleanBoolean(state.show),
 				pin = Config.CleanBoolean(state.pin),
@@ -744,17 +750,28 @@ function Config.CleanSaved(raw: any): Saved
 	for _, name in { profile, Config.DefaultProfile } do
 		profiles[name] = profiles[name] or {}
 	end
+	local function ownOf(from: any): Own
+		return {
+			values = if type(from.values) == "table" then table.clone(from.values) else {},
+			full = from.full == true,
+			panes = Config.CleanBoolean(from.panes),
+			minimized = from.minimized == true,
+			fade = from.fade == true,
+		}
+	end
+	local screen = ownOf(saved)
 	return {
-		values = if type(saved.values) == "table" then table.clone(saved.values) else {},
+		values = screen.values,
+		full = screen.full,
+		panes = screen.panes,
+		minimized = screen.minimized,
+		fade = screen.fade,
+		vr = ownOf(if once then saved else saved.vr),
 		page = if type(saved.page) == "string" then saved.page else nil,
 		open = if type(saved.open) == "boolean" then saved.open else nil,
 		window = cleanPoint(saved.window),
 		handle = cleanPoint(saved.handle),
-		vrSpots = { window = cleanPoint(spots.window), handle = cleanPoint(spots.handle) },
-		full = saved.full == true,
-		panes = Config.CleanBoolean(saved.panes),
-		minimized = saved.minimized == true,
-		fade = saved.fade == true,
+		vrSpots = { window = cleanPoint(spots.window), handle = cleanPoint(spots.handle) or (if once then cleanPoint(saved.handle) else nil) },
 		overlays = overlays,
 		overlayLook = overlayLook,
 		vrOverlays = vrOverlays,
@@ -7384,14 +7401,15 @@ local function middleOf(height: number): number
 	return if whole > height then whole / 2 - GuiService:GetGuiInset().Y else height / 2
 end
 
--- Where the user put it. In VR it is where it is on a screen, until it is moved there.
+-- Where the user put it. VR has its own.
 local function spotOf(state: Config.OverlayState): Config.Point?
-	if VR.On() and state.vrX and state.vrY then
-		return { x = state.vrX, y = state.vrY }
+	local x, y = state.x, state.y
+	if VR.On() then
+		x, y = state.vrX, state.vrY
 	end
-	return if state.x and state.y then { x = state.x, y = state.y } else nil
+	return if x and y then { x = x, y = y } else nil
 end
-local function keepSpot(state: Config.OverlayState, x: number, y: number)
+local function keepSpot(state: Config.OverlayState, x: number?, y: number?)
 	if VR.On() then
 		state.vrX, state.vrY = x, y
 	else
@@ -7399,7 +7417,7 @@ local function keepSpot(state: Config.OverlayState, x: number, y: number)
 	end
 end
 local function forgetSpot(state: Config.OverlayState)
-	state.x, state.y, state.vrX, state.vrY = nil, nil, nil, nil
+	keepSpot(state, nil, nil)
 end
 
 -- The usual look. The colors that are not in it are the theme's.
@@ -7888,7 +7906,13 @@ function Overlays.New(context: Context): Overlays
 		Reset = function()
 			table.clear(shared)
 			for _, state in context.saved do
+				local x, y, vrX, vrY = state.x, state.y, state.vrX, state.vrY
 				table.clear(state)
+				if VR.On() then
+					state.x, state.y = x, y
+				else
+					state.vrX, state.vrY = vrX, vrY
+				end
 			end
 			changed()
 		end,
@@ -9803,6 +9827,11 @@ function BuiltinTabs.Settings(
 	local function add(method: string, key: string, options: { [string]: any })
 		tab[method](tab, field(look, defaults, key, actions.Apply, options))
 	end
+	tab:AddLabel("These are the settings for VR. Without the headset, the menu has its own.", {
+		Hidden = function()
+			return not VR.On()
+		end,
+	})
 	local themed: { string } = {} -- what a saved theme holds
 	local function addTo(where: any, method: string, key: string, options: { [string]: any }): any
 		table.insert(themed, key)
@@ -10619,8 +10648,15 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 				read.profiles[read.profile][flag] = value
 			end
 		end
-		for _, flag in { "uiBlockSticks", "uiIgnoreSticks" } do
-			read.values[flag] = Config.CleanSticks(read.values[flag])
+		for flag in table.clone(read.vr.values) do
+			if not isPanels(flag) then
+				read.vr.values[flag] = nil
+			end
+		end
+		for _, values in { read.values, read.vr.values } do
+			for _, flag in { "uiBlockSticks", "uiIgnoreSticks" } do
+				values[flag] = Config.CleanSticks(values[flag])
+			end
 		end
 		return read
 	end
@@ -10636,23 +10672,31 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 			store = nil
 		end
 	end
+	-- The panel's own settings that are in use: VR has others than a screen, see useOwn
+	local mine: Config.Own = if VR.On() then saved.vr else saved
 	-- Where a flag's value is saved
 	local function valuesFor(flag: string): { [string]: any }
-		return if isPanels(flag) then saved.values else saved.profiles[saved.profile]
+		if flag == "uiVROverlays" then
+			return saved.vr.values
+		end
+		return if isPanels(flag) then mine.values else saved.profiles[saved.profile]
 	end
 	-- Dragging resizes the drawer even in a script without a Layout tab, so its size is read here
-	for key, limit in Config.Limits :: { [string]: NumberRange } do
-		(layout :: any)[key] = Config.CleanNumber(saved.values[`ui{key}`], limit.Min, limit.Max, 1) or (layout :: any)[key]
+	local function readSizes()
+		for key, limit in Config.Limits :: { [string]: NumberRange } do
+			(layout :: any)[key] = Config.CleanNumber(mine.values[`ui{key}`], limit.Min, limit.Max, 1) or (defaultLayout :: any)[key]
+		end
 	end
+	readSizes()
 	-- The first sound can play before the tabs are there
 	for key, value in soundSettings do
-		local kept = saved.values[`ui{key}`]
+		local kept = mine.values[`ui{key}`]
 		if type(kept) == type(value) then
 			soundSettings[key] = kept
 		end
 	end
 	do -- each game has its own
-		local values = saved.values
+		local values = saved.vr.values
 		values.uiVROverlays = saved.vrOverlays[tostring(game.GameId)] or values.uiVROverlays
 		if table.find(ways, values.uiVROverlays) then
 			look.VROverlays = values.uiVROverlays -- before its control does, which would count as picking it here
@@ -10719,7 +10763,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 	local sounds = Sounds.New(screenGui, soundSettings, if type(options.Sounds) == "table" then options.Sounds else {})
 	for _, effect in Sounds.Effects do
 		local key = `Volume{effect.key}`
-		if saved.values[`ui{key}`] == nil then
+		if mine.values[`ui{key}`] == nil then
 			soundSettings[key] = sounds.PackVolume(effect.key)
 		end
 	end
@@ -10792,7 +10836,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 	-- Whether the header has a switch for the panes: two fit, and nothing else says how it is
 	local function paneSwitch(): boolean
 		local across = layout.Mode == "Drawer" and (layout.Edge == "Top" or layout.Edge == "Bottom")
-		if options.Columns ~= nil or #tabs - gone < 2 or (across and not saved.full) then
+		if options.Columns ~= nil or #tabs - gone < 2 or (across and not mine.full) then
 			return false
 		end
 		local space = Theme.Space
@@ -10803,14 +10847,14 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 	local function columns(): boolean
 		if options.Columns ~= nil then
 			return options.Columns
-		elseif saved.panes ~= nil and paneSwitch() then
-			return saved.panes
+		elseif mine.panes ~= nil and paneSwitch() then
+			return mine.panes
 		end
-		return saved.full or (layout.Mode == "Drawer" and (layout.Edge == "Top" or layout.Edge == "Bottom"))
+		return mine.full or (layout.Mode == "Drawer" and (layout.Edge == "Top" or layout.Edge == "Bottom"))
 	end
 	-- A floating window can stay open over the game, so keys are its own only while the mouse is on it
 	local function floats(): boolean
-		return layout.Mode == "Floating" and not saved.full
+		return layout.Mode == "Floating" and not mine.full
 	end
 	local function aimed(): boolean
 		return not floats() or hovered
@@ -11000,7 +11044,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 
 	local function paintFade()
 		local typing = UserInputService:GetFocusedTextBox()
-		local inUse = hovered or saved.full or pad.Active() or drag ~= nil or (typing ~= nil and windowOf(typing) ~= nil)
+		local inUse = hovered or mine.full or pad.Active() or drag ~= nil or (typing ~= nil and windowOf(typing) ~= nil)
 		tween(shell.Fader, Theme.Tween.Fade, { GroupTransparency = if inUse then 0 else 1 - layout.Opacity / 100 })
 	end
 
@@ -11063,7 +11107,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		return board.At(input)
 	end
 
-	-- Where the window and the handle were dragged to. In VR they are where they are on a screen, until dragged there.
+	-- Where the window and the handle were dragged to. VR has its own.
 	local function spots(): { window: Config.Point?, handle: Config.Point? }
 		return if VR.On() then saved.vrSpots else saved :: any
 	end
@@ -11164,7 +11208,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 	local function showMover()
 		shell.Mover.Visible = isOpen and not aside and board.Floats()
 		if dashboard then
-			dashboard.Show(shell.Mover.Visible and look.Dashboard, layout.Mode == "Floating" and saved.minimized)
+			dashboard.Show(shell.Mover.Visible and look.Dashboard, layout.Mode == "Floating" and mine.minimized)
 		end
 	end
 	local function setAside(on: boolean)
@@ -11629,8 +11673,8 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 			end
 		end
 		local size, space = Theme.Size, Theme.Space
-		local full, floating = saved.full, layout.Mode == "Floating"
-		local minimized = floating and saved.minimized and not full
+		local full, floating = mine.full, layout.Mode == "Floating"
+		local minimized = floating and mine.minimized and not full
 		local edge = EDGES[layout.Edge]
 		local across = edge.grow.X == 0
 
@@ -11649,7 +11693,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		end
 		shell.Scale.Scale = scale
 		drawer.Size = UDim2.fromOffset(width, height)
-		local parent: Instance = if floating and saved.fade then shell.Fader else gui
+		local parent: Instance = if floating and mine.fade then shell.Fader else gui
 		-- It cuts off what goes past it. With the padding, places in it are still those in the root
 		local around = if wide() then (VR.Wide - 1) / 2 else 0
 		shell.Fader.Size, shell.Fader.Position = UDim2.fromScale(1 + 2 * around, 1 + 2 * around), UDim2.fromScale(-around, -around)
@@ -11661,7 +11705,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		end
 		if floating then
 			local spot = if full then { x = low.X, y = low.Y } else spots().window
-			place(drawer, spot or saved.window or { x = screen.X, y = size.FloatTop }, spot == nil)
+			place(drawer, spot or { x = screen.X, y = size.FloatTop }, spot == nil)
 		else
 			drawer.Position = edge.at - UDim2.fromOffset(0, edge.at.Y.Scale * (gui.AbsoluteSize.Y - screen.Y))
 			placeMover()
@@ -11671,7 +11715,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		drawer.Visible = isOpen
 		dim.Visible = isOpen and not floating and not board.Floats() -- not a dark board in the middle of the world
 		dim.BackgroundTransparency = if dim.Visible and not aside then Theme.DimTransparency else 1
-		local handleAt = spots().handle or saved.handle
+		local handleAt = spots().handle
 		if handleAt then
 			place(handle, handleAt)
 		else
@@ -11791,7 +11835,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		if record then
 			record.set(clean) -- so the slider in the Layout tab follows
 		end
-		saved.values[`ui{key}`] = clean
+		mine.values[`ui{key}`] = clean
 		queueSave()
 	end
 
@@ -12144,7 +12188,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 			local point = board.Aim(nil, hand)
 			if by and holds and point and by.KeyCode ~= input.KeyCode then
 				also = input
-				if not movedWay and not saved.full and not (layout.Mode == "Floating" and saved.minimized) then
+				if not movedWay and not mine.full and not (layout.Mode == "Floating" and mine.minimized) then
 					stretchBoard()
 				end
 				return true
@@ -12258,7 +12302,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 	end
 	-- While neither the script nor the user picked one: a window where it is separate from Roblox's menus
 	local function usualMode()
-		if options.Mode ~= nil or saved.values.uiMode ~= nil then
+		if options.Mode ~= nil or mine.values.uiMode ~= nil then
 			return
 		end
 		local mode = if VR.On() and look.FloatInVR then "Floating" else "Drawer"
@@ -12267,7 +12311,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		if record then
 			record.default = mode
 			record.set(mode) -- so the Layout tab shows it
-			saved.values.uiMode = nil -- that doesn't count as picking it
+			mine.values.uiMode = nil -- that doesn't count as picking it
 		end
 	end
 	function applyLook()
@@ -12293,6 +12337,35 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		end
 		showHandle()
 		applyLayout()
+	end
+
+	-- The headset was put on or off: the settings for that, like another profile
+	local function useOwn()
+		local now: Config.Own = if VR.On() then saved.vr else saved
+		if now == mine then
+			return
+		end
+		mine = now
+		local values = now.values
+		readSizes()
+		for key, default in defaultSounds do
+			if key ~= "SoundPack" and key ~= "OwnSounds" then -- see Reset
+				local kept = values[`ui{key}`]
+				soundSettings[key] = if type(kept) == type(default) then kept else default
+			end
+		end
+		together(function()
+			for flag, record in records do
+				if isPanels(flag) and flag ~= "uiVROverlays" then
+					local value = values[flag]
+					if value == nil or not record.set(value) then
+						record.set(record.default)
+						values[flag] = value -- the default doesn't count as picking it
+					end
+				end
+			end
+		end)
+		queueSave()
 	end
 
 	-- At once, but at most once a frame: dragging a color bar asks for it on every mouse movement
@@ -12321,10 +12394,10 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		end
 	end)
 	local function windowSwitch(button: TextButton, key: string)
-		local state = saved :: any
 		windowButton(button, function()
-			return state[key]
+			return (mine :: any)[key]
 		end, function()
+			local state = mine :: any
 			state[key] = not state[key]
 			queueSave()
 			applyLayout()
@@ -12361,7 +12434,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 	windowSwitch(shell.Minimize, "minimized")
 	windowSwitch(shell.Fade, "fade")
 	local paintPanes = windowButton(shell.Panes, columns, function()
-		saved.panes = not columns()
+		mine.panes = not columns()
 		queueSave()
 		applyLayout()
 	end)
@@ -12386,7 +12459,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		if dashboard then
 			dashboard.Launch(app)
 		end
-		saved.full, saved.minimized = false, false -- else there are no windows beside it
+		mine.full, mine.minimized = false, false -- else there are no windows beside it
 		queueSave()
 		applyLayout()
 		for _, paint in paintApps do
@@ -12398,7 +12471,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		board = board,
 		bar = bar,
 		full = function()
-			return saved.full
+			return mine.full
 		end,
 		skin = skin,
 		tween = tween,
@@ -12450,7 +12523,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		spots().handle = point
 	end)
 	draggable(shell.Header, drawer, function()
-		return layout.Mode == "Floating" and not saved.full
+		return layout.Mode == "Floating" and not mine.full
 	end, function(point)
 		spots().window = point
 	end)
@@ -12459,6 +12532,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 
 	local connections = {
 		VRService:GetPropertyChangedSignal("VREnabled"):Connect(function()
+			useOwn()
 			applyLook() -- other buttons open it, with other names
 			holdInputs()
 		end),
@@ -14100,8 +14174,8 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 	end
 	window.AddSoundsTab = function()
 		BuiltinTabs.Sounds(addTab(nil, { Name = "Sounds", Icon = "🔊" }), soundSettings, defaultSounds, sounds, function(flag)
-			if saved.values[flag] ~= nil then
-				saved.values[flag] = nil
+			if mine.values[flag] ~= nil then
+				mine.values[flag] = nil
 				queueSave()
 			end
 		end, messages.Toast)
@@ -14125,11 +14199,13 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		return importSettings(data)
 	end
 	local function resetPosition()
-		saved.window, saved.handle, saved.full = nil, nil, false
-		table.clear(saved.vrSpots :: any)
-		board.Home()
-		for _, side in sides() do
-			board.Reset(side.way)
+		local at = spots()
+		at.window, at.handle, mine.full = nil, nil, false
+		if VR.On() then
+			board.Home()
+			for _, side in sides() do
+				board.Reset(side.way)
+			end
 		end
 		setSize("Width", defaultLayout.Width)
 		setSize("Height", defaultLayout.Height)
@@ -14151,7 +14227,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 				end
 			end,
 			Reset = function()
-				saved.minimized, saved.fade, saved.panes = false, false, nil
+				mine.minimized, mine.fade, mine.panes = false, false, nil
 				table.clear(saved.sections)
 				table.clear(saved.favorites)
 				resetPosition()
@@ -14165,9 +14241,11 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 						record.set(record.default)
 					end
 				end)
-				saved.values.uiMode = nil -- see usualMode
-				table.clear(saved.worn)
-				table.clear(saved.vrOverlays) -- in all games. After its control, which adds this one
+				mine.values.uiMode = nil -- see usualMode
+				if VR.On() then
+					table.clear(saved.worn)
+					table.clear(saved.vrOverlays) -- in all games. After its control, which adds this one
+				end
 				overlays.Reset()
 				queueSave()
 				applyLook()
