@@ -3,7 +3,7 @@
 A slide-in settings drawer for Roblox scripts, ported from [userscript-drawer-ui](https://github.com/stevennuggets/userscript-drawer-ui). One file, loaded with `loadstring`.
 
 ```lua
-local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.83.0/dist/DrawerUI.lua"))()
+local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.84.0/dist/DrawerUI.lua"))()
 
 local Window = DrawerUI:CreateWindow({ Title = "My menu", Store = DrawerUI.FileStore("my-menu") })
 local Main = Window:AddTab({ Name = "Main", Icon = "🏠" })
@@ -176,7 +176,7 @@ Nothing to set up. The panel and the messages float on a board of their own in f
 
 VR has its own settings: what the user changes in the Settings, Layout and Sounds tabs with the headset on only counts there, and the same without it. So do places, fullscreen, minimized, side by side and fading. Putting the headset on or off switches between them, also while the script runs. "Reset everything to defaults" and "Reset position" only change those of the panel that are in use. The values of the script's own controls, profiles, favorites, and the look of the overlays are the same in both.
 
-The open panel can be moved and tilted like a headset's own windows. Point a hand at it, hold its grip and move the hand, or do so with the laser and the trigger on the bar below it: the panel goes and turns with it. Meanwhile, the left stick tilts and turns it (not with "Dark around this menu", see below), and the right stick moves it nearer or farther. With the grips of both hands, it is stretched: moving the hands apart makes it larger, to the sides, up and down, or both. After that it stays there and doesn't follow any more, and the next time it opens in front of the player, as high, as far away and tilted the same. Pressing the bar twice, or "Reset position" in the Layout tab, puts it back in front, following again.
+The open panel can be moved and tilted like a headset's own windows. Point a hand at it, hold its grip and move the hand, or do so with the laser and the trigger on the bar below it: the panel goes and turns with it. Meanwhile, the left stick tilts and turns it, and the right stick moves it nearer or farther, or tilts it when pushed to a side. With the grips of both hands, it is stretched: moving the hands apart makes it larger, to the sides, up and down, or both. After that it stays there and doesn't follow any more, and the next time it opens in front of the player, as high, as far away and tilted the same. Pressing the bar twice, or "Reset position" in the Layout tab, puts it back in front, following again.
 
 The overlays don't go where the panel goes. They are where the user picks in the Overlays tab, or `VROverlays` says, also while the panel is open. While it is closed, so are the messages:
 
@@ -221,7 +221,7 @@ Radio:AddSlider({ Name = "Volume", Flag = "radioVolume", Min = 0, Max = 100, Def
 
 Two windows fit beside the panel. One more app takes the place of the one opened first, or of a tab with a `Side`, which is in the panel until that app is closed. Everywhere else, apps are tabs like the others.
 
-The windows are on a dome around the player. "Curve of the windows" in Settings (`DashboardCurve`) goes from 0%, a flat wall, to 100%, where all are as far away and turned to the player. Each one moves by itself, with a grip or with the trigger on the bar below it, and snaps to the others: beside, above or below them. Meanwhile, the right stick makes the dome smaller or larger. They stay there the next time too. Pressing the bar below one twice puts it back beside the panel, or the panel back above the time. Twice on the lowest bar brings all of it in front of the player, "Reset position" in the Layout tab also puts each back.
+The windows are on a dome around the player. "Curve of the windows" in Settings (`DashboardCurve`) goes from 0%, a flat wall, to 100%, where all are as far away and turned to the player. Each one moves by itself, with a grip or with the trigger on the bar below it, and snaps to the others: beside, above or below them. Meanwhile, the right stick makes the dome smaller or larger, and the left stick, or the right one to a side, tilts that window. With the lowest bar, that tilts the bar with the time. They stay there the next time too. Pressing the bar below one twice puts it back beside the panel, or the panel back above the time. Twice on the lowest bar brings all of it in front of the player, "Reset position" in the Layout tab also puts each back.
 
 The setting "Separate from Roblox's menus" switches that off, for all of it at once. Then it is on the board with Roblox's and the game's menus, and goes away with them.
 
@@ -494,7 +494,7 @@ My script:
 Every built-in tab, with one control as an example. Fill in the tabs in the middle.
 
 ```lua
-local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.83.0/dist/DrawerUI.lua"))()
+local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.84.0/dist/DrawerUI.lua"))()
 
 local Window = DrawerUI:CreateWindow({
 	Title = "My script", -- unique per script: running it again replaces the window with this title
@@ -637,6 +637,7 @@ Settings saved by the other library aren't read. The user sets them once more, o
 
 A script keeps the version in its loadstring line until you change that line. From 1.6 or older, that line has `main` in it and always loads the newest version: replace it with the template's. When you update, check these:
 
+- **1.84:** none. With "Dark around this menu", each window and the bar with the time can be tilted.
 - **1.83:** none. With "Dark around this menu", a bar below the time moves all windows. The one below the panel moves only that.
 - **1.82:** none. In VR, the [keyboard](#keyboard) can be moved, and is always in front of the windows.
 - **1.81:** none. New: `DashboardCurve`, how much the windows in VR turn to the player. They do so less than before.

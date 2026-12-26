@@ -335,6 +335,55 @@ h.test(function()
 	W:ResetPosition()
 	frame() frame()
 
+	-- the sticks tilt the one that is held, around its middle
+	local function leans(part) return math.round(math.deg(math.asin(part.CFrame.LookVector.Y))) end -- up from level
+	local function stick(code, x, y)
+		pad("Change", code, V3.new(x, y, 0))
+		for _ = 1, 20 do frame() end
+		pad("Change", code, V3.zero)
+	end
+	local level = {}
+	for i, part in parts() do level[i] = leans(part) end
+	local function tilted() -- how much more than at first
+		local list = {}
+		for i, part in parts() do table.insert(list, leans(part) - level[i]) end
+		return table.concat(list, " ")
+	end
+	first = at()
+	point(512, 440)
+	hold(all)
+	stick(Key.Thumbstick1, 0, 1)
+	is(`{leans(time) - level[4] > 10} {leans(main) == level[1]} {same(at(), first)}`, "true true true", "the lowest bar leans the time back, where it is")
+	local back = leans(time)
+	drop()
+	is(leans(time), back, "and it stays like that")
+	W:Close() frame() W:Open() frame() frame()
+	is(leans(time), back, "also the next time")
+	look(0, -20)
+	hold(menu)
+	stick(Key.Thumbstick2, 1, 0.2)
+	is(`{leans(main) - level[1] > 10} {leans(time) == back} {same(at(), first)}`, "true true true", "the right stick does it too, sideways: here only for the menu")
+	drop()
+	is(same(at(), first), true, "nothing jumps")
+	look(where(left), -20)
+	hold(surface("Left"):find("Mover"))
+	stick(Key.Thumbstick1, 1, 0)
+	drop()
+	is(`{turned(main, left) ~= between} {leans(right) == level[3]}`, "true true", "a window at the side turns")
+	look(0, -20)
+	hold(menu)
+	for _ = 1, 6 do stick(Key.Thumbstick1, 0, -1) end
+	is(leans(main) >= -61 and leans(main) < -50, true, "never so far that its back shows")
+	drop()
+	for _ = 1, 2 do
+		menu.InputBegan:Fire(press)
+		drop()
+	end
+	is(leans(main), level[1], "pressed twice, it is straight again")
+	W:ResetPosition()
+	frame() frame()
+	is(`{tilted()} {same(at(), first)}`, "0 0 0 0 true", "the reset straightens all")
+
 	-- which tabs
 	click(drawer:find("Tabs"):find("Settings"))
 	is(`{title("Left")} {title("Right")} {tabs()}`, "Aim Map Main Overlays Settings", "another tab in the menu changes nothing at the sides")

@@ -376,7 +376,7 @@ local Config = (function()
 local HttpService = game:GetService("HttpService")
 
 
-local Config = { Version = "1.83.0" }
+local Config = { Version = "1.84.0" }
 
 local function palette(hex: { [string]: string }): { [string]: Color3 }
 	local colors = {}
@@ -1291,7 +1291,7 @@ type Context = {
 	-- Where the user put it, by way: position and orientation from the controller. "Panel": where the open panel is, from
 	-- a player who looks straight at it. The other ways: from the head. VR.Left and VR.Right: its angles on the dome, see
 	-- Dome.luau, from the panel's, as if the curve was 1; nil: right beside it. "Dome": how far away that is.
-	-- VR.Bar: from the panel; nil: right below it.
+	-- VR.Bar: from the panel; nil: right below it. "Tilt" and a way: how the user tilted that one with Dashboard.
 	-- VR.Keyboard: as the panel. Saved
 	worn: { [string]: { number } },
 	save: () -> (),
@@ -1393,6 +1393,7 @@ local SLACK = 5 -- degrees more to go away again, or it would flicker at the edg
 local NEAR, FAR = 0.8, 6 -- studs from the hand
 local REACH = 2 -- studs a second
 local LEAN = math.rad(70) -- a second
+local LEANS = math.rad(60) -- at most, on the dome
 local LEVEL = math.rad(10) -- turned to its side less than this, it is upright
 local STEEP = 0.25 -- as the cosine: 75 degrees from the player. Its back shows nothing
 local MOVED = 0.05 -- studs; less was a click
@@ -1429,7 +1430,7 @@ type Layer = {
 	dot: Frame, -- Roblox's own doesn't follow the laser there
 	part: Part?,
 	place: CFrame?, -- of the board, from where the headset's positions count from. It looks away from the player.
-	rest: CFrame?, -- only the keyboard's: where it would be if no window was in its way
+	rest: CFrame?, -- where it would be if it wasn't tilted, or for the keyboard, if no window was in its way
 	stands: CFrame?, -- the board as it is drawn, from there
 	size: number, -- 1: as large as the panel's
 	factor: number, -- how many times more there is on it than PIXELS
@@ -1507,6 +1508,9 @@ function VR.Board(context: Context): Board
 		return CFrame.new(head.Position) * CFrame.Angles(0, turn, 0)
 	end
 
+	local function restOf(layer: Layer): CFrame?
+		return layer.rest or layer.place
+	end
 	local STUD = SIZE.X / PIXELS.X -- of a pixel
 	local function keptPanel(): CFrame -- from the player
 		local kept: { number }? = context.worn.Panel
@@ -1666,12 +1670,25 @@ function VR.Board(context: Context): Board
 		local push = pushes[stick] or Vector3.zero
 		return if push.Magnitude < Config.Theme.PadDrift then Vector3.zero else push * passed
 	end
+	-- What the sticks do to the window that is held: how far it goes away, and how far it leans back and turns. The right one
+	-- does either of the first two, for when the left one is off.
+	local function steer(passed: number): (number, number, number)
+		local left, right = pushed(Enum.KeyCode.Thumbstick1, passed), pushed(Enum.KeyCode.Thumbstick2, passed)
+		local sideways = math.abs(right.X) > math.abs(right.Y)
+		return if sideways then 0 else right.Y * REACH, (left.Y + if sideways then right.X else 0) * LEAN, left.X * LEAN
+	end
 	-- Goes along with the laser over the dome. The right stick makes that larger or smaller, for all of them.
 	local function slide(now: Slide, passed: number)
 		local dome, hand = now.dome, VRService:GetUserCFrame(heldBy)
 		local hit = Dome.Hit(dome, hand)
 		local by = Vector2.new(Dome.Turn(hit.X - now.hit.X), hit.Y - now.hit.Y)
-		local push = pushed(Enum.KeyCode.Thumbstick2, passed).Y
+		local push, back, turn = steer(passed)
+		if back ~= 0 or turn ~= 0 then
+			now.moved = true
+			local name = `Tilt{if now.way == VR.All then VR.Bar else now.way}`
+			local tilt: { number } = context.worn[name] or { 0, 0, 0, 0, 0, 0 }
+			context.worn[name] = { 0, 0, 0, math.clamp(tilt[4] - back, -LEANS, LEANS), math.clamp(tilt[5] + turn, -LEANS, LEANS), 0 }
+		end
 		if not now.moved and by.Magnitude * dome.radius < STILL and push == 0 then
 			return
 		end
@@ -1679,7 +1696,7 @@ function VR.Board(context: Context): Board
 		now.turned = now.turned or push ~= 0 or now.way == VR.Panel or now.way == VR.All
 		if push ~= 0 then
 			local from = Dome.At(dome, now.spots.Panel)
-			Dome.Resize(dome, now.eyes.Position, math.clamp(dome.radius * dome.curve + push * REACH, CLOSEST, FAR))
+			Dome.Resize(dome, now.eyes.Position, math.clamp(dome.radius * dome.curve + push, CLOSEST, FAR))
 			now.hit = Dome.Hit(dome, hand) - by
 			if now.bar then -- that isn't on it, but goes along
 				now.bar = Dome.At(dome, now.spots.Panel) * from:ToObjectSpace(now.bar)
@@ -1728,20 +1745,20 @@ function VR.Board(context: Context): Board
 			spots = spots,
 			moved = false,
 			turned = false,
-			bar = if way == VR.Panel and bar then bar.place else nil,
+			bar = if way == VR.Panel and bar then restOf(bar) else nil,
 		}
 	end
 	-- Let go: keeps where they are, from the panel
 	local function endSlide(now: Slide)
 		slid = nil
 		local main = panel
-		local place = if main then main.place else nil
+		local place = if main then restOf(main) else nil
 		if not now.moved or not main or not place then
 			return
 		end
 		if now.turned then
 			place = Dome.At(now.dome, now.spots.Panel)
-			main.place = place
+			main.place, main.rest = place, nil
 			context.worn.Panel = numbersOf(before(now.eyes, place.Position):ToObjectSpace(place))
 			context.worn.Dome = { now.dome.radius * now.dome.curve, 0, 0, 0, 0, 0 }
 		end
@@ -1766,14 +1783,14 @@ function VR.Board(context: Context): Board
 	-- Goes along with the laser. passed: seconds
 	local function carry(from: CFrame, at: CFrame, head: CFrame, passed: number): CFrame
 		local hand = VRService:GetUserCFrame(heldBy)
-		local lean = pushed(Enum.KeyCode.Thumbstick1, passed) * LEAN
-		local leaned = from * CFrame.Angles(-lean.Y, lean.X, 0)
+		local push, back, turn = steer(passed)
+		local leaned = from * CFrame.Angles(-back, turn, 0)
 		local faces = facing(hand * leaned, head.Position)
 		if faces > STEEP or faces > facing(hand * from, head.Position) then
 			from = leaned
 		end
 		local away = from.Position
-		local reach = math.clamp(away.Magnitude + pushed(Enum.KeyCode.Thumbstick2, passed).Y * REACH, NEAR, FAR)
+		local reach = math.clamp(away.Magnitude + push, NEAR, FAR)
 		from = from.Rotation + away.Unit * reach
 		held = from
 		local to = hand * from
@@ -1859,7 +1876,7 @@ function VR.Board(context: Context): Board
 		elseif held and layer == heldOn then
 			at = carry(held, at, head, passed)
 		elseif hangs and panel and panel.place then
-			at = hang(how, panel.place)
+			at = hang(how, restOf(panel) :: CFrame)
 		elseif grabbed then
 			at = VRService:GetUserCFrame(grabber(how)) * grabbed
 			context.worn[how] = numbersOf(if worn
@@ -1894,6 +1911,14 @@ function VR.Board(context: Context): Board
 			at = at.Rotation + eyes + (at.Position - eyes) * layer.size
 		else
 			layer.size = if worn then 1 + (context.size(worn.size) / 100 - 1) * layer.fixed else 1
+			local tilt: { number }? = context.worn[`Tilt{if solid then VR.Panel else how}`]
+			if tilt and look.Dashboard and (hangs or (solid and (motion or context.open()))) then -- around its own middle
+				local from = if solid then windowOn(layer.factor) else Vector2.zero
+				layer.rest = at
+				at = at * CFrame.new(from.X, -from.Y, 0) * placeOf(tilt) * CFrame.new(-from.X, from.Y, 0)
+			else
+				layer.rest = nil
+			end
 		end
 		layer.place = at
 		if worn then
@@ -2173,7 +2198,7 @@ function VR.Board(context: Context): Board
 		end,
 		Front = function()
 			if panel then
-				panel.place = nil
+				panel.place, panel.rest = nil, nil
 			end
 			recall()
 		end,
@@ -2234,14 +2259,17 @@ function VR.Board(context: Context): Board
 		end,
 		Reset = function(way)
 			local bar: Layer? = layers[VR.Bar]
+			context.worn[`Tilt{way}`] = nil
 			if way == VR.Panel then
-				if panel and panel.place and bar and bar.place and context.worn[VR.Bar] then
-					local back = newSlide(way, panel.place, CFrame.identity)
-					back.spots.Panel += Dome.Angles(back.dome, bar.place.Position) - Dome.Angles(back.dome, below(panel.place).Position)
+				local place = if panel then restOf(panel) else nil
+				if place and bar and bar.place and context.worn[VR.Bar] then
+					local back = newSlide(way, place, CFrame.identity)
+					back.spots.Panel += Dome.Angles(back.dome, bar.place.Position) - Dome.Angles(back.dome, below(place).Position)
 					back.moved, back.turned = true, true
 					endSlide(back)
 					context.worn[VR.Bar] = nil
 				end
+				context.save()
 				return
 			end
 			local worn, layer = wornOf(way), layers[way]
@@ -2301,10 +2329,10 @@ function VR.Board(context: Context): Board
 			pushes[stick] = by
 		end,
 		Home = function()
-			context.worn.Panel, context.worn.Dome = nil, nil
+			context.worn.Panel, context.worn.Dome, context.worn[`Tilt{VR.Bar}`] = nil, nil, nil
 			held, slid = nil, nil
 			if panel then
-				panel.place = nil
+				panel.place, panel.rest = nil, nil
 			end
 			context.save()
 		end,
@@ -11689,11 +11717,11 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		end
 		local onPad = pad.Active() or VR.On() -- there is no keyboard in VR, also not while one uses the laser
 		if board.Held() then
-			if gamepad and (not look.Dashboard or movedWay == VR.Keyboard) and not ignores(Enum.KeyCode.Thumbstick1) then
+			if gamepad and not ignores(Enum.KeyCode.Thumbstick1) then
 				hint("Thumbstick1", "Tilt / turn", false)
 			end
 			if gamepad and not ignores(Enum.KeyCode.Thumbstick2) then
-				hint("Thumbstick2", "Nearer / farther", false)
+				hint("Thumbstick2", "Nearer / farther / tilt", false)
 			end
 			if gripped and not movedWay then
 				hint("ButtonL1 + ButtonR1", "Stretch", false)
@@ -14396,6 +14424,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		if VR.On() then
 			board.Home()
 			board.Reset(VR.Bar)
+			board.Reset(VR.Panel)
 			for _, side in sides() do
 				board.Reset(side.way)
 			end

@@ -1480,11 +1480,11 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		end
 		local onPad = pad.Active() or VR.On() -- there is no keyboard in VR, also not while one uses the laser
 		if board.Held() then
-			if gamepad and (not look.Dashboard or movedWay == VR.Keyboard) and not ignores(Enum.KeyCode.Thumbstick1) then
+			if gamepad and not ignores(Enum.KeyCode.Thumbstick1) then
 				hint("Thumbstick1", "Tilt / turn", false)
 			end
 			if gamepad and not ignores(Enum.KeyCode.Thumbstick2) then
-				hint("Thumbstick2", "Nearer / farther", false)
+				hint("Thumbstick2", "Nearer / farther / tilt", false)
 			end
 			if gripped and not movedWay then
 				hint("ButtonL1 + ButtonR1", "Stretch", false)
@@ -4187,6 +4187,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		if VR.On() then
 			board.Home()
 			board.Reset(VR.Bar)
+			board.Reset(VR.Panel)
 			for _, side in sides() do
 				board.Reset(side.way)
 			end
