@@ -55,6 +55,7 @@ export type Context = {
 	saved: { [string]: Config.OverlayState },
 	look: Config.OverlayState, -- of all of them
 	isOpen: () -> boolean,
+	shows: () -> boolean, -- false: the user turned all of them off
 	way: (name: string) -> string, -- one of VR.Ways: where it is in VR
 	layer: (way: string) -> Frame, -- what it is on there. gui, if it isn't separate from the panel
 	place: (object: GuiObject, point: Config.Point) -> (),
@@ -406,7 +407,7 @@ function Overlays.New(context: Context): Overlays
 			return read(key, { state, shared }, defaults)
 		end
 		local function visible(): boolean
-			return peeked == entry or (get("show") and (context.isOpen() or get("pin")))
+			return peeked == entry or (context.shows() and get("show") and (context.isOpen() or get("pin")))
 		end
 		local function specOf(style: string, from: string): Shades.Spec?
 			return context.shades.Spec(get(style), THEMES[from], get(from), get(`{from}2`))

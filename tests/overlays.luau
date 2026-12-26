@@ -418,6 +418,46 @@ h.test(function()
 	is(`{a.Visible} {window("B").Visible}`, "false true", "and pinned as the script has it")
 	W:Destroy()
 
+	-- all of them off, with a shortcut
+	h.files["DrawerUI/o.json"] = nil
+	start()
+	W:Set("uiOverlaysKey", "Alt+O")
+	W:Set("uiOverlaysKey.pad", "ButtonL1+ButtonX")
+	W:Close()
+	local function shown() return `{window("A").Visible} {window("B").Visible} {window("Performance").Visible}` end
+	local function press(...)
+		local keys = { ... }
+		for index, code in keys do
+			h.input.InputBegan:Fire({ UserInputType = if string.find(code.Name, "Button") then Enum.UserInputType.Gamepad1 else Enum.UserInputType.Keyboard, KeyCode = code, Position = roblox.Vector3.zero }, false)
+			h.input.held = h.input.held or {}
+			h.input.held[code] = true
+		end
+		for _, code in keys do
+			h.input.held[code] = nil
+			h.input.InputEnded:Fire({ UserInputType = if string.find(code.Name, "Button") then Enum.UserInputType.Gamepad1 else Enum.UserInputType.Keyboard, KeyCode = code, Position = roblox.Vector3.zero })
+		end
+	end
+	is(shown(), "false true false", "closed: the pinned one")
+	press(Enum.KeyCode.LeftAlt, Enum.KeyCode.O)
+	is(shown(), "false false false", "off: not even that")
+	W:Open()
+	is(shown(), "false false false", "nor with the panel")
+	task.wait(1.2)
+	W:Close()
+	W:Destroy()
+	start()
+	is(shown(), "false false false", "still so the next time")
+	local file = require("@lune/serde").decode("json", h.files["DrawerUI/o.json"])
+	is(`{file.values["uiOverlaysKey"]} {file.values["uiOverlaysKey.pad"]}`, "Alt+O ButtonL1+ButtonX", "both shortcuts are the panel's, the same in every profile")
+	press(Enum.KeyCode.ButtonL1, Enum.KeyCode.ButtonX)
+	is(shown(), "false true false", "the gamepad brings them back, each as it was")
+	click(tab:find("Show overlays"):find("Show overlays"))
+	W:Open()
+	is(shown(), "false false false", "the switch does the same")
+	click(tab:find("Show overlays"):find("Show overlays"))
+	is(shown(), "true true true", "and with the panel, all are there again")
+	W:Destroy()
+
 	-- the file of the saved looks can't be read
 	local read, warned = env.readfile, {}
 	h.files["DrawerUI/storage.data.json"] = "{}"

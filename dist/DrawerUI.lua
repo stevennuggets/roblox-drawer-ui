@@ -376,7 +376,7 @@ local Config = (function()
 local HttpService = game:GetService("HttpService")
 
 
-local Config = { Version = "1.66.0" }
+local Config = { Version = "1.67.0" }
 
 local function palette(hex: { [string]: string }): { [string]: Color3 }
 	local colors = {}
@@ -5841,6 +5841,7 @@ type Context = {
 	saved: { [string]: Config.OverlayState },
 	look: Config.OverlayState, -- of all of them
 	isOpen: () -> boolean,
+	shows: () -> boolean, -- false: the user turned all of them off
 	way: (name: string) -> string, -- one of VR.Ways: where it is in VR
 	layer: (way: string) -> Frame, -- what it is on there. gui, if it isn't separate from the panel
 	place: (object: GuiObject, point: Config.Point) -> (),
@@ -6192,7 +6193,7 @@ function Overlays.New(context: Context): Overlays
 			return read(key, { state, shared }, defaults)
 		end
 		local function visible(): boolean
-			return peeked == entry or (get("show") and (context.isOpen() or get("pin")))
+			return peeked == entry or (context.shows() and get("show") and (context.isOpen() or get("pin")))
 		end
 		local function specOf(style: string, from: string): Shades.Spec?
 			return context.shades.Spec(get(style), THEMES[from], get(from), get(`{from}2`))
@@ -7362,6 +7363,8 @@ type Look = {
 	BackgroundImageOpacity: number, -- percent
 	BackgroundImageFit: string, -- one of Images.Fits
 	CardOpacity: number, -- percent, only over an image
+	ShowOverlays: boolean,
+	OverlaysKey: string,
 	SnapOverlays: boolean,
 	FloatInVR: boolean,
 	VROverlays: string,
@@ -7698,12 +7701,16 @@ function BuiltinTabs.Overlays(
 			then "Pinned overlays stay on the screen when you close this menu."
 			else "Drag an overlay to move it, or its corner to resize it. Pinned ones stay on the screen when you close this menu."
 	end)
+	local function off(): boolean
+		return not look.ShowOverlays
+	end
 	tab:AddButton({
 		Name = "Arrange with the gamepad",
 		Info = "Move, resize, pin and hide the overlays right on the screen",
 		Hidden = function()
 			return VR.On() or not arrange.Ready()
 		end,
+		Disabled = off,
 		Callback = arrange.Start,
 	})
 	tab:AddButton({
@@ -7712,8 +7719,19 @@ function BuiltinTabs.Overlays(
 		Hidden = function()
 			return not VR.On() or not arrange.Ready()
 		end,
+		Disabled = off,
 		Callback = arrange.Start,
 	})
+	local shows = tab:AddToggle(field(look, defaults, "ShowOverlays", overlays.Layout, {
+		Name = "Show overlays",
+		Info = "Off: none of them shows, also not the pinned ones. Each one keeps its own settings.",
+	}))
+	tab:AddKeybind(field(look, defaults, "OverlaysKey", function() end, {
+		Name = "Shortcut for that",
+		Pressed = function()
+			shows:Set(not shows:Get())
+		end,
+	}))
 	local list = tab:AddGroup({ Name = "Show and pin", Open = true })
 	local function noBoards(): boolean
 		return not VR.On() or not look.FloatInVR
@@ -8634,6 +8652,8 @@ type WindowOptions = {
 	BackgroundImageOpacity: number?, -- percent, default 100
 	BackgroundImageFit: string?, -- "Fill" (default) | "Fit" | "Stretch" | "Tile"
 	CardOpacity: number?, -- percent, of what lies over a background image, default 60
+	ShowOverlays: boolean?, -- default true
+	OverlaysKey: (string | Enum.KeyCode)?, -- switches that, with the Overlays tab. Default "None"
 	SnapOverlays: boolean?, -- default true
 	FloatInVR: boolean?, -- default true: with a headset, all of it is on a board of its own, not on the one with Roblox's menus
 	VROverlays: string?, -- there, where the overlays are: one of VR.Ways, default "View"
@@ -8791,6 +8811,8 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		BackgroundImageOpacity = 100,
 		BackgroundImageFit = "Fill",
 		CardOpacity = 60,
+		ShowOverlays = true,
+		OverlaysKey = "None",
 		SnapOverlays = true,
 		FloatInVR = true,
 		VROverlays = "View",
@@ -8887,7 +8909,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 	-- --- saving ---
 	-- Flags of the Layout and Settings tabs. The rest are the script's own, and belong to a profile.
 	local function isPanels(flag: string): boolean
-		local key = string.match(flag, "^ui(.+)$")
+		local key = string.match(flag, "^ui([^%.]+)") -- without the ".pad" of a shortcut
 		return key ~= nil and ((layout :: any)[key] ~= nil or (look :: any)[key] ~= nil or soundSettings[key] ~= nil)
 	end
 	local function readSaved(raw: any): Config.Saved
@@ -9601,6 +9623,9 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		look = saved.overlayLook,
 		isOpen = function()
 			return isOpen
+		end,
+		shows = function()
+			return look.ShowOverlays
 		end,
 		way = function(name)
 			local way = placeOf(name)

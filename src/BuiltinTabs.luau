@@ -73,6 +73,8 @@ export type Look = {
 	BackgroundImageOpacity: number, -- percent
 	BackgroundImageFit: string, -- one of Images.Fits
 	CardOpacity: number, -- percent, only over an image
+	ShowOverlays: boolean,
+	OverlaysKey: string,
 	SnapOverlays: boolean,
 	FloatInVR: boolean,
 	VROverlays: string,
@@ -409,12 +411,16 @@ function BuiltinTabs.Overlays(
 			then "Pinned overlays stay on the screen when you close this menu."
 			else "Drag an overlay to move it, or its corner to resize it. Pinned ones stay on the screen when you close this menu."
 	end)
+	local function off(): boolean
+		return not look.ShowOverlays
+	end
 	tab:AddButton({
 		Name = "Arrange with the gamepad",
 		Info = "Move, resize, pin and hide the overlays right on the screen",
 		Hidden = function()
 			return VR.On() or not arrange.Ready()
 		end,
+		Disabled = off,
 		Callback = arrange.Start,
 	})
 	tab:AddButton({
@@ -423,8 +429,19 @@ function BuiltinTabs.Overlays(
 		Hidden = function()
 			return not VR.On() or not arrange.Ready()
 		end,
+		Disabled = off,
 		Callback = arrange.Start,
 	})
+	local shows = tab:AddToggle(field(look, defaults, "ShowOverlays", overlays.Layout, {
+		Name = "Show overlays",
+		Info = "Off: none of them shows, also not the pinned ones. Each one keeps its own settings.",
+	}))
+	tab:AddKeybind(field(look, defaults, "OverlaysKey", function() end, {
+		Name = "Shortcut for that",
+		Pressed = function()
+			shows:Set(not shows:Get())
+		end,
+	}))
 	local list = tab:AddGroup({ Name = "Show and pin", Open = true })
 	local function noBoards(): boolean
 		return not VR.On() or not look.FloatInVR

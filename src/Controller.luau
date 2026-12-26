@@ -313,6 +313,8 @@ export type WindowOptions = {
 	BackgroundImageOpacity: number?, -- percent, default 100
 	BackgroundImageFit: string?, -- "Fill" (default) | "Fit" | "Stretch" | "Tile"
 	CardOpacity: number?, -- percent, of what lies over a background image, default 60
+	ShowOverlays: boolean?, -- default true
+	OverlaysKey: (string | Enum.KeyCode)?, -- switches that, with the Overlays tab. Default "None"
 	SnapOverlays: boolean?, -- default true
 	FloatInVR: boolean?, -- default true: with a headset, all of it is on a board of its own, not on the one with Roblox's menus
 	VROverlays: string?, -- there, where the overlays are: one of VR.Ways, default "View"
@@ -470,6 +472,8 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		BackgroundImageOpacity = 100,
 		BackgroundImageFit = "Fill",
 		CardOpacity = 60,
+		ShowOverlays = true,
+		OverlaysKey = "None",
 		SnapOverlays = true,
 		FloatInVR = true,
 		VROverlays = "View",
@@ -566,7 +570,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 	-- --- saving ---
 	-- Flags of the Layout and Settings tabs. The rest are the script's own, and belong to a profile.
 	local function isPanels(flag: string): boolean
-		local key = string.match(flag, "^ui(.+)$")
+		local key = string.match(flag, "^ui([^%.]+)") -- without the ".pad" of a shortcut
 		return key ~= nil and ((layout :: any)[key] ~= nil or (look :: any)[key] ~= nil or soundSettings[key] ~= nil)
 	end
 	local function readSaved(raw: any): Config.Saved
@@ -1280,6 +1284,9 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		look = saved.overlayLook,
 		isOpen = function()
 			return isOpen
+		end,
+		shows = function()
+			return look.ShowOverlays
 		end,
 		way = function(name)
 			local way = placeOf(name)

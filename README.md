@@ -3,7 +3,7 @@
 A slide-in settings drawer for Roblox scripts, ported from [userscript-drawer-ui](https://github.com/stevennuggets/userscript-drawer-ui). One file, loaded with `loadstring`.
 
 ```lua
-local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.66.0/dist/DrawerUI.lua"))()
+local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.67.0/dist/DrawerUI.lua"))()
 
 local Window = DrawerUI:CreateWindow({ Title = "My menu", Store = DrawerUI.FileStore("my-menu") })
 local Main = Window:AddTab({ Name = "Main", Icon = "🏠" })
@@ -69,6 +69,8 @@ These are first-run values, which the user can change in the built-in tabs:
 | `BackgroundImage` | none; a Roblox image ID or link, or the name of a `.png` or `.jpg` file in `DrawerUI/images` |
 | `BackgroundImageOpacity`, `CardOpacity` | 100, 60 (%). `CardOpacity`: of the cards over the image |
 | `BackgroundImageFit` | `"Fill"`, `"Fit"`, `"Stretch"`, `"Tile"` |
+| `ShowOverlays` | `true`; `false`: no overlay shows until the user turns them on in the Overlays tab |
+| `OverlaysKey` | `"None"`; the shortcut that turns all overlays on or off, like `ToggleKey`. Needs the Overlays tab |
 | `SnapOverlays` | `true` |
 | `FloatInVR` | `true`; `false`: on the board with Roblox's menus, see [VR](#vr) |
 | `VROverlays` | `"View"`, `"Smooth"`, `"Away"`, `"Front"`, `"World"`, `"LeftHand"`, `"RightHand"`, `"LeftArm"`, `"RightArm"`, see [VR](#vr) |
@@ -117,7 +119,7 @@ Call `AddFavoritesTab` before your own tabs and the other built-in tabs last:
 
 - **Favorites:** the controls the user gave a star, all in one place. With this tab, a ⭐ shows at the left edge of the control, row or group the mouse is on. A click on it adds it, and another one removes it. With a gamepad, that is X. A group comes along with everything in it. While the Favorites tab shows, they are in there instead of in their own tab, also when all sections show at once. They are saved by tab, group and name, so renaming one of those loses the star. "Reset everything to defaults" clears them.
 - **Logs:** what `Window:Log` wrote, and what went wrong: warnings and errors shown with `Window:Toast`, errors in the functions you give the library (`Callback`, `Pressed`, `Text` and so on), and settings that couldn't be loaded or saved. With a filter, copy and clear.
-- **Overlays:** switches to show and pin each overlay, snapping, and one set of controls for the look of all of them, or of the one you pick: text, text outline, background, outline and size. A look can be saved under a name, and used in every script. For the performance overlay also what it shows.
+- **Overlays:** a switch for all of them, with a shortcut for keyboard and gamepad, switches to show and pin each overlay, snapping, and one set of controls for the look of all of them, or of the one you pick: text, text outline, background, outline and size. A look can be saved under a name, and used in every script. For the performance overlay also what it shows.
 - **Layout:** drawer or floating window, edge, tab bar side, tab sizes and names, one page per tab or one long list, pane sizes, width and height, faded opacity.
 - **Profiles:** switch between sets of settings; make, rename, delete, export and import them.
 - **Sounds:** pick a sound pack, or the sound of each effect, from a list or your own.
@@ -441,7 +443,7 @@ My script:
 Every built-in tab, with one control as an example. Fill in the tabs in the middle.
 
 ```lua
-local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.66.0/dist/DrawerUI.lua"))()
+local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.67.0/dist/DrawerUI.lua"))()
 
 local Window = DrawerUI:CreateWindow({
 	Title = "My script", -- unique per script: running it again replaces the window with this title
@@ -583,6 +585,7 @@ Settings saved by the other library aren't read. The user sets them once more, o
 
 A script keeps the version in its loadstring line until you change that line. From 1.6 or older, that line has `main` in it and always loads the newest version: replace it with the template's. When you update, check these:
 
+- **1.67:** none. New: "Show overlays" in the Overlays tab turns all of them off, also with a shortcut. Options: `ShowOverlays`, `OverlaysKey`.
 - **1.66:** none. Overlays on a hand or arm only show while turned to face the view, no longer when looked at from the side. The switch for it (`LookToShow`) is now called "Hide unless facing you".
 - **1.65:** none. New: in VR, holding the grip while the laser is on the panel moves it.
 - **1.64:** none. New: button pictures for the Quest and Vive controllers. In VR, `Auto` shows the Quest ones.
