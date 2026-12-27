@@ -7,8 +7,9 @@ import './build.mjs';
 const types = '.cache/globalTypes.d.luau'; // Roblox's API, for luau-lsp
 if (!existsSync(types)) {
   let answer;
-  for (let left = 3; left > 0 && !answer?.ok; left--) { // GitHub is busy at times
-    if (answer) await new Promise((resolve) => setTimeout(resolve, 3000));
+  for (const seconds of [0, 3, 6, 12, 24, 48]) { // GitHub is busy at times
+    if (answer?.ok) break;
+    await new Promise((resolve) => setTimeout(resolve, seconds * 1000));
     answer = await fetch('https://raw.githubusercontent.com/JohnnyMorganz/luau-lsp/1.71.0/scripts/globalTypes.d.luau');
   }
   if (!answer.ok) throw new Error(`couldn't download Roblox's types: ${answer.status}`);
