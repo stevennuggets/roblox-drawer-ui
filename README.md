@@ -3,7 +3,7 @@
 A slide-in settings drawer for Roblox scripts, ported from [userscript-drawer-ui](https://github.com/stevennuggets/userscript-drawer-ui). One file, loaded with `loadstring`.
 
 ```lua
-local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.92.0/dist/DrawerUI.lua"))()
+local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.92.1/dist/DrawerUI.lua"))()
 
 local Window = DrawerUI:CreateWindow({ Title = "My menu", Store = DrawerUI.FileStore("my-menu") })
 local Main = Window:AddTab({ Name = "Main", Icon = "🏠" })
@@ -252,7 +252,7 @@ The script draws what is in the window, and the library does the rest: the heade
 
 ### Scripts in windows
 
-With `AddExecutorTab()`, a script that is run there gets its own window: Infinite Yield becomes a small one, a large hub a large one. The window follows when the script grows, folds or hides its menu. Drag the header to move it. × puts it away, and "Show closed windows" in the Executor tab brings it back. It stays when the panel closes.
+With `AddExecutorTab()`, a script that is run there gets its own window: Infinite Yield becomes a small one, a large hub a large one. The window follows when the script grows, folds or hides its menu. What pops up beside that gets room once it rests, so a tooltip doesn't shake the window. Drag the header to move it. × puts it away, and "Show closed windows" in the Executor tab brings it back. It stays when the panel closes.
 
 In VR each script floats on a board of its own, beside the panel. Hold the trigger on the bar below it, or a grip on the window, to move it. Press the bar twice to get it back in front of you.
 
@@ -526,7 +526,7 @@ My script:
 Every built-in tab, with one control as an example. Fill in the tabs in the middle.
 
 ```lua
-local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.92.0/dist/DrawerUI.lua"))()
+local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.92.1/dist/DrawerUI.lua"))()
 
 local Window = DrawerUI:CreateWindow({
 	Title = "My script", -- unique per script: running it again replaces the window with this title
@@ -669,7 +669,7 @@ Settings saved by the other library aren't read. The user sets them once more, o
 
 A script keeps the version in its loadstring line until you change that line. From 1.6 or older, that line has `main` in it and always loads the newest version: replace it with the template's. When you update, check these:
 
-- **1.92:** none. New: the Executor tab puts what a script draws in a window of that size.
+- **1.92:** none. New: the Executor tab puts what a script draws in a window of that size. 1.92.1 fixes the flickering with scripts that have tooltips.
 - **1.91:** `AddRobloxTab` is gone. Roblox's main menu is a script of its own now, [roblox-xbox-menu](https://github.com/stevennuggets/roblox-xbox-menu): replace that line with `loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-xbox-menu/v1.0.0/dist/XboxMenu.lua"))().AddTo(Window)`. New: `AddApp`, for windows of your own.
 - **1.90:** none. The main menu of `AddRobloxTab` has the layout, colors, times and camera of the old one. `City.rbxm` and `Space.rbxm` have to be made again: their trains and rings move in another way.
 - **1.89:** none. The main menu of `AddRobloxTab` uses the old app's sounds instead of the panel's, from files.

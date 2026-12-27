@@ -76,8 +76,27 @@ h.test(function()
 	at(late, 0, 0, 20, 20)
 	task.wait(0.01)
 	frame()
+	task.wait(0.45)
+	frame()
 	is(`{late.Parent == stage} {window.Size.X.Offset}`, "true 950", "what it adds later")
+	-- a tooltip that goes along with the mouse
+	local wide, main = window.Size.X.Offset, function() return window.Position.X.Offset + stage.Position.X.Offset end
 	late:Destroy()
+	frame()
+	local tooltip = env.Instance.new("Frame")
+	tooltip.Parent = env.shared.gui
+	task.wait(0.01)
+	local stays = main()
+	for step = 1, 12 do
+		at(tooltip, 300 + step * 5, 300, 200, 96)
+		task.wait(0.05)
+		frame()
+		is(`{window.Size.X.Offset} {main()}`, `200 {stays}`, "doesn't change the window")
+	end
+	task.wait(0.45)
+	frame()
+	is(`{window.Size.X.Offset > 200} {main() == stays}`, "true true", "once it rests there is room for it, and the rest stays in its place")
+	tooltip:Destroy()
 	lay()
 	frame() frame()
 

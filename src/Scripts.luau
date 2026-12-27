@@ -18,6 +18,7 @@ local WAIT = 60 -- seconds: what comes later isn't from the script that was run.
 local SETTLE = 1 -- seconds for a script to finish what it does with its ScreenGui
 local DEEP = 6 -- how far down to look for what can be seen
 local WHOLE = 0.98 -- what covers that much of the stage is behind the rest, not a part of the script's own window
+local STILL = 0.4 -- seconds: a tooltip that goes along with the mouse is no reason to make the window larger
 local NARROW = 200 -- pixels: its header has a name and a button
 
 export type Context = {
@@ -40,6 +41,11 @@ type Window = {
 	size: Vector2,
 	moved: boolean, -- its size just changed
 	placed: boolean,
+	-- The largest piece of it stays where it is, whatever comes and goes around it: else that would slide away from under
+	-- the mouse, which hides a tooltip again, and so on. mainAt: where that is in the window
+	main: GuiObject?,
+	mainAt: Vector2,
+	known: { [GuiObject]: { at: Vector2, since: number } }, -- the pieces: how far from the main one, and since when
 }
 export type Scripts = {
 	Expect: (name: string?) -> (), -- that script is run now: what it draws goes in a window. nil: one that is left alone
@@ -62,16 +68,17 @@ local function draws(object: GuiObject): boolean
 	return false
 end
 
--- The part of the stage where something can be seen, from its corner. nil: nothing is there
-local function bounds(stage: Frame): (Vector2?, Vector2?)
+-- Something that can be seen on the stage. at: its corner, from that of the stage. low, high: what isn't past the edges
+type Piece = { object: GuiObject, at: Vector2, low: Vector2, high: Vector2 }
+-- Without those that are inside of another. Also whether something covers all of the stage
+local function look(stage: Frame, pieces: { Piece }): boolean
 	local from, size = stage.AbsolutePosition, stage.AbsoluteSize
-	local low, high = Vector2.new(math.huge, math.huge), Vector2.new(-math.huge, -math.huge)
 	local whole = false
-	local function look(parent: Instance, start: Vector2, finish: Vector2, deep: number)
+	local function go(parent: Instance, start: Vector2, finish: Vector2, on: Piece?, deep: number)
 		for _, child in parent:GetChildren() do
 			if not child:IsA("GuiObject") then
 				if child:IsA("Folder") and deep < DEEP then
-					look(child, start, finish, deep + 1)
+					go(child, start, finish, on, deep + 1)
 				end
 				continue
 			elseif not child.Visible or (child:IsA("CanvasGroup") and child.GroupTransparency >= 1) then
@@ -82,29 +89,25 @@ local function bounds(stage: Frame): (Vector2?, Vector2?)
 			local seen = last.X > first.X and last.Y > first.Y
 			local all = large.X >= size.X * WHOLE and large.Y >= size.Y * WHOLE
 			local shows = seen and draws(child)
+			local under: Piece? = on
 			if shows and all then
 				whole = true
-			elseif shows then
-				low, high = low:Min(first), high:Max(last)
+			elseif shows and not (on and first:Max(on.low) == first and last:Min(on.high) == last) then
+				local piece: Piece = { object = child :: GuiObject, at = at, low = first, high = last }
+				under = piece
+				table.insert(pieces, piece)
 			end
 			if deep < DEEP and not (child.ClipsDescendants and (not seen or (shows and not all))) then
 				if child.ClipsDescendants then
-					look(child, first, last, deep + 1)
+					go(child, first, last, under, deep + 1)
 				else
-					look(child, start, finish, deep + 1)
+					go(child, start, finish, under, deep + 1)
 				end
 			end
 		end
 	end
-	if stage.Visible then
-		look(stage, Vector2.zero, size, 1)
-	end
-	if low.X < high.X then
-		return low, high
-	elseif whole then
-		return Vector2.zero, size
-	end
-	return nil, nil
+	go(stage, Vector2.zero, size, nil, 1)
+	return whole
 end
 
 function Scripts.New(context: Context): Scripts
@@ -123,7 +126,7 @@ function Scripts.New(context: Context): Scripts
 		local parent: Instance = layer or context.gui
 		local screen = if layer then layer.AbsoluteSize else context.gui.AbsoluteSize
 		-- All that is on a board has to fit on it, with the header and the bar that moves it
-		local room = if layer then Theme.Size.Header + (Theme.Size.Mover + Theme.Space.Tiny) * 2 else 0
+		local room = if layer then Theme.Size.Header + Theme.Size.Mover + Theme.Space.Tiny else 0
 		for _, stage in window.stages do
 			local size = UDim2.fromOffset(screen.X, screen.Y - room)
 			if stage.frame.Size ~= size then
@@ -132,28 +135,55 @@ function Scripts.New(context: Context): Scripts
 		end
 		if window.parent ~= parent then
 			window.parent, ui.Frame.Parent, ui.Mover.Parent = parent, parent, if layer then parent else nil
-			if layer then
-				ui.Frame.AnchorPoint, ui.Frame.Position = Vector2.new(0.5, 0.5), UDim2.fromScale(0.5, 0.5)
-			else
-				window.placed, window.moved = false, true
+			ui.Frame.AnchorPoint, window.placed = Vector2.zero, false
+		end
+	end
+	-- What the window shows of the stages
+	local function measure(window: Window): (Vector2?, Vector2?, Vector2)
+		local pieces: { Piece }, whole = {}, nil :: Vector2?
+		for _, stage in window.stages do
+			stage.frame.Visible = stage.gui.Enabled and stage.gui.Parent ~= nil
+			if stage.frame.Visible and look(stage.frame, pieces) then
+				whole = stage.frame.AbsoluteSize
 			end
 		end
+		local main: Piece?, area = nil, 0
+		for _, piece in pieces do
+			local size = piece.object.AbsoluteSize
+			if piece.object == window.main then
+				main = piece
+				break
+			elseif size.X * size.Y > area then
+				main, area = piece, size.X * size.Y
+			end
+		end
+		window.main = if main then main.object else nil
+		if not main then
+			window.known = {}
+			return if whole then Vector2.zero else nil, whole, Vector2.zero
+		end
+		local low, high, now, known = main.low, main.high, os.clock(), {}
+		for _, piece in pieces do
+			local at = piece.at - main.at
+			local before = window.known[piece.object]
+			if not before or (before.at - at).Magnitude > 1 then
+				before = { at = at, since = now }
+			end
+			known[piece.object] = before
+			if now - before.since >= STILL then
+				low, high = low:Min(piece.low), high:Max(piece.high)
+			end
+		end
+		window.known = known
+		return low, high, main.low
 	end
 	local function draw(window: Window)
 		layout(window) -- the headset may be on or off since
-		local ui = window.ui
-		local low, high = Vector2.new(math.huge, math.huge), Vector2.new(-math.huge, -math.huge)
-		for _, stage in window.stages do
-			stage.frame.Visible = stage.gui.Enabled and stage.gui.Parent ~= nil
-			local from, to = bounds(stage.frame)
-			if from and to then
-				low, high = low:Min(from), high:Max(to)
-			end
-		end
-		local visible = low.X < high.X and not window.hidden
-		ui.Frame.Visible = visible
-		ui.Mover.Visible = visible
-		if low.X >= high.X then
+		local ui, before = window.ui, window.main
+		local low, high, main = measure(window)
+		local visible = low ~= nil and not window.hidden
+		ui.Frame.Visible, ui.Mover.Visible = visible, visible
+		if not low or not high then
 			return
 		end
 		local inside = high - low
@@ -165,17 +195,27 @@ function Scripts.New(context: Context): Scripts
 		if size ~= window.size then
 			window.size, window.moved = size, true
 			ui.Frame.Size = UDim2.fromOffset(size.X, size.Y + Theme.Size.Header)
-			ui.Mover.Position = UDim2.new(0.5, 0, 0.5, (size.Y + Theme.Size.Header) / 2 + Theme.Space.Tiny)
-		elseif window.moved and visible then -- a frame later: Roblox knows its size by then
+		end
+		local screen, large, mainAt = (window.parent :: GuiObject).AbsoluteSize, size + Vector2.new(0, Theme.Size.Header), main + off
+		local onBoard = window.parent ~= context.gui
+		local at = Vector2.new(ui.Frame.Position.X.Offset, ui.Frame.Position.Y.Offset)
+		if not window.placed or (onBoard and window.main ~= before) then
+			local step = if onBoard then 0 else (table.find(windows, window) or 1) - 1
+			at = (screen - large) / 2 + Vector2.new(step, step) * 40
+			window.placed = true
+		elseif window.main == before then
+			at += window.mainAt - mainAt
+		end
+		window.mainAt = mainAt
+		if onBoard then
+			local most = screen - large - Vector2.new(0, Theme.Size.Mover + Theme.Space.Tiny)
+			at = at:Min(most):Max(Vector2.zero)
+			ui.Mover.Position = UDim2.fromOffset(at.X + large.X / 2, at.Y + large.Y + Theme.Space.Tiny)
+		end
+		ui.Frame.Position = UDim2.fromOffset(at.X, at.Y)
+		if window.moved and window.size == size and visible and not onBoard then
 			window.moved = false
-			if ui.Frame.Parent == context.gui then
-				local screen, large = context.gui.AbsoluteSize, ui.Frame.Size
-				local step = (table.find(windows, window) or 1) - 1
-				context.place(ui.Frame, if window.placed
-					then { x = ui.Frame.Position.X.Offset, y = ui.Frame.Position.Y.Offset }
-					else { x = (screen.X - large.X.Offset) / 2 + step * 40, y = (screen.Y - large.Y.Offset) / 2 + step * 40 })
-				window.placed = true
-			end
+			context.place(ui.Frame, { x = at.X, y = at.Y })
 		end
 	end
 	local function remove(window: Window)
@@ -212,6 +252,7 @@ function Scripts.New(context: Context): Scripts
 		ui.Title.Text, ui.Close.Visible, ui.List.Visible = name, true, false
 		local window: Window = {
 			way = VR.Script(index), ui = ui, view = view, parent = nil, stages = {}, hidden = false, size = Vector2.zero, moved = false, placed = false,
+			main = nil, mainAt = Vector2.zero, known = {},
 		}
 		table.insert(windows, window)
 		context.dress(ui, window.way, function()
