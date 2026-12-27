@@ -48,7 +48,8 @@ export type Context = {
 	root: Frame, -- what is in it, and goes to the board of its own
 	solid: () -> boolean, -- there is something to click on that board
 	wide: () -> boolean, -- it is VR.Wide times as large, around the same middle: for a window, which can go past the root
-	-- There is something at that point of the board of VR.Keyboard, or of one that hangs on the panel. Else the laser goes on
+	-- There is something at that point of the board of VR.Keyboard, of VR.Script, or of one that hangs on the panel. Else
+	-- the laser goes on
 	on: (way: string, at: Vector3) -> boolean,
 	shows: (way: string) -> boolean, -- one that hangs on the panel
 	window: (way: string?) -> (Vector2, Vector2), -- where the panel is on its board, and how large, in pixels
@@ -98,7 +99,7 @@ export type Board = {
 	Reset: (way: string) -> (), -- its place, and its size on a hand or arm. VR.Panel: back above the bar
 	Again: (way: string) -> (), -- it goes in front of where the player looks now, as the user put it
 	-- A hand holds all of it, to move it. Then it stays there. hand: nil for the one with the laser. way: nil for the
-	-- panel, or a window beside it, or VR.Keyboard, or VR.All of them. With Dashboard, they move over the dome one by one, and snap to each other
+	-- panel, or a window beside it, VR.Keyboard, VR.Script, or VR.All of them. With Dashboard, they move over the dome one by one, and snap to each other
 	Hold: (on: boolean, hand: Enum.UserCFrame?, way: string?) -> (),
 	Held: () -> boolean,
 	-- Until it is nil: tells every frame what each hand points at on the panel's board, while both do
@@ -119,6 +120,18 @@ local DISTANCE = 2.3
 local PIXELS = Vector2.new(1024, 768)
 VR.Wide = 2
 VR.Keyboard = "Keyboard" -- the way of the board for Keyboard.luau
+-- The ways of the boards for Scripts.luau. They stay where they are put, until the next time
+function VR.Script(index: number): string
+	return `Script{index}`
+end
+local function scriptOf(way: string?): number?
+	return if way then tonumber(string.match(way, "^Script(%d+)$")) else nil
+end
+-- In front of the panel and beside it: the first on the right, the next on the left, then further out
+local function scriptAt(index: number): CFrame
+	local turn = math.rad(40 + 30 * math.floor((index - 1) / 2)) * (if index % 2 == 1 then -1 else 1)
+	return CFrame.Angles(0, turn, 0) * CFrame.new(0, 0, -1.9)
+end
 -- Below the panel and nearer, leaning back to be looked down at
 local KEYS_AT = CFrame.new(0, -0.8, -1.7) * CFrame.Angles(math.rad(-25), 0, 0)
 -- Those for Dashboard.luau hang on the panel and go where it goes: a window on each side, and a bar below
@@ -419,8 +432,8 @@ function VR.Board(context: Context): Board
 			if not context.dragging() then
 				pointer = panel
 				for way, layer in layers do
-					local at = if HANGS[way] then aim(layer) else nil
-					if at and context.on(way, at) then
+					local at = if HANGS[way] or scriptOf(way) then aim(layer) else nil
+					if at and context.on(way, at) and not (pointer and scriptOf(pointer.way)) then -- that is in front
 						pointer = layer
 					end
 				end
@@ -685,8 +698,8 @@ function VR.Board(context: Context): Board
 			how = "View"
 		end
 		local head = real
-		local isKeyboard, hangs = how == VR.Keyboard, HANGS[how] == true
-		if isKeyboard or how == "Away" or how == "Front" or how == "World" then -- upright, whichever way the head is tilted
+		local isKeyboard, hangs, script = how == VR.Keyboard, HANGS[how] == true, scriptOf(how)
+		if isKeyboard or script or how == "Away" or how == "Front" or how == "World" then -- upright, whichever way the head is tilted
 			local _, turn = head:ToOrientation()
 			head = CFrame.new(head.Position) * CFrame.Angles(0, turn, 0)
 		end
@@ -697,7 +710,7 @@ function VR.Board(context: Context): Board
 		if solid then
 			kept = if context.open() then context.worn.Panel else nil
 		end
-		local home = head * (if isKeyboard and not kept then KEYS_AT elseif kept and not worn then placeOf(kept) else CFrame.new(0, 0, -DISTANCE - (if isPanel then 0 else BEHIND)))
+		local home = head * (if isKeyboard and not kept then KEYS_AT elseif script then scriptAt(script) elseif kept and not worn then placeOf(kept) else CFrame.new(0, 0, -DISTANCE - (if isPanel then 0 else BEHIND)))
 		local at = layer.rest or layer.place or home
 		if how == "World" and layer.spot then
 			local from = origin:ToObjectSpace(layer.spot)
@@ -796,7 +809,7 @@ function VR.Board(context: Context): Board
 		end
 		assert(board)
 		-- The laser goes by what can be found by a ray, and so may the game's weapons
-		board.CanQuery = if isPanel then context.solid() and not arranging else arranging or isKeyboard or hangs
+		board.CanQuery = if isPanel then context.solid() and not arranging else arranging or isKeyboard or hangs or script ~= nil
 		local shown, large = at, layer.size
 		if isPanel and motion then
 			local part = motion.run(moved)
@@ -883,7 +896,7 @@ function VR.Board(context: Context): Board
 			local at, far = aim(layer)
 			local part, size = layer.part, PIXELS * layer.factor
 			local past = layer == main and layer.factor > 1 and not (at and context.covers(at)) and not context.dragging()
-			if part and (past or (first and layer ~= first) or (layer.way and (layer.way == VR.Keyboard or HANGS[layer.way]) and not (at and context.on(layer.way, at)))) then
+			if part and (past or (first and layer ~= first) or (layer.way and (layer.way == VR.Keyboard or HANGS[layer.way] or scriptOf(layer.way)) and not (at and context.on(layer.way, at)))) then
 				part.CanQuery = false -- next to a window, the keyboard or the bar it isn't in the way of the game
 			end
 			local stops = part ~= nil and part.CanQuery and layer.surface.Enabled
@@ -1135,10 +1148,10 @@ function VR.Board(context: Context): Board
 			if slid then
 				endSlide(slid)
 			end
-			local typing = way == VR.Keyboard
-			local layer = if not on then heldOn elseif typing then layers[VR.Keyboard] else panel
+			local alone = way == VR.Keyboard or scriptOf(way) ~= nil
+			local layer = if not on then heldOn elseif way and alone then layers[way] else panel
 			local at = if layer then layer.rest or layer.place else nil
-			if on and at and context.look.Dashboard and not typing then
+			if on and at and context.look.Dashboard and not alone then
 				table.clear(pushes)
 				heldBy = hand or VRService.GuiInputUserCFrame
 				slid = newSlide(way or VR.Panel, at, VRService:GetUserCFrame(heldBy))
@@ -1149,11 +1162,12 @@ function VR.Board(context: Context): Board
 			elseif held then
 				held, heldOn = nil, nil
 				if at and ((at.Position - heldFrom.Position).Magnitude > MOVED or at.LookVector:Dot(heldFrom.LookVector) < 0.999) then
-					local name = if layer == panel then "Panel" else VR.Keyboard
-					if layer == panel then
+					if layer and scriptOf(layer.way) then
+						return
+					elseif layer == panel then
 						context.worn.Dome = nil
 					end
-					context.worn[name] = numbersOf(before(VRService:GetUserCFrame(Enum.UserCFrame.Head), at.Position):ToObjectSpace(at))
+					context.worn[if layer == panel then "Panel" else VR.Keyboard] = numbersOf(before(VRService:GetUserCFrame(Enum.UserCFrame.Head), at.Position):ToObjectSpace(at))
 					context.save()
 				elseif layer and layer.rest then
 					layer.rest = heldFrom

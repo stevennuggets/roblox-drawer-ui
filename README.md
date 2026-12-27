@@ -3,7 +3,7 @@
 A slide-in settings drawer for Roblox scripts, ported from [userscript-drawer-ui](https://github.com/stevennuggets/userscript-drawer-ui). One file, loaded with `loadstring`.
 
 ```lua
-local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.91.0/dist/DrawerUI.lua"))()
+local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.92.0/dist/DrawerUI.lua"))()
 
 local Window = DrawerUI:CreateWindow({ Title = "My menu", Store = DrawerUI.FileStore("my-menu") })
 local Main = Window:AddTab({ Name = "Main", Icon = "🏠" })
@@ -125,7 +125,7 @@ Methods:
 Call `AddFavoritesTab` before your own tabs and the other built-in tabs last:
 
 - **Favorites:** the controls the user gave a star, all in one place. With this tab, a ⭐ shows at the left edge of the control, row or group the mouse is on. A click on it adds it, and another one removes it. With a gamepad, that is X. A group comes along with everything in it. While the Favorites tab shows, they are in there instead of in their own tab, also when all sections show at once. They are saved by tab, group and name, so renaming one of those loses the star. "Reset everything to defaults" clears them.
-- **Executor:** a box to write code in, "Run", and what that code prints. Code can be saved under a name, and the scripts in the `DrawerUI/scripts` folder of the executor's workspace can be run, changed and deleted. In [VR](#vr) it is an app.
+- **Executor:** a box to write code in, "Run", and what that code prints. Code can be saved under a name, and the scripts in the `DrawerUI/scripts` folder of the executor's workspace can be run, changed and deleted. In [VR](#vr) it is an app. With "Scripts in windows", what a script draws goes in a window as large as that, see [below](#scripts-in-windows).
 - **Logs:** what `Window:Log` wrote, and what went wrong: warnings and errors shown with `Window:Toast`, errors in the functions you give the library (`Callback`, `Pressed`, `Text` and so on), and settings that couldn't be loaded or saved. With a filter, copy and clear.
 - **Overlays:** a switch for all of them, with a shortcut for keyboard and gamepad, switches to show and pin each overlay, snapping, and one set of controls for the look of all of them, or of the one you pick: text, text outline, background, outline and size. A look can be saved under a name, and used in every script. For the performance overlay also what it shows.
 - **Layout:** drawer or floating window, edge, tab bar side, tab sizes and names, one page per tab or one long list, pane sizes, width and height, faded opacity.
@@ -249,6 +249,17 @@ The script draws what is in the window, and the library does the rest: the heade
 `New` returns a table. Only `Content` is needed. The others are functions: `Fit(width)` when the size changes (else `Content` gets that size), `Start()` when it is opened for the first time, `Back()` for B on a gamepad (return `true` after going a page back, `false` closes the window), `Step(by)` for the shoulder buttons, `Hint(key)` for what `"ButtonX"` and `"ButtonY"` do (`{ does = "Search", run = function() end }` or `nil`), `Focused(object)`, `Turn(by)` for the right stick, `Sound(effect)` (return `true` if it played its own) and `Destroy()`. What `context` has is in `AppContext` in `src/Controller.luau`.
 
 [roblox-xbox-menu](https://github.com/stevennuggets/roblox-xbox-menu) is made with it: Roblox's main menu as it was on the Xbox One.
+
+### Scripts in windows
+
+With `AddExecutorTab()`, a script that is run there gets its own window: Infinite Yield becomes a small one, a large hub a large one. The window follows when the script grows, folds or hides its menu. Drag the header to move it. × puts it away, and "Show closed windows" in the Executor tab brings it back. It stays when the panel closes.
+
+In VR each script floats on a board of its own, beside the panel. Hold the trigger on the bar below it, or a grip on the window, to move it. Press the bar twice to get it back in front of you.
+
+"Scripts in windows" is on in VR and off on a flat screen, until the user changes it. Each remembers its own choice. It counts for the next script that is run.
+
+- It takes what the script puts in `gethui()` or `CoreGui` in the minute after "Run", or after it closed a window that asks for a key. What is put in `PlayerGui` stays there, as the game's own UI is there too. So do windows of this library, which float by themselves.
+- What is in the script's `ScreenGui` moves out of it. A script that looks something up there later (`gui.Main`) doesn't find it. If one breaks, switch it off and run that again.
 
 ### Messages and overlays
 
@@ -515,7 +526,7 @@ My script:
 Every built-in tab, with one control as an example. Fill in the tabs in the middle.
 
 ```lua
-local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.91.0/dist/DrawerUI.lua"))()
+local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.92.0/dist/DrawerUI.lua"))()
 
 local Window = DrawerUI:CreateWindow({
 	Title = "My script", -- unique per script: running it again replaces the window with this title
@@ -658,6 +669,7 @@ Settings saved by the other library aren't read. The user sets them once more, o
 
 A script keeps the version in its loadstring line until you change that line. From 1.6 or older, that line has `main` in it and always loads the newest version: replace it with the template's. When you update, check these:
 
+- **1.92:** none. New: the Executor tab puts what a script draws in a window of that size.
 - **1.91:** `AddRobloxTab` is gone. Roblox's main menu is a script of its own now, [roblox-xbox-menu](https://github.com/stevennuggets/roblox-xbox-menu): replace that line with `loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-xbox-menu/v1.0.0/dist/XboxMenu.lua"))().AddTo(Window)`. New: `AddApp`, for windows of your own.
 - **1.90:** none. The main menu of `AddRobloxTab` has the layout, colors, times and camera of the old one. `City.rbxm` and `Space.rbxm` have to be made again: their trains and rings move in another way.
 - **1.89:** none. The main menu of `AddRobloxTab` uses the old app's sounds instead of the panel's, from files.

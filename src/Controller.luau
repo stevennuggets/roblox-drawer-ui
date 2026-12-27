@@ -27,6 +27,7 @@ local LongText = require("./LongText")
 local Messages = require("./Messages")
 local Overlays = require("./Overlays")
 local Profiles = require("./Profiles")
+local Scripts = require("./Scripts")
 local Shades = require("./Shades")
 local Sounds = require("./Sounds")
 local VR = require("./VR")
@@ -537,6 +538,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		OverlaysKey = "None",
 		SnapOverlays = true,
 		FloatInVR = true,
+		ScriptWindows = VR.On(), -- see useOwn
 		Dashboard = false,
 		DashboardDark = 85,
 		DashboardCurve = 50,
@@ -807,6 +809,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 
 	local following = false -- the tab bar and the panes scroll as one
 	local dashboard: Dashboard.Dashboard? = nil
+	local scripts: Scripts.Scripts? = nil -- once there is an executor
 	-- That of AddApp. shape: its width for a height of 1. open: in a window of its own, where none fit beside the panel
 	-- shortcut: one per window. For a second one, make this a list and let the one in front have the gamepad.
 	local app: { name: string, ui: App, window: Builder.Window, shape: number, open: boolean, started: boolean }? = nil
@@ -825,7 +828,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 				return side.ui.Frame
 			end
 		end
-		return if way then nil else drawer
+		return if way then (if scripts then scripts.FrameOf(way) else nil) else drawer
 	end
 	local function appWindow(): GuiObject?
 		return if app and app.window.Frame.Visible then app.window.Frame else nil
@@ -2057,7 +2060,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 			if way == VR.Keyboard then
 				return keyboard.Covers(point)
 			end
-			return dashboard ~= nil and dashboard.Covers(way, point)
+			return (dashboard ~= nil and dashboard.Covers(way, point)) or (scripts ~= nil and scripts.Covers(way, point))
 		end,
 		shows = function(way)
 			return dashboard ~= nil and dashboard.Shows(way)
@@ -2336,6 +2339,13 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 			if onBar and beside_ and beside_.Covers(VR.Bar, onBar) then
 				on, way = true, VR.All
 			end
+			local drawn = scripts
+			for _, one in if drawn then drawn.Ways() else {} do
+				local there = board.Aim(one, hand)
+				if there and drawn and drawn.Covers(one, there) then
+					on, way = true, one
+				end
+			end
 			local typing = board.Aim(VR.Keyboard, hand)
 			if typing and keyboard.Covers(typing) then -- in front of them
 				on, way = true, VR.Keyboard
@@ -2414,7 +2424,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		end
 		tip(mover, if way == VR.All
 			then "Hold the trigger to move all of it. Press twice to put it back in front of you."
-			else `Hold the trigger to move it. Press twice to put it back{if way then " beside the menu" else ""}.`)
+			else `Hold the trigger to move it. Press twice to put it back{if way == VR.Left or way == VR.Right then " beside the menu" else ""}.`)
 	end
 	keyboard = Keyboard.New({
 		title = title,
@@ -2522,6 +2532,10 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		end
 		mine = now
 		local values = now.values
+		local windows = records.uiScriptWindows
+		if windows then
+			windows.default = VR.On()
+		end
 		readSizes()
 		for key, default in defaultSounds do
 			if key ~= "SoundPack" and key ~= "OwnSounds" then -- see Reset
@@ -2755,6 +2769,9 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		keyboard.Destroy()
 		if app and app.ui.Destroy then
 			app.ui.Destroy()
+		end
+		if scripts then
+			scripts.Destroy()
 		end
 		if dashboard then
 			dashboard.Destroy()
@@ -4242,11 +4259,42 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		})
 	end
 	window.AddExecutorTab = function()
+		local own = scripts or Scripts.New({
+			gui = gui,
+			layer = board.Layer,
+			again = board.Again,
+			place = function(object, point)
+				place(object, point)
+			end,
+			dress = function(ui, way, hide)
+				skin(ui.Frame)
+				skin(ui.Mover)
+				table.insert(painters, function()
+					if ui.Frame.Parent then -- else its script is gone
+						skin(ui.Frame)
+						skin(ui.Mover)
+					end
+				end)
+				windowButton(ui.Close, function()
+					return false
+				end, hide)
+				draggable(ui.Frame:FindFirstChild("Header") :: GuiObject, ui.Frame, function()
+					return not board.Floats()
+				end, function() end)
+				newMover(ui.Mover, ui.MoverLine, way)
+			end,
+			changed = function()
+				if not destroyed then
+					refresh()
+				end
+			end,
+		})
+		scripts = own
 		BuiltinTabs.Executor(addTab(nil, { Name = "Executor", Icon = "⌨", App = true }), function()
 			if not destroyed then -- what it runs can go on after that
 				refresh()
 			end
-		end, messages.Toast)
+		end, messages.Toast, own, look)
 	end
 	window.AddApp = function(_: any, appOptions: AppOptions)
 		local name, shape = appOptions.Name, appOptions.Shape or Vector2.new(16, 9)

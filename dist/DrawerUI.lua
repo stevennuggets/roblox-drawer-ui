@@ -376,7 +376,7 @@ local Config = (function()
 local HttpService = game:GetService("HttpService")
 
 
-local Config = { Version = "1.91.0" }
+local Config = { Version = "1.92.0" }
 
 local function palette(hex: { [string]: string }): { [string]: Color3 }
 	local colors = {}
@@ -1282,7 +1282,8 @@ type Context = {
 	root: Frame, -- what is in it, and goes to the board of its own
 	solid: () -> boolean, -- there is something to click on that board
 	wide: () -> boolean, -- it is VR.Wide times as large, around the same middle: for a window, which can go past the root
-	-- There is something at that point of the board of VR.Keyboard, or of one that hangs on the panel. Else the laser goes on
+	-- There is something at that point of the board of VR.Keyboard, of VR.Script, or of one that hangs on the panel. Else
+	-- the laser goes on
 	on: (way: string, at: Vector3) -> boolean,
 	shows: (way: string) -> boolean, -- one that hangs on the panel
 	window: (way: string?) -> (Vector2, Vector2), -- where the panel is on its board, and how large, in pixels
@@ -1332,7 +1333,7 @@ type Board = {
 	Reset: (way: string) -> (), -- its place, and its size on a hand or arm. VR.Panel: back above the bar
 	Again: (way: string) -> (), -- it goes in front of where the player looks now, as the user put it
 	-- A hand holds all of it, to move it. Then it stays there. hand: nil for the one with the laser. way: nil for the
-	-- panel, or a window beside it, or VR.Keyboard, or VR.All of them. With Dashboard, they move over the dome one by one, and snap to each other
+	-- panel, or a window beside it, VR.Keyboard, VR.Script, or VR.All of them. With Dashboard, they move over the dome one by one, and snap to each other
 	Hold: (on: boolean, hand: Enum.UserCFrame?, way: string?) -> (),
 	Held: () -> boolean,
 	-- Until it is nil: tells every frame what each hand points at on the panel's board, while both do
@@ -1353,6 +1354,18 @@ local DISTANCE = 2.3
 local PIXELS = Vector2.new(1024, 768)
 VR.Wide = 2
 VR.Keyboard = "Keyboard" -- the way of the board for Keyboard.luau
+-- The ways of the boards for Scripts.luau. They stay where they are put, until the next time
+function VR.Script(index: number): string
+	return `Script{index}`
+end
+local function scriptOf(way: string?): number?
+	return if way then tonumber(string.match(way, "^Script(%d+)$")) else nil
+end
+-- In front of the panel and beside it: the first on the right, the next on the left, then further out
+local function scriptAt(index: number): CFrame
+	local turn = math.rad(40 + 30 * math.floor((index - 1) / 2)) * (if index % 2 == 1 then -1 else 1)
+	return CFrame.Angles(0, turn, 0) * CFrame.new(0, 0, -1.9)
+end
 -- Below the panel and nearer, leaning back to be looked down at
 local KEYS_AT = CFrame.new(0, -0.8, -1.7) * CFrame.Angles(math.rad(-25), 0, 0)
 -- Those for Dashboard.luau hang on the panel and go where it goes: a window on each side, and a bar below
@@ -1653,8 +1666,8 @@ function VR.Board(context: Context): Board
 			if not context.dragging() then
 				pointer = panel
 				for way, layer in layers do
-					local at = if HANGS[way] then aim(layer) else nil
-					if at and context.on(way, at) then
+					local at = if HANGS[way] or scriptOf(way) then aim(layer) else nil
+					if at and context.on(way, at) and not (pointer and scriptOf(pointer.way)) then -- that is in front
 						pointer = layer
 					end
 				end
@@ -1919,8 +1932,8 @@ function VR.Board(context: Context): Board
 			how = "View"
 		end
 		local head = real
-		local isKeyboard, hangs = how == VR.Keyboard, HANGS[how] == true
-		if isKeyboard or how == "Away" or how == "Front" or how == "World" then -- upright, whichever way the head is tilted
+		local isKeyboard, hangs, script = how == VR.Keyboard, HANGS[how] == true, scriptOf(how)
+		if isKeyboard or script or how == "Away" or how == "Front" or how == "World" then -- upright, whichever way the head is tilted
 			local _, turn = head:ToOrientation()
 			head = CFrame.new(head.Position) * CFrame.Angles(0, turn, 0)
 		end
@@ -1931,7 +1944,7 @@ function VR.Board(context: Context): Board
 		if solid then
 			kept = if context.open() then context.worn.Panel else nil
 		end
-		local home = head * (if isKeyboard and not kept then KEYS_AT elseif kept and not worn then placeOf(kept) else CFrame.new(0, 0, -DISTANCE - (if isPanel then 0 else BEHIND)))
+		local home = head * (if isKeyboard and not kept then KEYS_AT elseif script then scriptAt(script) elseif kept and not worn then placeOf(kept) else CFrame.new(0, 0, -DISTANCE - (if isPanel then 0 else BEHIND)))
 		local at = layer.rest or layer.place or home
 		if how == "World" and layer.spot then
 			local from = origin:ToObjectSpace(layer.spot)
@@ -2030,7 +2043,7 @@ function VR.Board(context: Context): Board
 		end
 		assert(board)
 		-- The laser goes by what can be found by a ray, and so may the game's weapons
-		board.CanQuery = if isPanel then context.solid() and not arranging else arranging or isKeyboard or hangs
+		board.CanQuery = if isPanel then context.solid() and not arranging else arranging or isKeyboard or hangs or script ~= nil
 		local shown, large = at, layer.size
 		if isPanel and motion then
 			local part = motion.run(moved)
@@ -2117,7 +2130,7 @@ function VR.Board(context: Context): Board
 			local at, far = aim(layer)
 			local part, size = layer.part, PIXELS * layer.factor
 			local past = layer == main and layer.factor > 1 and not (at and context.covers(at)) and not context.dragging()
-			if part and (past or (first and layer ~= first) or (layer.way and (layer.way == VR.Keyboard or HANGS[layer.way]) and not (at and context.on(layer.way, at)))) then
+			if part and (past or (first and layer ~= first) or (layer.way and (layer.way == VR.Keyboard or HANGS[layer.way] or scriptOf(layer.way)) and not (at and context.on(layer.way, at)))) then
 				part.CanQuery = false -- next to a window, the keyboard or the bar it isn't in the way of the game
 			end
 			local stops = part ~= nil and part.CanQuery and layer.surface.Enabled
@@ -2369,10 +2382,10 @@ function VR.Board(context: Context): Board
 			if slid then
 				endSlide(slid)
 			end
-			local typing = way == VR.Keyboard
-			local layer = if not on then heldOn elseif typing then layers[VR.Keyboard] else panel
+			local alone = way == VR.Keyboard or scriptOf(way) ~= nil
+			local layer = if not on then heldOn elseif way and alone then layers[way] else panel
 			local at = if layer then layer.rest or layer.place else nil
-			if on and at and context.look.Dashboard and not typing then
+			if on and at and context.look.Dashboard and not alone then
 				table.clear(pushes)
 				heldBy = hand or VRService.GuiInputUserCFrame
 				slid = newSlide(way or VR.Panel, at, VRService:GetUserCFrame(heldBy))
@@ -2383,11 +2396,12 @@ function VR.Board(context: Context): Board
 			elseif held then
 				held, heldOn = nil, nil
 				if at and ((at.Position - heldFrom.Position).Magnitude > MOVED or at.LookVector:Dot(heldFrom.LookVector) < 0.999) then
-					local name = if layer == panel then "Panel" else VR.Keyboard
-					if layer == panel then
+					if layer and scriptOf(layer.way) then
+						return
+					elseif layer == panel then
 						context.worn.Dome = nil
 					end
-					context.worn[name] = numbersOf(before(VRService:GetUserCFrame(Enum.UserCFrame.Head), at.Position):ToObjectSpace(at))
+					context.worn[if layer == panel then "Panel" else VR.Keyboard] = numbersOf(before(VRService:GetUserCFrame(Enum.UserCFrame.Head), at.Position):ToObjectSpace(at))
 					context.save()
 				elseif layer and layer.rest then
 					layer.rest = heldFrom
@@ -8252,6 +8266,381 @@ end
 return Overlays
 end)()
 
+local Scripts = (function()
+-- What a script draws, in a window that is as large as that: with a header to move it and put it away, and in VR on a
+-- board of its own, as a ScreenGui is on Roblox's there.
+-- A ScreenGui can't be in a window. So what is in it goes on a stage in there, which is as large as the screen, and the
+-- window shows the part of it that has something on it. A script that moves or hides its frames does that as before.
+-- shortcut: one that looks for them in its ScreenGui later (gui.Main) doesn't find them. Then the user switches this off.
+local CoreGui = game:GetService("CoreGui")
+local RunService = game:GetService("RunService")
+
+
+local Theme = Config.Theme
+local Scripts = {}
+
+local WAIT = 60 -- seconds: what comes later isn't from the script that was run. Many load for a while first
+local SETTLE = 1 -- seconds for a script to finish what it does with its ScreenGui
+local DEEP = 6 -- how far down to look for what can be seen
+local WHOLE = 0.98 -- what covers that much of the stage is behind the rest, not a part of the script's own window
+local NARROW = 200 -- pixels: its header has a name and a button
+
+type Context = {
+	gui: GuiObject, -- all of the screen
+	layer: (way: string) -> Frame?, -- its board in VR
+	again: (way: string) -> (), -- that comes in front of the player
+	place: (object: GuiObject, point: Config.Point) -> (),
+	-- Makes its buttons work and gives it the theme's colors. hide: for the one that closes it
+	dress: (ui: Builder.Side, way: string, hide: () -> ()) -> (),
+	changed: () -> (), -- one was put away, or came back
+}
+type Stage = { gui: ScreenGui, frame: Frame, connections: { RBXScriptConnection } }
+type Window = {
+	way: string,
+	ui: Builder.Side,
+	view: Frame, -- below the header
+	parent: Instance?, -- where it was put last: the screen, or its board
+	stages: { Stage },
+	hidden: boolean, -- by the user
+	size: Vector2,
+	moved: boolean, -- its size just changed
+	placed: boolean,
+}
+type Scripts = {
+	Expect: (name: string?) -> (), -- that script is run now: what it draws goes in a window. nil: one that is left alone
+	Covers: (way: string, point: Vector3) -> boolean, -- there is something, there on its board
+	FrameOf: (way: string) -> GuiObject?,
+	Ways: () -> { string }, -- the boards that have a window now
+	Hidden: () -> boolean, -- one was put away
+	Show: () -> (), -- all of them again
+	Destroy: () -> (),
+}
+
+local function draws(object: GuiObject): boolean
+	if object.BackgroundTransparency < 1 or object:IsA("ScrollingFrame") or object:IsA("ViewportFrame") then
+		return true
+	elseif object:IsA("TextLabel") or object:IsA("TextButton") or object:IsA("TextBox") then
+		return object.Text ~= "" and object.TextTransparency < 1
+	elseif object:IsA("ImageLabel") or object:IsA("ImageButton") then
+		return object.Image ~= "" and object.ImageTransparency < 1
+	end
+	return false
+end
+
+-- The part of the stage where something can be seen, from its corner. nil: nothing is there
+local function bounds(stage: Frame): (Vector2?, Vector2?)
+	local from, size = stage.AbsolutePosition, stage.AbsoluteSize
+	local low, high = Vector2.new(math.huge, math.huge), Vector2.new(-math.huge, -math.huge)
+	local whole = false
+	local function look(parent: Instance, start: Vector2, finish: Vector2, deep: number)
+		for _, child in parent:GetChildren() do
+			if not child:IsA("GuiObject") then
+				if child:IsA("Folder") and deep < DEEP then
+					look(child, start, finish, deep + 1)
+				end
+				continue
+			elseif not child.Visible or (child:IsA("CanvasGroup") and child.GroupTransparency >= 1) then
+				continue
+			end
+			local at, large = child.AbsolutePosition - from, child.AbsoluteSize
+			local first, last = at:Max(start), (at + large):Min(finish)
+			local seen = last.X > first.X and last.Y > first.Y
+			local all = large.X >= size.X * WHOLE and large.Y >= size.Y * WHOLE
+			local shows = seen and draws(child)
+			if shows and all then
+				whole = true
+			elseif shows then
+				low, high = low:Min(first), high:Max(last)
+			end
+			if deep < DEEP and not (child.ClipsDescendants and (not seen or (shows and not all))) then
+				if child.ClipsDescendants then
+					look(child, first, last, deep + 1)
+				else
+					look(child, start, finish, deep + 1)
+				end
+			end
+		end
+	end
+	if stage.Visible then
+		look(stage, Vector2.zero, size, 1)
+	end
+	if low.X < high.X then
+		return low, high
+	elseif whole then
+		return Vector2.zero, size
+	end
+	return nil, nil
+end
+
+function Scripts.New(context: Context): Scripts
+	local windows: { Window } = {}
+	local connections: { RBXScriptConnection } = {}
+	local listening = false
+	local running: Window? = nil -- where what comes now goes
+	local waits = 0 -- until then
+	local update: RBXScriptConnection? = nil
+
+	local function shows(window: Window): boolean
+		return window.ui.Frame.Visible
+	end
+	local function layout(window: Window)
+		local ui, layer = window.ui, context.layer(window.way)
+		local parent: Instance = layer or context.gui
+		local screen = if layer then layer.AbsoluteSize else context.gui.AbsoluteSize
+		-- All that is on a board has to fit on it, with the header and the bar that moves it
+		local room = if layer then Theme.Size.Header + (Theme.Size.Mover + Theme.Space.Tiny) * 2 else 0
+		for _, stage in window.stages do
+			local size = UDim2.fromOffset(screen.X, screen.Y - room)
+			if stage.frame.Size ~= size then
+				stage.frame.Size = size
+			end
+		end
+		if window.parent ~= parent then
+			window.parent, ui.Frame.Parent, ui.Mover.Parent = parent, parent, if layer then parent else nil
+			if layer then
+				ui.Frame.AnchorPoint, ui.Frame.Position = Vector2.new(0.5, 0.5), UDim2.fromScale(0.5, 0.5)
+			else
+				window.placed, window.moved = false, true
+			end
+		end
+	end
+	local function draw(window: Window)
+		layout(window) -- the headset may be on or off since
+		local ui = window.ui
+		local low, high = Vector2.new(math.huge, math.huge), Vector2.new(-math.huge, -math.huge)
+		for _, stage in window.stages do
+			stage.frame.Visible = stage.gui.Enabled and stage.gui.Parent ~= nil
+			local from, to = bounds(stage.frame)
+			if from and to then
+				low, high = low:Min(from), high:Max(to)
+			end
+		end
+		local visible = low.X < high.X and not window.hidden
+		ui.Frame.Visible = visible
+		ui.Mover.Visible = visible
+		if low.X >= high.X then
+			return
+		end
+		local inside = high - low
+		local size = Vector2.new(math.max(NARROW, inside.X), inside.Y)
+		local off = Vector2.new((size.X - inside.X) / 2, 0) - low
+		for _, stage in window.stages do
+			stage.frame.Position = UDim2.fromOffset(off.X, off.Y)
+		end
+		if size ~= window.size then
+			window.size, window.moved = size, true
+			ui.Frame.Size = UDim2.fromOffset(size.X, size.Y + Theme.Size.Header)
+			ui.Mover.Position = UDim2.new(0.5, 0, 0.5, (size.Y + Theme.Size.Header) / 2 + Theme.Space.Tiny)
+		elseif window.moved and visible then -- a frame later: Roblox knows its size by then
+			window.moved = false
+			if ui.Frame.Parent == context.gui then
+				local screen, large = context.gui.AbsoluteSize, ui.Frame.Size
+				local step = (table.find(windows, window) or 1) - 1
+				context.place(ui.Frame, if window.placed
+					then { x = ui.Frame.Position.X.Offset, y = ui.Frame.Position.Y.Offset }
+					else { x = (screen.X - large.X.Offset) / 2 + step * 40, y = (screen.Y - large.Y.Offset) / 2 + step * 40 })
+				window.placed = true
+			end
+		end
+	end
+	local function remove(window: Window)
+		local index = table.find(windows, window)
+		if index then
+			table.remove(windows, index)
+		end
+		if running == window then
+			running = nil
+		end
+		window.ui.Frame:Destroy()
+		window.ui.Mover:Destroy()
+		if #windows == 0 and update then
+			update:Disconnect()
+			update = nil
+		end
+		context.changed()
+	end
+	local function open(name: string): Window
+		local taken: { [string]: boolean } = {}
+		for _, other in windows do
+			taken[other.way] = true
+		end
+		local index = 1
+		while taken[VR.Script(index)] do
+			index += 1
+		end
+		local ui = Builder.Side()
+		local view = Instance.new("Frame")
+		view.Name, view.BackgroundTransparency, view.ClipsDescendants = "View", 1, true
+		view.Position, view.Size = UDim2.fromOffset(0, Theme.Size.Header), UDim2.new(1, 0, 1, -Theme.Size.Header)
+		view.Parent = ui.Frame
+		ui.Frame.Name, ui.Frame.Visible, ui.Frame.ZIndex = "Script", false, 6
+		ui.Title.Text, ui.Close.Visible, ui.List.Visible = name, true, false
+		local window: Window = {
+			way = VR.Script(index), ui = ui, view = view, parent = nil, stages = {}, hidden = false, size = Vector2.zero, moved = false, placed = false,
+		}
+		table.insert(windows, window)
+		context.dress(ui, window.way, function()
+			window.hidden = true
+			draw(window)
+			context.changed()
+		end)
+		context.again(window.way)
+		update = update or RunService.RenderStepped:Connect(function()
+			for _, each in table.clone(windows) do
+				draw(each)
+			end
+		end)
+		return window
+	end
+
+	-- Moves over what is in it, and what the script adds to it later
+	local function host(window: Window, gui: ScreenGui)
+		local frame = Instance.new("Frame")
+		frame.Name, frame.BackgroundTransparency, frame.ZIndex = "Stage", 1, gui.DisplayOrder
+		frame.Parent = window.view
+		local stage: Stage = { gui = gui, frame = frame, connections = {} }
+		local function move(object: Instance)
+			if object:IsA("GuiObject") or object:IsA("UIBase") or object:IsA("Folder") then
+				object.Parent = frame
+			end
+		end
+		for _, object in gui:GetChildren() do
+			move(object)
+		end
+		table.insert(stage.connections, gui.ChildAdded:Connect(function(object)
+			task.defer(move, object) -- Roblox doesn't allow another Parent while it sets this one
+		end))
+		table.insert(stage.connections, gui.Destroying:Connect(function()
+			for _, connection in stage.connections do
+				connection:Disconnect()
+			end
+			frame:Destroy()
+			table.remove(window.stages, table.find(window.stages, stage))
+			if running == window then -- one that asks for a key shows its real window after that
+				waits = os.clock() + WAIT
+			elseif #window.stages == 0 then
+				remove(window)
+			end
+		end))
+		table.insert(window.stages, stage)
+	end
+	local pending: { name: string, window: Window? }? = nil
+	local function listen()
+		listening = true
+		local places: { Instance } = { CoreGui }
+		pcall(function() -- a normal LocalScript has none
+			local own = gethui()
+			if own ~= CoreGui then
+				table.insert(places, own)
+			end
+		end)
+		for _, place in places do
+			table.insert(connections, place.ChildAdded:Connect(function(object)
+				local from = pending
+				if not from or os.clock() > waits or not object:IsA("ScreenGui") then
+					return
+				end
+				task.delay(SETTLE, function()
+					-- Those of this library float by themselves
+					if not listening or object.Parent == nil or string.find(object.Name, "^DrawerUI_") then
+						return
+					end
+					local window = from.window
+					if not window or not table.find(windows, window) then
+						window = open(from.name)
+						from.window = window
+						if pending == from then
+							running = window
+						end
+					end
+					host(window :: Window, object)
+				end)
+			end))
+		end
+	end
+
+	return {
+		Expect = function(name)
+			local before = running
+			running, pending, waits = nil, if name then { name = name, window = nil } else nil, os.clock() + WAIT
+			if before and #before.stages == 0 then
+				remove(before)
+			end
+			if name and not listening then
+				listen()
+			end
+		end,
+		Covers = function(way, point)
+			for _, window in windows do
+				if window.way == way and shows(window) then
+					return Builder.Covers(window.ui.Frame, point) or Builder.Covers(window.ui.Mover, point)
+				end
+			end
+			return false
+		end,
+		FrameOf = function(way)
+			for _, window in windows do
+				if window.way == way then
+					return window.ui.Frame
+				end
+			end
+			return nil
+		end,
+		Ways = function()
+			local ways = {}
+			for _, window in windows do
+				if shows(window) then
+					table.insert(ways, window.way)
+				end
+			end
+			return ways
+		end,
+		Hidden = function()
+			for _, window in windows do
+				if window.hidden then
+					return true
+				end
+			end
+			return false
+		end,
+		Show = function()
+			for _, window in windows do
+				if window.hidden then
+					window.hidden = false
+					context.again(window.way)
+				end
+			end
+			context.changed()
+		end,
+		Destroy = function()
+			listening = false
+			for _, connection in connections do
+				connection:Disconnect()
+			end
+			if update then
+				update:Disconnect()
+				update = nil
+			end
+			for _, window in windows do
+				for _, stage in window.stages do
+					for _, connection in stage.connections do
+						connection:Disconnect()
+					end
+					for _, object in stage.frame:GetChildren() do
+						object.Parent = stage.gui -- the script goes on without this library
+					end
+				end
+				window.ui.Frame:Destroy()
+				window.ui.Mover:Destroy()
+			end
+			table.clear(windows)
+		end,
+	}
+end
+
+return Scripts
+end)()
+
 local Arrange = (function()
 -- Moving, resizing, pinning and showing the overlays with a gamepad, while the panel is out of the way.
 local RunService = game:GetService("RunService")
@@ -9150,6 +9539,7 @@ type Look = {
 	ChatKey: string,
 	SnapOverlays: boolean,
 	FloatInVR: boolean,
+	ScriptWindows: boolean, -- what a script draws that the executor runs
 	Dashboard: boolean,
 	DashboardDark: number,
 	DashboardCurve: number,
@@ -9343,8 +9733,8 @@ function BuiltinTabs.Profiles(tab: any, profiles: Profiles.Profiles, toast: (mes
 	tab:AddLabel("Changes are saved to the current profile as you make them. The panel's own theme, size, sounds and layout are the same in every profile.")
 end
 
--- Write code and run it. refresh: shows the output
-function BuiltinTabs.Executor(tab: any, refresh: () -> (), toast: (message: string, level: string?, seconds: number?) -> ())
+-- Write code and run it. refresh: shows the output. windows: for what it draws
+function BuiltinTabs.Executor(tab: any, refresh: () -> (), toast: (message: string, level: string?, seconds: number?) -> (), windows: Scripts.Scripts, look: Look)
 	local lines: { string } = {}
 	local waiting = false
 	local function show()
@@ -9374,7 +9764,7 @@ function BuiltinTabs.Executor(tab: any, refresh: () -> (), toast: (message: stri
 		end
 	end
 	local ownPrint, ownWarn = printer(print, ""), printer(warn, "⚠ ")
-	local function run(code: string)
+	local function run(code: string, name: string)
 		assert(loadstring, "this executor has no loadstring")
 		if not string.find(code, "%S") then
 			error("There is no code to run", 0)
@@ -9385,6 +9775,7 @@ function BuiltinTabs.Executor(tab: any, refresh: () -> (), toast: (message: stri
 			say(`❌ {problem}`)
 			error(problem, 0)
 		end
+		windows.Expect(if look.ScriptWindows then name else nil)
 		-- Not in the button's thread: many scripts never end
 		local started, failed = false, nil :: string?
 		task.spawn(function()
@@ -9408,7 +9799,7 @@ function BuiltinTabs.Executor(tab: any, refresh: () -> (), toast: (message: stri
 	row:AddButton({
 		Name = "Run",
 		Callback = function()
-			run(code:Get())
+			run(code:Get(), "Script")
 		end,
 	})
 	row:AddButton({
@@ -9416,6 +9807,22 @@ function BuiltinTabs.Executor(tab: any, refresh: () -> (), toast: (message: stri
 		Callback = function()
 			code:Set("")
 		end,
+	})
+	tab:AddToggle({
+		Name = "Scripts in windows",
+		Flag = "uiScriptWindows",
+		Default = look.ScriptWindows,
+		Info = "What a script draws goes in a window of that size, which you can move. For the next script you run. Switch it off if a script doesn't work with it. VR has its own switch.",
+		Callback = function(on: boolean)
+			look.ScriptWindows = on
+		end,
+	})
+	tab:AddButton({
+		Name = "Show closed windows",
+		Hidden = function()
+			return not windows.Hidden()
+		end,
+		Callback = windows.Show,
 	})
 	tab:AddBox({
 		Name = "Output",
@@ -9465,7 +9872,7 @@ function BuiltinTabs.Executor(tab: any, refresh: () -> (), toast: (message: stri
 	picked:AddButton({
 		Name = "Run it",
 		Callback = function()
-			run(read())
+			run(read(), (string.gsub(pick:Get(), "%.%w+$", "")))
 		end,
 	})
 	picked:AddButton({
@@ -10901,6 +11308,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		OverlaysKey = "None",
 		SnapOverlays = true,
 		FloatInVR = true,
+		ScriptWindows = VR.On(), -- see useOwn
 		Dashboard = false,
 		DashboardDark = 85,
 		DashboardCurve = 50,
@@ -11171,6 +11579,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 
 	local following = false -- the tab bar and the panes scroll as one
 	local dashboard: Dashboard.Dashboard? = nil
+	local scripts: Scripts.Scripts? = nil -- once there is an executor
 	-- That of AddApp. shape: its width for a height of 1. open: in a window of its own, where none fit beside the panel
 	-- shortcut: one per window. For a second one, make this a list and let the one in front have the gamepad.
 	local app: { name: string, ui: App, window: Builder.Window, shape: number, open: boolean, started: boolean }? = nil
@@ -11189,7 +11598,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 				return side.ui.Frame
 			end
 		end
-		return if way then nil else drawer
+		return if way then (if scripts then scripts.FrameOf(way) else nil) else drawer
 	end
 	local function appWindow(): GuiObject?
 		return if app and app.window.Frame.Visible then app.window.Frame else nil
@@ -12421,7 +12830,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 			if way == VR.Keyboard then
 				return keyboard.Covers(point)
 			end
-			return dashboard ~= nil and dashboard.Covers(way, point)
+			return (dashboard ~= nil and dashboard.Covers(way, point)) or (scripts ~= nil and scripts.Covers(way, point))
 		end,
 		shows = function(way)
 			return dashboard ~= nil and dashboard.Shows(way)
@@ -12700,6 +13109,13 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 			if onBar and beside_ and beside_.Covers(VR.Bar, onBar) then
 				on, way = true, VR.All
 			end
+			local drawn = scripts
+			for _, one in if drawn then drawn.Ways() else {} do
+				local there = board.Aim(one, hand)
+				if there and drawn and drawn.Covers(one, there) then
+					on, way = true, one
+				end
+			end
 			local typing = board.Aim(VR.Keyboard, hand)
 			if typing and keyboard.Covers(typing) then -- in front of them
 				on, way = true, VR.Keyboard
@@ -12778,7 +13194,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		end
 		tip(mover, if way == VR.All
 			then "Hold the trigger to move all of it. Press twice to put it back in front of you."
-			else `Hold the trigger to move it. Press twice to put it back{if way then " beside the menu" else ""}.`)
+			else `Hold the trigger to move it. Press twice to put it back{if way == VR.Left or way == VR.Right then " beside the menu" else ""}.`)
 	end
 	keyboard = Keyboard.New({
 		title = title,
@@ -12886,6 +13302,10 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		end
 		mine = now
 		local values = now.values
+		local windows = records.uiScriptWindows
+		if windows then
+			windows.default = VR.On()
+		end
 		readSizes()
 		for key, default in defaultSounds do
 			if key ~= "SoundPack" and key ~= "OwnSounds" then -- see Reset
@@ -13119,6 +13539,9 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		keyboard.Destroy()
 		if app and app.ui.Destroy then
 			app.ui.Destroy()
+		end
+		if scripts then
+			scripts.Destroy()
 		end
 		if dashboard then
 			dashboard.Destroy()
@@ -14606,11 +15029,42 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		})
 	end
 	window.AddExecutorTab = function()
+		local own = scripts or Scripts.New({
+			gui = gui,
+			layer = board.Layer,
+			again = board.Again,
+			place = function(object, point)
+				place(object, point)
+			end,
+			dress = function(ui, way, hide)
+				skin(ui.Frame)
+				skin(ui.Mover)
+				table.insert(painters, function()
+					if ui.Frame.Parent then -- else its script is gone
+						skin(ui.Frame)
+						skin(ui.Mover)
+					end
+				end)
+				windowButton(ui.Close, function()
+					return false
+				end, hide)
+				draggable(ui.Frame:FindFirstChild("Header") :: GuiObject, ui.Frame, function()
+					return not board.Floats()
+				end, function() end)
+				newMover(ui.Mover, ui.MoverLine, way)
+			end,
+			changed = function()
+				if not destroyed then
+					refresh()
+				end
+			end,
+		})
+		scripts = own
 		BuiltinTabs.Executor(addTab(nil, { Name = "Executor", Icon = "⌨", App = true }), function()
 			if not destroyed then -- what it runs can go on after that
 				refresh()
 			end
-		end, messages.Toast)
+		end, messages.Toast, own, look)
 	end
 	window.AddApp = function(_: any, appOptions: AppOptions)
 		local name, shape = appOptions.Name, appOptions.Shape or Vector2.new(16, 9)

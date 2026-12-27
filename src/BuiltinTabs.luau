@@ -9,6 +9,7 @@ local Icons = require("./Icons")
 local Images = require("./Images")
 local Overlays = require("./Overlays")
 local Profiles = require("./Profiles")
+local Scripts = require("./Scripts")
 local Shades = require("./Shades")
 local Sounds = require("./Sounds")
 local VR = require("./VR")
@@ -80,6 +81,7 @@ export type Look = {
 	ChatKey: string,
 	SnapOverlays: boolean,
 	FloatInVR: boolean,
+	ScriptWindows: boolean, -- what a script draws that the executor runs
 	Dashboard: boolean,
 	DashboardDark: number,
 	DashboardCurve: number,
@@ -273,8 +275,8 @@ function BuiltinTabs.Profiles(tab: any, profiles: Profiles.Profiles, toast: (mes
 	tab:AddLabel("Changes are saved to the current profile as you make them. The panel's own theme, size, sounds and layout are the same in every profile.")
 end
 
--- Write code and run it. refresh: shows the output
-function BuiltinTabs.Executor(tab: any, refresh: () -> (), toast: (message: string, level: string?, seconds: number?) -> ())
+-- Write code and run it. refresh: shows the output. windows: for what it draws
+function BuiltinTabs.Executor(tab: any, refresh: () -> (), toast: (message: string, level: string?, seconds: number?) -> (), windows: Scripts.Scripts, look: Look)
 	local lines: { string } = {}
 	local waiting = false
 	local function show()
@@ -304,7 +306,7 @@ function BuiltinTabs.Executor(tab: any, refresh: () -> (), toast: (message: stri
 		end
 	end
 	local ownPrint, ownWarn = printer(print, ""), printer(warn, "⚠ ")
-	local function run(code: string)
+	local function run(code: string, name: string)
 		assert(loadstring, "this executor has no loadstring")
 		if not string.find(code, "%S") then
 			error("There is no code to run", 0)
@@ -315,6 +317,7 @@ function BuiltinTabs.Executor(tab: any, refresh: () -> (), toast: (message: stri
 			say(`❌ {problem}`)
 			error(problem, 0)
 		end
+		windows.Expect(if look.ScriptWindows then name else nil)
 		-- Not in the button's thread: many scripts never end
 		local started, failed = false, nil :: string?
 		task.spawn(function()
@@ -338,7 +341,7 @@ function BuiltinTabs.Executor(tab: any, refresh: () -> (), toast: (message: stri
 	row:AddButton({
 		Name = "Run",
 		Callback = function()
-			run(code:Get())
+			run(code:Get(), "Script")
 		end,
 	})
 	row:AddButton({
@@ -346,6 +349,22 @@ function BuiltinTabs.Executor(tab: any, refresh: () -> (), toast: (message: stri
 		Callback = function()
 			code:Set("")
 		end,
+	})
+	tab:AddToggle({
+		Name = "Scripts in windows",
+		Flag = "uiScriptWindows",
+		Default = look.ScriptWindows,
+		Info = "What a script draws goes in a window of that size, which you can move. For the next script you run. Switch it off if a script doesn't work with it. VR has its own switch.",
+		Callback = function(on: boolean)
+			look.ScriptWindows = on
+		end,
+	})
+	tab:AddButton({
+		Name = "Show closed windows",
+		Hidden = function()
+			return not windows.Hidden()
+		end,
+		Callback = windows.Show,
 	})
 	tab:AddBox({
 		Name = "Output",
@@ -395,7 +414,7 @@ function BuiltinTabs.Executor(tab: any, refresh: () -> (), toast: (message: stri
 	picked:AddButton({
 		Name = "Run it",
 		Callback = function()
-			run(read())
+			run(read(), (string.gsub(pick:Get(), "%.%w+$", "")))
 		end,
 	})
 	picked:AddButton({

@@ -25,7 +25,7 @@ local function signal()
 	}
 end
 
-local EVENTS = { "Activated", "MouseEnter", "MouseLeave", "SelectionGained", "SelectionLost", "InputBegan", "Focused", "FocusLost", "Destroying" }
+local EVENTS = { "Activated", "MouseEnter", "MouseLeave", "SelectionGained", "SelectionLost", "InputBegan", "Focused", "FocusLost", "Destroying", "ChildAdded" }
 local methods = {}
 local played = {} -- sounds: name, id, volume
 local loudness = {} -- by SoundId: the sounds that load
@@ -142,7 +142,10 @@ local function newInstance(class)
 					table.remove(siblings, table.find(siblings, state.proxy))
 				end
 				state.parent = value
-				if value then table.insert(states[value].children, state.proxy) end
+				if value then
+					table.insert(states[value].children, state.proxy)
+					states[value].events.ChildAdded:Fire(state.proxy)
+				end
 				return
 			end
 			if key == "Adornee" or key == "CurrentCamera" then state.fake[key] = value return end
