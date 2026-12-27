@@ -4072,9 +4072,11 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		for _, other in tabs do
 			assert(other.name ~= name, `DrawerUI: there is already a tab called "{name}"`)
 		end
+		local start: Builder.AppButton? = nil
 		if tabOptions.App then
-			local start = besides.AddApp(name, icon or firstLetter(name), size)
-			table.insert(paintApps, windowButton(start, function()
+			local app = besides.AddApp(name, icon or firstLetter(name), size)
+			start = app
+			table.insert(paintApps, windowButton(app.Button, function()
 				return besides.IsOpen(name)
 			end, function()
 				launch(name)
@@ -4160,6 +4162,11 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 			Icons.Show(built.Picture, picture, if showName then size.NamedPicture else size.TabPicture, "Muted")
 			Icons.Show(built.HeadPicture, picture, size.NamedPicture, "Muted")
 			skin(built.HeadPicture)
+			if start then
+				Icons.Show(start.Picture, picture, Theme.TextSize.Clock, "Text")
+				start.Icon.Visible = picture == nil
+				skin(start.Picture)
+			end
 			local indent = if picture then built.HeadPicture.Size.X.Offset + Theme.Space.Small else 0
 			built.HeadPadding.PaddingLeft = UDim.new(0, Theme.Space.Row + indent)
 			built.HeadPicture.Position = UDim2.new(0, -indent, 0.5, 0)

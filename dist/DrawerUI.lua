@@ -376,7 +376,7 @@ local Config = (function()
 local HttpService = game:GetService("HttpService")
 
 
-local Config = { Version = "1.93.0" }
+local Config = { Version = "1.93.1" }
 
 local function palette(hex: { [string]: string }): { [string]: Color3 }
 	local colors = {}
@@ -3724,8 +3724,14 @@ function Builder.Dashboard(): Dashboard
 	return { Frame = whole, Time = time, Date = date, Close = close, Apps = apps, Mover = mover, MoverLine = moverLine }
 end
 
+type AppButton = { Button: TextButton, Icon: TextLabel, Picture: ImageLabel } -- Picture: instead of Icon, with an icon theme
+
 -- Opens an app, on that bar. It gets wider with them.
-function Builder.App(bar: Dashboard, name: string, icon: string): TextButton
+function Builder.App(bar: Dashboard, name: string, icon: string): AppButton
+	local picture = Builder.Picture()
+	picture.AnchorPoint = Vector2.new(0.5, 0.5)
+	picture.Position = UDim2.new(0.5, 0, 0.5, -Theme.TextSize.Small / 2)
+	local emoji = label({ Name = "Icon", Text = icon, Size = UDim2.new(1, 0, 1, -Theme.TextSize.Small), TextSize = Theme.TextSize.Clock, TextXAlignment = Enum.TextXAlignment.Center })
 	local app = button({
 		Name = name,
 		Text = name,
@@ -3740,7 +3746,8 @@ function Builder.App(bar: Dashboard, name: string, icon: string): TextButton
 	}, {
 		corner(),
 		padding(Space.Tiny, Space.Tiny),
-		label({ Name = "Icon", Text = icon, Size = UDim2.new(1, 0, 1, -Theme.TextSize.Small), TextSize = Theme.TextSize.Clock, TextXAlignment = Enum.TextXAlignment.Center }),
+		emoji,
+		picture,
 	})
 	app.Parent = bar.Apps
 	local count = 0
@@ -3749,7 +3756,7 @@ function Builder.App(bar: Dashboard, name: string, icon: string): TextButton
 	end
 	local wide = 2 * (Size.DashboardEnds + Space.Row * 2) + count * (Size.App.X + Space.Small)
 	bar.Frame.Size = UDim2.fromOffset(math.max(Size.Dashboard.X, wide), Size.Dashboard.Y)
-	return app
+	return { Button = app, Icon = emoji, Picture = picture }
 end
 
 -- A window beside the menu in VR, for one more tab
@@ -4764,13 +4771,15 @@ local KINDS: { [string]: Kind } = {
 			{ "player", "character", "localplayer" },
 			{ "players" },
 			{ "tools", "utility", "utilities" },
-			{ "game", "games", "scripts" },
+			{ "game", "games", "🎮" },
+			{ "executor", "terminal", "code", "⌨" },
+			{ "scripthub", "scripts", "hub" },
 		},
 		sheets = {
-			Outline = { file = "tabs-outline", cell = CELL, tint = true },
-			Filled = { file = "tabs-filled", cell = CELL, tint = true },
-			["Tabler outline"] = { file = "tabs-tabler-outline", cell = CELL, tint = true },
-			["Tabler filled"] = { file = "tabs-tabler-filled", cell = CELL, tint = true },
+			Outline = { file = "tabs-outline-2", cell = CELL, tint = true },
+			Filled = { file = "tabs-filled-2", cell = CELL, tint = true },
+			["Tabler outline"] = { file = "tabs-tabler-outline-2", cell = CELL, tint = true },
+			["Tabler filled"] = { file = "tabs-tabler-filled-2", cell = CELL, tint = true },
 		},
 	},
 }
@@ -4787,6 +4796,36 @@ for kind, info in KINDS do
 		for _, name in names do
 			MEANS[kind][name], MEANS[kind][plain(name)] = names[1], names[1]
 		end
+	end
+end
+
+-- Emoji that other scripts give their tabs. As codes, because Roblox may not have all of them
+local EMOJI: { [string]: string } = {
+	settings = "\u{2699} \u{1F527} \u{1F528}",
+	home = "\u{1F3E1}",
+	overlays = "\u{1F4C8}",
+	logs = "\u{1F4C4} \u{1F4CB}",
+	profiles = "\u{1F4BE} \u{1F4C1}",
+	sounds = "\u{1F3B5} \u{1F3B6}",
+	visuals = "\u{1F441} \u{1F440}",
+	combat = "\u{2694} \u{1F5E1} \u{1F52B}",
+	aimbot = "\u{1F3AF}",
+	movement = "\u{1F3C3} \u{26A1}",
+	teleport = "\u{1F4CD} \u{1F300}",
+	world = "\u{1F30D} \u{1F30E} \u{1F30F} \u{1F310} \u{1F5FA}",
+	farm = "\u{1F33E} \u{1F331} \u{1F33F}",
+	items = "\u{1F392}",
+	shop = "\u{1F6D2} \u{1F6CD} \u{1F4B0}",
+	vehicle = "\u{1F697} \u{1F699} \u{1F3CE}",
+	misc = "\u{1F4E6}",
+	info = "\u{2139} \u{2753}",
+	players = "\u{1F465}",
+	game = "\u{1F579}",
+	executor = "\u{1F4BB}",
+}
+for name, all in EMOJI do
+	for emoji in string.gmatch(all, "%S+") do
+		MEANS.Tabs[emoji] = name
 	end
 end
 
@@ -5018,7 +5057,8 @@ function Icons.New(context: Context): Icons
 				return nil
 			end
 			local means = MEANS.Tabs
-			return theme[plain(name)] or theme[means[plain(name)] or ""] or theme[means[icon or ""] or ""]
+			local emoji = string.gsub(icon or "", "\u{FE0F}", "") -- which only says that it is a colored one
+			return theme[plain(name)] or theme[means[plain(name)] or ""] or theme[means[emoji] or ""]
 		end,
 		Say = function(keys)
 			return (string.gsub(string.gsub(keys, "%w+", sayOne), "%+", " + "))
@@ -5618,7 +5658,7 @@ type Dashboard = {
 	Use: (side: string, tab: string) -> (), -- "Left" or "Right"
 	Arrange: (size: UDim2, scale: number) -> (), -- as large as the middle one
 	-- It is only in a window while that is open. size: of the window, for one that draws all of it itself. Else it has cards
-	AddApp: (tab: string, icon: string, size: Vector2?) -> TextButton,
+	AddApp: (tab: string, icon: string, size: Vector2?) -> Builder.AppButton,
 	SizeOf: (way: string) -> Vector2?, -- if it isn't as large as the middle one
 	WindowOf: (tab: string) -> Side?,
 	Launch: (tab: string) -> (), -- opens an app, or closes it
@@ -15368,9 +15408,11 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		for _, other in tabs do
 			assert(other.name ~= name, `DrawerUI: there is already a tab called "{name}"`)
 		end
+		local start: Builder.AppButton? = nil
 		if tabOptions.App then
-			local start = besides.AddApp(name, icon or firstLetter(name), size)
-			table.insert(paintApps, windowButton(start, function()
+			local app = besides.AddApp(name, icon or firstLetter(name), size)
+			start = app
+			table.insert(paintApps, windowButton(app.Button, function()
 				return besides.IsOpen(name)
 			end, function()
 				launch(name)
@@ -15456,6 +15498,11 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 			Icons.Show(built.Picture, picture, if showName then size.NamedPicture else size.TabPicture, "Muted")
 			Icons.Show(built.HeadPicture, picture, size.NamedPicture, "Muted")
 			skin(built.HeadPicture)
+			if start then
+				Icons.Show(start.Picture, picture, Theme.TextSize.Clock, "Text")
+				start.Icon.Visible = picture == nil
+				skin(start.Picture)
+			end
 			local indent = if picture then built.HeadPicture.Size.X.Offset + Theme.Space.Small else 0
 			built.HeadPadding.PaddingLeft = UDim.new(0, Theme.Space.Row + indent)
 			built.HeadPicture.Position = UDim2.new(0, -indent, 0.5, 0)

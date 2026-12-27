@@ -138,13 +138,15 @@ local KINDS: { [string]: Kind } = {
 			{ "player", "character", "localplayer" },
 			{ "players" },
 			{ "tools", "utility", "utilities" },
-			{ "game", "games", "scripts" },
+			{ "game", "games", "🎮" },
+			{ "executor", "terminal", "code", "⌨" },
+			{ "scripthub", "scripts", "hub" },
 		},
 		sheets = {
-			Outline = { file = "tabs-outline", cell = CELL, tint = true },
-			Filled = { file = "tabs-filled", cell = CELL, tint = true },
-			["Tabler outline"] = { file = "tabs-tabler-outline", cell = CELL, tint = true },
-			["Tabler filled"] = { file = "tabs-tabler-filled", cell = CELL, tint = true },
+			Outline = { file = "tabs-outline-2", cell = CELL, tint = true },
+			Filled = { file = "tabs-filled-2", cell = CELL, tint = true },
+			["Tabler outline"] = { file = "tabs-tabler-outline-2", cell = CELL, tint = true },
+			["Tabler filled"] = { file = "tabs-tabler-filled-2", cell = CELL, tint = true },
 		},
 	},
 }
@@ -161,6 +163,36 @@ for kind, info in KINDS do
 		for _, name in names do
 			MEANS[kind][name], MEANS[kind][plain(name)] = names[1], names[1]
 		end
+	end
+end
+
+-- Emoji that other scripts give their tabs. As codes, because Roblox may not have all of them
+local EMOJI: { [string]: string } = {
+	settings = "\u{2699} \u{1F527} \u{1F528}",
+	home = "\u{1F3E1}",
+	overlays = "\u{1F4C8}",
+	logs = "\u{1F4C4} \u{1F4CB}",
+	profiles = "\u{1F4BE} \u{1F4C1}",
+	sounds = "\u{1F3B5} \u{1F3B6}",
+	visuals = "\u{1F441} \u{1F440}",
+	combat = "\u{2694} \u{1F5E1} \u{1F52B}",
+	aimbot = "\u{1F3AF}",
+	movement = "\u{1F3C3} \u{26A1}",
+	teleport = "\u{1F4CD} \u{1F300}",
+	world = "\u{1F30D} \u{1F30E} \u{1F30F} \u{1F310} \u{1F5FA}",
+	farm = "\u{1F33E} \u{1F331} \u{1F33F}",
+	items = "\u{1F392}",
+	shop = "\u{1F6D2} \u{1F6CD} \u{1F4B0}",
+	vehicle = "\u{1F697} \u{1F699} \u{1F3CE}",
+	misc = "\u{1F4E6}",
+	info = "\u{2139} \u{2753}",
+	players = "\u{1F465}",
+	game = "\u{1F579}",
+	executor = "\u{1F4BB}",
+}
+for name, all in EMOJI do
+	for emoji in string.gmatch(all, "%S+") do
+		MEANS.Tabs[emoji] = name
 	end
 end
 
@@ -392,7 +424,8 @@ function Icons.New(context: Context): Icons
 				return nil
 			end
 			local means = MEANS.Tabs
-			return theme[plain(name)] or theme[means[plain(name)] or ""] or theme[means[icon or ""] or ""]
+			local emoji = string.gsub(icon or "", "\u{FE0F}", "") -- which only says that it is a colored one
+			return theme[plain(name)] or theme[means[plain(name)] or ""] or theme[means[emoji] or ""]
 		end,
 		Say = function(keys)
 			return (string.gsub(string.gsub(keys, "%w+", sayOne), "%+", " + "))

@@ -18,6 +18,8 @@ h.test(function()
 	env.delfile = function(path) files[path] = nil end
 	files["DrawerUI/scripts/old.lua"] = "print('from a file', ...)"
 	files["DrawerUI/scripts/notes.json"] = "{}"
+	env.getcustomasset = function(path) return `asset:{path}` end
+	files["DrawerUI/icons/built-in/tabs-outline-2.png"] = "\137PNG....IEND1234"
 	env.shared = { ran = {} }
 	env.warn = function() end -- what fails here is meant to
 	local W = env.loadstring([[local DrawerUI = loadstring(game:HttpGet(""))()
@@ -26,6 +28,7 @@ h.test(function()
 		W:AddExecutorTab()
 		W:AddTab({ Name = "Notes", App = true })
 		W:AddTab({ Name = "Radio", Icon = "🔊", App = true })
+		W:AddTab({ Name = "Map 2", App = true })
 		W:AddSettingsTab() return W]])()
 	task.wait(0.05)
 	local function frame() h.frame:Fire(0.016) task.wait(0.02) end
@@ -103,6 +106,16 @@ h.test(function()
 	is(tabs(), "Main Settings", "in a headset, apps aren't in the menu")
 	is(shows(), "- -", "nor open")
 	is(bar:find("Radio"):find("Icon").Text .. bar:find("Notes"):find("Icon").Text, "🔊N", "their pictures, or a letter")
+	W:Set("uiTabIcons", "Outline")
+	frame() frame()
+	local function icon(name)
+		local picture, emoji = bar:find(name):find("Picture"), bar:find(name):find("Icon")
+		return `{if picture.Visible then picture.ImageRectOffset.X else "-"}{if emoji.Visible then emoji.Text else ""}`
+	end
+	is(`{icon("Executor")} {icon("Radio")} {icon("Map 2")}`, "288 288 -M", "those of an icon theme too")
+	W:Set("uiTabIcons", "Emoji")
+	frame()
+	is(icon("Radio"), "-🔊", "and back")
 	launch("Executor")
 	is(shows(), "- Executor", "one opens beside it")
 	is(window("Right"):find("List"):find("Code") ~= nil, true, "with what is in it")

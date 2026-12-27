@@ -3,7 +3,7 @@
 A slide-in settings drawer for Roblox scripts, ported from [userscript-drawer-ui](https://github.com/stevennuggets/userscript-drawer-ui). One file, loaded with `loadstring`.
 
 ```lua
-local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.93.0/dist/DrawerUI.lua"))()
+local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.93.1/dist/DrawerUI.lua"))()
 
 local Window = DrawerUI:CreateWindow({ Title = "My menu", Store = DrawerUI.FileStore("my-menu") })
 local Main = Window:AddTab({ Name = "Main", Icon = "🏠" })
@@ -316,11 +316,60 @@ Some IDs are of a decal, not of the image in it. Those show as Roblox's thumbnai
 
 In Settings, under Icons, the user picks pictures for three things:
 
-- **Tabs:** Emoji shows each tab's own `Icon`. Outline and Filled (from Phosphor), and Tabler outline and Tabler filled, are plain pictures in the color of the text. They go by the tab's name (Main, Player, Combat, Visuals, Teleport, Farm, Misc and other common ones), or else by its emoji. A tab they have no picture for keeps its emoji.
+- **Tabs:** Emoji shows each tab's own `Icon`. Outline and Filled (from Phosphor), and Tabler outline and Tabler filled, are plain pictures in the color of the text. They go by the tab's name, or else by its emoji, see [which ones they know](#icons-that-work-in-every-theme). A tab they have no picture for keeps its emoji.
 - **Keyboard and mouse:** in the bar at the bottom, and on shortcuts. Text shows words, Dark and Light show pictures of the keys.
 - **Gamepad buttons:** in the bar at the bottom, on gamepad shortcuts, and while arranging overlays. `Text` shows words. `Auto` takes the Quest ones in VR, the PlayStation 4 ones for a PlayStation gamepad and the Xbox One ones for the rest. The others are `Xbox Series`, `Xbox One`, `Xbox 360`, `PlayStation 5`, `PlayStation 4`, `PlayStation 3`, `Switch`, `Steam Deck`, `Quest` and `Vive`, and a second set from another artist for three of them: `Xbox One (Xelu)`, `Xbox 360 (Xelu)` and `PlayStation 4 (Xelu)`.
 
 The first time a theme is used, its pictures are downloaded from this repository to `DrawerUI/icons/built-in`.
+
+#### Icons that work in every theme
+
+A script picks its tabs' names and emoji, the user picks the theme. A tab gets a picture in all of them if either its `Name` or its `Icon` is in this list. Otherwise it keeps its emoji, which stands out next to the others.
+
+| Names | Emoji |
+| --- | --- |
+| Home, Main, General | 🏠 🏡 |
+| Favorites | ⭐ |
+| Settings, Config, Options | 🛠 ⚙️ 🔧 🔨 |
+| Overlays, Stats | 📊 📈 |
+| Logs, Console | 📜 📄 📋 |
+| Profiles, Configs | 👤 💾 📁 |
+| Sounds, Audio, Music | 🔊 🎵 🎶 |
+| Layout | 🧩 |
+| Controls | 🎛 |
+| Colors, Theme, Themes | 🎨 |
+| Text, Notes | 📝 |
+| Feedback, Notifications | 🔔 |
+| HUD, Overlay demo | 🔲 |
+| Pins | 📌 |
+| Visuals, Visual, ESP, Render | 👁️ 👀 |
+| Combat, PvP, Fight | ⚔️ 🗡️ 🔫 |
+| Aimbot, Aim | 🎯 |
+| Movement, Speed | 🏃 ⚡ |
+| Teleport, Teleports, Locations | 📍 🌀 |
+| World, Map, Environment | 🌍 🌎 🌏 🌐 🗺️ |
+| Farm, Farming, Auto farm | 🌾 🌱 🌿 |
+| Items, Inventory, Backpack | 🎒 |
+| Shop, Store | 🛒 🛍️ 💰 |
+| Vehicle, Vehicles, Cars | 🚗 🚙 🏎️ |
+| Misc, Other, Extra | 📦 |
+| Info, About, Credits | ℹ️ ❓ |
+| Player, Character, LocalPlayer |  |
+| Players | 👥 |
+| Tools, Utility, Utilities |  |
+| Game, Games | 🎮 🕹️ |
+| Executor, Terminal, Code | ⌨ 💻 |
+| Script hub, Scripts, Hub |  |
+
+Capitals, spaces and punctuation in the name don't matter. If your tab's name isn't there, choose the emoji of the closest one:
+
+```lua
+Window:AddTab({ Name = "Gun mods", Icon = "🎯" }) -- not in the list, but its emoji is: the picture of Aimbot
+```
+
+The same goes for the apps on the bar in [VR](#vr). An `Icon` is always one emoji. Image IDs don't work there; the user can add pictures of their own as a theme.
+
+#### Your own icons
 
 To make your own theme, make a folder in the executor's workspace folder with `.png` or `.jpg` files in it, then press "Look for new icons":
 
@@ -539,7 +588,7 @@ My script:
 Every built-in tab, with one control as an example. Fill in the tabs in the middle.
 
 ```lua
-local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.93.0/dist/DrawerUI.lua"))()
+local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.93.1/dist/DrawerUI.lua"))()
 
 local Window = DrawerUI:CreateWindow({
 	Title = "My script", -- unique per script: running it again replaces the window with this title
@@ -637,6 +686,7 @@ Mode:SetOptions({ "c", "d" }) -- change a dropdown's options later
 - Saved and imported values are already checked against each control. Do check anything the script reads from the game.
 - Clean up in the window's `OnDestroy`: loops, connections, highlights, changed properties. The library only removes its own. Don't use `Window.Gui.Destroying`: in many games it fires late, after the script's next run has started.
 - Roblox shows its logo instead of a character that its fonts don't have. Common emoji work in names, icons and texts, but not the newest ones, nor symbols such as ✓, ✕, ▾ and ⓘ.
+- Give every tab and app an `Icon`, and take its `Name` or its `Icon` from [the list of icons that work in every theme](#icons-that-work-in-every-theme). The user can pick another icon theme, and a tab that isn't in the list keeps its emoji there.
 - If a `Text` function errors, its label shows ⚠ and the error. If a `Disabled` function errors, its control is greyed out. If a `Hidden` function errors, its control shows.
 - Use `Disabled` for what the user can turn on again nearby, and `Hidden` for what makes no sense right now, such as the options of a mode that isn't picked.
 - Keep `Text`, `Disabled`, `Hidden` and `Format` functions quick and without waiting. They run after every change, and an overlay's text also once a second.
@@ -682,7 +732,7 @@ Settings saved by the other library aren't read. The user sets them once more, o
 
 A script keeps the version in its loadstring line until you change that line. From 1.6 or older, that line has `main` in it and always loads the newest version: replace it with the template's. When you update, check these:
 
-- **1.93:** none. New: `AddScriptHubTab`, to look through scripts and run them. Script windows: dragging a script by its own title works, their lists scroll in VR while the panel is closed, and they no longer stop the settings.
+- **1.93:** none, but check your tabs against the [icons that work in every theme](#icons-that-work-in-every-theme). New: `AddScriptHubTab`, to look through scripts and run them. Script windows: dragging a script by its own title works, their lists scroll in VR while the panel is closed, and they no longer stop the settings. 1.93.1 has pictures for the Executor and the Script hub in every icon theme, also on the bar in VR, and knows more emoji.
 - **1.92:** none. New: the Executor tab puts what a script draws in a window of that size. 1.92.1 fixes the flickering with scripts that have tooltips.
 - **1.91:** `AddRobloxTab` is gone. Roblox's main menu is a script of its own now, [roblox-xbox-menu](https://github.com/stevennuggets/roblox-xbox-menu): replace that line with `loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-xbox-menu/v1.0.0/dist/XboxMenu.lua"))().AddTo(Window)`. New: `AddApp`, for windows of your own.
 - **1.90:** none. The main menu of `AddRobloxTab` has the layout, colors, times and camera of the old one. `City.rbxm` and `Space.rbxm` have to be made again: their trains and rings move in another way.

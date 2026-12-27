@@ -15,7 +15,8 @@ local make = [[local DrawerUI = loadstring(game:HttpGet("lib"))()
 	W:AddTab({ Name = "Own thing", Icon = "🔲" }):AddToggle({ Name = "a" })
 	W:AddTab({ Name = "PvP" }):AddToggle({ Name = "c" })
 	W:AddTab({ Name = "Zzz" }):AddToggle({ Name = "b" })
-	W:AddLayoutTab() W:AddSettingsTab() return W]]
+	W:AddTab({ Name = "Guns", Icon = "\u{2694}\u{FE0F}" })
+	W:AddExecutorTab() W:AddScriptHubTab() W:AddLayoutTab() W:AddSettingsTab() return W]]
 
 local function png(width, height) return `\137PNG\r\n\26\n\0\0\0\13IHDR{string.pack(">I4I4", width, height)}rest\0\0\0\0IEND\174B\96\130` end
 
@@ -103,6 +104,16 @@ h.test(function()
 		if file then is(listed[file], true, `{file} is used`) end
 	end
 
+	-- What the library and its examples call their tabs has a picture in every theme
+	local has = {}
+	for name in string.gmatch(string.match(source, "\n\tTabs = {.-names = {\n(.-)\n\t\t}"), '"([^"]+)"') do has[name] = true end
+	for code in string.gmatch(string.match(source, "\nlocal EMOJI.-\n}"), "\\u{(%x+)}") do has[utf8.char(tonumber(code, 16))] = true end
+	for _, file in { "src/Controller.luau", "playground.lua", "example.lua", "README.md" } do
+		for name, icon in string.gmatch(fs.readFile(file), 'Name = "([^"]+)", Icon = "([^"]+)"') do
+			is(has[string.gsub(string.lower(name), "[%s%p]", "")] or has[(string.gsub(icon, "\u{FE0F}", ""))], true, `a picture for the tab {name} {icon} in {file}`)
+		end
+	end
+
 	-- at first
 	start()
 	is(`{tab("Main")} {tab("Zzz")} {#asked}`, "🏠 Z 0", "emoji, and nothing is downloaded for them")
@@ -187,6 +198,7 @@ h.test(function()
 	-- tabs
 	set("uiTabIcons", "Outline")
 	is(`{tab("Main")} {tab("Favorites")} {tab("Settings")} {tab("PvP")} {tab("Own thing")} {tab("Zzz")}`, "[0 0] [48 0] [96 0] [336 48] [192 48] Z", "by name, or by the script's icon. Else it stays")
+	is(`{tab("Guns")} {tab("Executor")} {tab("Script hub")}`, "[336 48] [288 144] [336 144]", "other emoji, and the library's apps")
 	is(screen:find("Tabs"):find("Main"):find("Picture").ImageColor3 ~= roblox.Color3.new(1, 1, 1), true, "in the color of the text")
 	set("uiTabNames", true)
 	do
@@ -199,7 +211,7 @@ h.test(function()
 	set("uiTabNames", false)
 	start()
 	is(`{tab("Main")} {#asked}`, "[0 0] 3", "still there the next time, without a download")
-	files["DrawerUI/icons/built-in/tabs-outline.png"] = string.sub(png(1, 1), 1, 20)
+	files["DrawerUI/icons/built-in/tabs-outline-2.png"] = string.sub(png(1, 1), 1, 20)
 	start()
 	is(`{tab("Main")} {#asked}`, "[0 0] 4", "a damaged one is downloaded again")
 
@@ -207,7 +219,7 @@ h.test(function()
 	online = false
 	set("uiTabIcons", "Filled")
 	is(`{tab("Main")} {toast()}`, `🏠 Icon theme "Filled": the download isn't a picture`, "the emoji, and why")
-	is(files["DrawerUI/icons/built-in/tabs-filled.png"], nil, "which isn't kept")
+	is(files["DrawerUI/icons/built-in/tabs-filled-2.png"], nil, "which isn't kept")
 	online = true
 	click(h.within(settings, "Icons", "Look for new icons"):find("Action"))
 	settle()

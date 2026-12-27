@@ -70,7 +70,7 @@ The names of the consoles are trademarks of Microsoft, Sony, Nintendo, Valve, Me
 
 ## Tabs
 
-`tabs-outline.png` and `tabs-filled.png` are from [Phosphor Icons](https://phosphoricons.com):
+`tabs-outline-2.png` and `tabs-filled-2.png` are from [Phosphor Icons](https://phosphoricons.com):
 
 ```text
 MIT License
@@ -96,7 +96,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-`tabs-tabler-outline.png` and `tabs-tabler-filled.png` are from [Tabler Icons](https://github.com/tabler/tabler-icons). Four pictures in the filled one are outlines, as there is no filled version of them:
+`tabs-tabler-outline-2.png` and `tabs-tabler-filled-2.png` are from [Tabler Icons](https://github.com/tabler/tabler-icons). Four pictures in the filled one are outlines, as there is no filled version of them:
 
 ```text
 MIT License

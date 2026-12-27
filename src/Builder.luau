@@ -731,8 +731,14 @@ function Builder.Dashboard(): Dashboard
 	return { Frame = whole, Time = time, Date = date, Close = close, Apps = apps, Mover = mover, MoverLine = moverLine }
 end
 
+export type AppButton = { Button: TextButton, Icon: TextLabel, Picture: ImageLabel } -- Picture: instead of Icon, with an icon theme
+
 -- Opens an app, on that bar. It gets wider with them.
-function Builder.App(bar: Dashboard, name: string, icon: string): TextButton
+function Builder.App(bar: Dashboard, name: string, icon: string): AppButton
+	local picture = Builder.Picture()
+	picture.AnchorPoint = Vector2.new(0.5, 0.5)
+	picture.Position = UDim2.new(0.5, 0, 0.5, -Theme.TextSize.Small / 2)
+	local emoji = label({ Name = "Icon", Text = icon, Size = UDim2.new(1, 0, 1, -Theme.TextSize.Small), TextSize = Theme.TextSize.Clock, TextXAlignment = Enum.TextXAlignment.Center })
 	local app = button({
 		Name = name,
 		Text = name,
@@ -747,7 +753,8 @@ function Builder.App(bar: Dashboard, name: string, icon: string): TextButton
 	}, {
 		corner(),
 		padding(Space.Tiny, Space.Tiny),
-		label({ Name = "Icon", Text = icon, Size = UDim2.new(1, 0, 1, -Theme.TextSize.Small), TextSize = Theme.TextSize.Clock, TextXAlignment = Enum.TextXAlignment.Center }),
+		emoji,
+		picture,
 	})
 	app.Parent = bar.Apps
 	local count = 0
@@ -756,7 +763,7 @@ function Builder.App(bar: Dashboard, name: string, icon: string): TextButton
 	end
 	local wide = 2 * (Size.DashboardEnds + Space.Row * 2) + count * (Size.App.X + Space.Small)
 	bar.Frame.Size = UDim2.fromOffset(math.max(Size.Dashboard.X, wide), Size.Dashboard.Y)
-	return app
+	return { Button = app, Icon = emoji, Picture = picture }
 end
 
 -- A window beside the menu in VR, for one more tab

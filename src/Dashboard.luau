@@ -32,7 +32,7 @@ export type Dashboard = {
 	Use: (side: string, tab: string) -> (), -- "Left" or "Right"
 	Arrange: (size: UDim2, scale: number) -> (), -- as large as the middle one
 	-- It is only in a window while that is open. size: of the window, for one that draws all of it itself. Else it has cards
-	AddApp: (tab: string, icon: string, size: Vector2?) -> TextButton,
+	AddApp: (tab: string, icon: string, size: Vector2?) -> Builder.AppButton,
 	SizeOf: (way: string) -> Vector2?, -- if it isn't as large as the middle one
 	WindowOf: (tab: string) -> Side?,
 	Launch: (tab: string) -> (), -- opens an app, or closes it
