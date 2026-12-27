@@ -143,7 +143,7 @@ local function newInstance(class)
 				if value then table.insert(states[value].children, state.proxy) end
 				return
 			end
-			if key == "Adornee" then state.fake[key] = value return end
+			if key == "Adornee" or key == "CurrentCamera" then state.fake[key] = value return end
 			local before = if state.changed[key] then state.real[key] else nil
 			state.real[key] = value
 			if state.changed[key] and before ~= state.real[key] then task.defer(function() state.changed[key]:Fire() end) end
@@ -205,6 +205,8 @@ local services = {
 		JSONEncode = function(_, value) return serde.encode("json", value) end,
 		JSONDecode = function(_, text) return serde.decode("json", text) end,
 	},
+	TeleportService = {}, -- the tests that use these replace them
+	AvatarEditorService = {},
 	ContextActionService = {
 		BindActionAtPriority = function(_, name, fn, _, _, ...) bound[name] = { fn = fn, keys = { ... } } end,
 		UnbindAction = function(_, name) bound[name] = nil end,

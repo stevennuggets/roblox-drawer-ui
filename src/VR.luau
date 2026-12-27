@@ -51,7 +51,7 @@ export type Context = {
 	-- There is something at that point of the board of VR.Keyboard, or of one that hangs on the panel. Else the laser goes on
 	on: (way: string, at: Vector3) -> boolean,
 	shows: (way: string) -> boolean, -- one that hangs on the panel
-	window: () -> (Vector2, Vector2), -- where the panel is on its board, and how large, in pixels
+	window: (way: string?) -> (Vector2, Vector2), -- where the panel is on its board, and how large, in pixels
 	covers: (at: Vector3) -> boolean, -- while it is, whether there is something at that point. Else the laser goes on
 	how: () -> string, -- one of VR.Ways: where it is while there is not. That is for the messages.
 	size: (key: string) -> number, -- HandSize or ArmSize, in percent of the board in front of the player
@@ -299,8 +299,8 @@ function VR.Board(context: Context): Board
 		return { frame = before(place * CFrame.new(0, 0, radius), place.Position), radius = radius, curve = curve }
 	end
 	-- The middle of the window from that of its board, and half of its size, in studs
-	local function windowOn(factor: number): (Vector2, Vector2)
-		local from, large = context.window()
+	local function windowOn(factor: number, way: string?): (Vector2, Vector2)
+		local from, large = context.window(way)
 		return (from + large / 2 - PIXELS * factor / 2) * STUD, large / 2 * STUD
 	end
 	local function panelArea(dome: Dome.Dome, place: CFrame): Dome.Area
@@ -314,14 +314,14 @@ function VR.Board(context: Context): Board
 		local under = (size.Mover * 2 + Config.Theme.Space.Small * 2 + size.Dashboard.Y) * STUD -- what moves it, and the bar with its own
 		return { at = Vector2.new(left + wide, low + up), wide = wide, up = up, down = up + math.atan(under / dome.radius) }
 	end
-	local function sideArea(dome: Dome.Dome, at: Vector2): Dome.Area
-		local _, half = windowOn(1)
+	local function sideArea(dome: Dome.Dome, at: Vector2, way: string): Dome.Area
+		local _, half = windowOn(1, way)
 		return Dome.Area(dome, at, half * 2, Config.Theme.Size.Mover * STUD)
 	end
 	-- Right beside the panel, where nobody moved it
 	local function besidePanel(way: string, dome: Dome.Dome, place: CFrame): Vector2
 		local main = panelArea(dome, place)
-		return Dome.Beside(dome, sideArea(dome, main.at), main, if way == VR.Left then -1 else 1)
+		return Dome.Beside(dome, sideArea(dome, main.at, way), main, if way == VR.Left then -1 else 1)
 	end
 	local function spotOf(way: string, dome: Dome.Dome, place: CFrame): Vector2
 		local kept: { number }? = context.worn[way]
@@ -552,7 +552,7 @@ function VR.Board(context: Context): Board
 			return
 		end
 		local function area(way: string, spot: Vector2): Dome.Area
-			return if way == "Panel" then panelArea(dome, Dome.At(dome, spot)) else sideArea(dome, spot)
+			return if way == "Panel" then panelArea(dome, Dome.At(dome, spot)) else sideArea(dome, spot, way)
 		end
 		local others = {}
 		for way, spot in now.spots do

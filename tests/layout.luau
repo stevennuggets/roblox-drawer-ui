@@ -12,7 +12,7 @@ h.test(function()
 	local drawer, scroll, tabs, pages = screen:find("Drawer"), screen:find("Scroll"), screen:find("Tabs"), screen:find("Pages")
 	local viewport = screen
 	local layoutTab = pages:find("Layout")
-	local count = 13 -- tabs in the playground
+	local count = 14 -- tabs in the playground
 	local function pick(name, option) click(h.open(layoutTab:find(name)):find(option)) end
 	local function flip(name) click(layoutTab:find(name):find(name)) end
 	local function type_(name, text)
@@ -50,7 +50,12 @@ h.test(function()
 
 	-- tab sizes
 	local button = tabs:find("Controls")
-	is(button.Size.Y.Offset, math.floor((700 - 58 - 50 - 28 - 12 - 4 * (count - 1)) / count), "tabs share a side bar's height")
+	is(button.Size.Y.Offset, 38, "too many tabs for the height: not below the minimum")
+	viewport.fake.AbsoluteSize = roblox.Vector2.new(1000, 900)
+	pick("Tab size", "Fixed")
+	pick("Tab size", "Fill the bar")
+	is(button.Size.Y.Offset, math.floor((900 - 58 - 50 - 28 - 12 - 4 * (count - 1)) / count), "tabs share a side bar's height")
+	viewport.fake.AbsoluteSize = roblox.Vector2.new(1000, 700)
 	pick("Tab size", "Fixed")
 	is(button.Size.Y.Offset, 38, "fixed tab height")
 	is(greyed("Fixed tab height (left / right bar)"), false, "height usable")

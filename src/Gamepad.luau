@@ -38,6 +38,7 @@ export type Gamepad = {
 	Focus: (within: Instance?) -> (),
 	Focused: () -> GuiObject?, -- the control it is on
 	SetModal: (root: GuiObject?) -> (), -- while set, only the controls in it can be reached
+	SetWindow: (root: GuiObject?) -> (), -- instead of the drawer. It shows itself which one has the focus
 	Press: () -> (),
 	Input: (key: Enum.KeyCode, held: boolean, position: Vector3) -> (),
 }
@@ -46,6 +47,7 @@ function Gamepad.New(context: Context): Gamepad
 	local items: { Item } = {}
 	local focus: Item? = nil
 	local modal: GuiObject? = nil
+	local window: GuiObject? = nil
 	local beneath: Item? = nil -- the focus to return to after a modal
 	local focusAt = 1 -- its place in items, to find a neighbor once it is gone
 	local connection: RBXScriptConnection? = nil
@@ -64,7 +66,7 @@ function Gamepad.New(context: Context): Gamepad
 			return false
 		end
 		local at: Instance? = item.object
-		local root = modal or context.drawer
+		local root = modal or window or context.drawer
 		while at and at ~= root do
 			local cover = context.covered[at]
 			if not at:IsA("GuiObject") then
@@ -226,9 +228,9 @@ function Gamepad.New(context: Context): Gamepad
 		end
 
 		local item = current()
-		context.ring.Visible = item ~= nil and not quiet
+		context.ring.Visible = item ~= nil and not quiet and (modal ~= nil or window == nil)
 		if item then
-			local root = modal or context.drawer
+			local root = modal or window or context.drawer
 			-- a modal covers the screen, unscaled
 			local scale = if modal then 1 else root.AbsoluteSize.X / math.max(1, root.Size.X.Offset)
 			local at, size = item.object.AbsolutePosition - root.AbsolutePosition, item.object.AbsoluteSize
@@ -296,6 +298,15 @@ function Gamepad.New(context: Context): Gamepad
 			end
 			if not root then
 				beneath = nil
+			end
+		end,
+		SetWindow = function(root)
+			if window ~= root then
+				window = root
+				if connection and not modal then
+					focus = first()
+					context.moved()
+				end
 			end
 		end,
 		Press = function()

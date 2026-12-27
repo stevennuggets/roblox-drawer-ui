@@ -3,7 +3,7 @@
 A slide-in settings drawer for Roblox scripts, ported from [userscript-drawer-ui](https://github.com/stevennuggets/userscript-drawer-ui). One file, loaded with `loadstring`.
 
 ```lua
-local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.85.0/dist/DrawerUI.lua"))()
+local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.86.0/dist/DrawerUI.lua"))()
 
 local Window = DrawerUI:CreateWindow({ Title = "My menu", Store = DrawerUI.FileStore("my-menu") })
 local Main = Window:AddTab({ Name = "Main", Icon = "🏠" })
@@ -106,7 +106,7 @@ These are first-run values, which the user can change in the built-in tabs:
 Methods:
 
 - `AddTab({ Name, Icon, Open, Side, App })`: `Open = true` starts the section expanded when `Pages` is off. `Side = "Left"` or `"Right"` gives it a window of its own in [VR](#vr), `App = true` makes it an app of the launcher there
-- `AddFavoritesTab()`, `AddLayoutTab()`, `AddOverlaysTab()`, `AddLogsTab()`, `AddProfilesTab()`, `AddSoundsTab()`, `AddSettingsTab()`, `AddExecutorTab()`
+- `AddFavoritesTab()`, `AddLayoutTab()`, `AddOverlaysTab()`, `AddLogsTab()`, `AddProfilesTab()`, `AddSoundsTab()`, `AddSettingsTab()`, `AddExecutorTab()`, `AddRobloxTab()`
 - every `Add…` from [Controls](#controls): on the window itself, the control goes above the tabs' own
 - `Open()`, `Close()`, `Toggle()`, `IsOpen()`, `Destroy()`
 - `Confirm(question)`: asks in the panel's style, waits, and returns `true` or `false`. A closed panel opens for it and closes again.
@@ -228,6 +228,20 @@ The setting "Separate from Roblox's menus" switches that off, for all of it at o
 The controllers work like a gamepad: a press of both sticks at once opens and closes the panel, as they have no D-pad for the usual buttons. The left stick moves, the right stick scrolls what the laser points at, A selects, B closes, and holding a grip moves the panel. The laser switches tabs. With "Grips move this menu" off in the settings (`GripMoves = false`), and while the panel is on Roblox's board, the grips switch tabs instead. With the laser, hold the trigger and drag to scroll, like a finger on a phone. While the panel is on Roblox's board and that is hidden, the game has all controls, also if the panel is open. Pressing both sticks then asks Roblox to bring the board back. If a game hides the laser, it shows while the panel is open.
 
 A `PadToggle` with a D-pad button in it also becomes both sticks in VR. The triggers click with the laser, so don't use them for a `Pad`.
+
+### Roblox's main menu
+
+```lua
+Window:AddRobloxTab()
+```
+
+It looks like Roblox's menu on the Xbox One in 2019, in a window of its own: Home, Games, Friends, a search, a page for each game, and the avatar editor. The tab in the panel opens it. In VR with "Dark around this menu" it is an app on the bar. Drag its header to move it and its corner to resize it. On a gamepad, the shoulder buttons switch its tabs, B goes back, and the right stick turns the avatar.
+
+- "Play" and "Join" leave the game for another one. Some games don't allow that. Then the link to the game is copied.
+- Roblox asks before the avatar is saved. Most games show the new one after a respawn or a rejoin.
+- "Recently Played" lists the games in which this ran.
+- Robux can't be bought in it.
+- The original pictures belong to Roblox and aren't part of this library. It draws simple ones, or uses `DrawerUI/xbox/NAME.png` in the executor's workspace folder where that is there. The names are in `src/Console.luau`, in the calls of `art`.
 
 ### Messages and overlays
 
@@ -494,7 +508,7 @@ My script:
 Every built-in tab, with one control as an example. Fill in the tabs in the middle.
 
 ```lua
-local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.85.0/dist/DrawerUI.lua"))()
+local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.86.0/dist/DrawerUI.lua"))()
 
 local Window = DrawerUI:CreateWindow({
 	Title = "My script", -- unique per script: running it again replaces the window with this title
@@ -596,7 +610,7 @@ Mode:SetOptions({ "c", "d" }) -- change a dropdown's options later
 - Use `Disabled` for what the user can turn on again nearby, and `Hidden` for what makes no sense right now, such as the options of a mode that isn't picked.
 - Keep `Text`, `Disabled`, `Hidden` and `Format` functions quick and without waiting. They run after every change, and an overlay's text also once a second.
 - A button's `Callback` may wait or error: the button shows a spinner, and an error goes to a toast and the log. Errors in the other functions you give the library go to the log. So does a toast with the level `Warn` or `Error`: don't also write it with `Window:Log`. An error in the script's own loops and connections isn't noticed: catch it there with `pcall`, and show it with `Window:Toast(message, "Error")`. If a button's `Callback` takes several seconds and its steps can be counted, set `Progress = true` and call `progress(done / total)` after each step.
-- Add `AddExecutorTab`, `App` and `Side` only if the user asks for them.
+- Add `AddExecutorTab`, `AddRobloxTab`, `App` and `Side` only if the user asks for them.
 - Don't use a textbox for passwords or keys: values are saved as plain text.
 
 ### Moving from another library
@@ -637,6 +651,7 @@ Settings saved by the other library aren't read. The user sets them once more, o
 
 A script keeps the version in its loadstring line until you change that line. From 1.6 or older, that line has `main` in it and always loads the newest version: replace it with the template's. When you update, check these:
 
+- **1.86:** none. New: `AddRobloxTab`, Roblox's main menu with other games, friends and the avatar editor.
 - **1.85:** none. The lowest bar in VR tilts all windows together, not only the bar with the time.
 - **1.84:** none. With "Dark around this menu", each window and the bar with the time can be tilted.
 - **1.83:** none. With "Dark around this menu", a bar below the time moves all windows. The one below the panel moves only that.

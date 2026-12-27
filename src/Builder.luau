@@ -791,6 +791,21 @@ function Builder.Side(): Side
 	return { Frame = whole, Scale = scale, Title = title, Close = close, List = cards, Mover = mover, MoverLine = moverLine }
 end
 
+-- A window of its own on the screen, next to the menu
+export type Window = Side & { Corner: TextButton }
+
+function Builder.Window(name: string): Window
+	local side = Builder.Side()
+	local grip = cornerGrip("Corner")
+	side.Frame.Name, side.Frame.Visible, side.Frame.ZIndex = name, false, 5
+	side.Title.Text, side.Close.Visible, side.List.Visible = name, true, false
+	grip.Parent = side.Frame
+	return {
+		Frame = side.Frame, Scale = side.Scale, Title = side.Title, Close = side.Close, List = side.List,
+		Mover = side.Mover, MoverLine = side.MoverLine, Corner = grip,
+	}
+end
+
 -- One key of the keyboard on the screen. width: in keys. text: what it writes, or says. upper: with Shift
 export type KeySpec = { width: number, text: string, upper: string?, does: string?, button: string? }
 export type Keycap = { Button: TextButton, Main: TextLabel, Small: TextLabel, Hint: Frame }

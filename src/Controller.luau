@@ -14,9 +14,11 @@ local AutoLoad = require("./AutoLoad")
 local Builder = require("./Builder")
 local BuiltinTabs = require("./BuiltinTabs")
 local Config = require("./Config")
+local Console = require("./Console")
 local Cursor = require("./Cursor")
 local Dashboard = require("./Dashboard")
 local Favorites = require("./Favorites")
+local Games = require("./Games")
 local Gamepad = require("./Gamepad")
 local Icons = require("./Icons")
 local Images = require("./Images")
@@ -241,6 +243,7 @@ export type Window = Controls & {
 	AddSettingsTab: (self: any) -> (), -- theme, size, sounds on or off, key, reset
 	AddOverlaysTab: (self: any) -> (), -- show and pin each overlay
 	AddExecutorTab: (self: any) -> (), -- an app that runs the code one types, or saved scripts
+	AddRobloxTab: (self: any) -> (), -- an app with Roblox's main menu: other games, friends, the avatar editor
 	AddLogsTab: (self: any) -> (), -- what Log wrote, with a filter
 	AddOverlay: (self: any, options: Overlays.Options) -> (), -- a small window over the game
 	AddPerformanceOverlay: (self: any, options: Overlays.First?) -> (), -- FPS, frame times, memory
@@ -374,6 +377,7 @@ export type WindowOptions = {
 -- Where the drawer sits on each edge, and which AnchorPoint puts it just off screen or fully in, at any size.
 -- inner: the side of the drawer (0 or 1) that faces the screen. grow: which way dragging that side makes it bigger.
 type Edge = { at: UDim2, closed: Vector2, open: Vector2, inner: number, grow: Vector2 }
+local APP, APP_SIZE = "Roblox", Vector2.new(1000, 1000 * 9 / 16 + Theme.Size.Header) -- the size in VR, on a board of 1024 x 768
 local EDGES: { [string]: Edge } = {
 	Right = {
 		at = UDim2.fromScale(1, 0),
@@ -770,6 +774,8 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 
 	local following = false -- the tab bar and the panes scroll as one
 	local dashboard: Dashboard.Dashboard? = nil
+	-- Roblox's main menu, see Console.luau. open: in a window of its own, where no windows fit beside the panel
+	local app: { ui: Console.Console, window: Builder.Window, open: boolean, started: boolean }? = nil
 	local gone = 0 -- how many tabs are in a window at the side
 	-- Where the card of a tab goes that has a window at the side in VR
 	local function beside(tab: string): ScrollingFrame?
@@ -787,8 +793,15 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		end
 		return if way then nil else drawer
 	end
+	local function appWindow(): GuiObject?
+		return if app and app.window.Frame.Visible then app.window.Frame else nil
+	end
 	-- What a control is on
 	local function windowOf(object: Instance): GuiObject?
+		local own = appWindow()
+		if own and object:IsDescendantOf(own) then
+			return own
+		end
 		local side = if dashboard then dashboard.SideOf(object) else nil
 		return if side then side.ui.Frame elseif object:IsDescendantOf(drawer) then drawer else nil
 	end
@@ -1076,7 +1089,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 	end
 
 	-- Where the window and the handle were dragged to. VR has its own.
-	local function spots(): { window: Config.Point?, handle: Config.Point? }
+	local function spots(): { window: Config.Point?, handle: Config.Point?, app: Config.AppSpot? }
 		return if VR.On() then saved.vrSpots else saved :: any
 	end
 	-- The part of the screen the panel can take up. In VR, the bar that moves it is below it.
@@ -1173,7 +1186,56 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		local right = gui.AbsoluteSize.X - left
 		return Vector2.new(if left + width / 2 < gui.AbsoluteSize.X / 2 then (left + width) / width else -right / width, 0)
 	end
+	-- In a window beside the panel, else in its own
+	local function placeApp()
+		local one = app
+		if not one then
+			return
+		end
+		local frame, header, spot = one.window.Frame, Theme.Size.Header, spots().app
+		local own = beside(APP) == nil
+		local side = if dashboard then dashboard.WindowOf(APP) else nil
+		one.ui.Content.Parent = if own or not side then frame else side.ui.Frame
+		one.ui.Content.Position = UDim2.fromOffset(0, header)
+		frame.Visible = own and one.open and isOpen and not aside
+		if own then
+			local screen, shape = gui.AbsoluteSize, Console.Size.X / Console.Size.Y
+			local most = math.min(screen.X, (screen.Y - header) * shape)
+			local width = math.clamp(if spot then spot.width else most * 0.85, math.min(480, most), most)
+			one.ui.Fit(width)
+			frame.Size = UDim2.fromOffset(width, width / shape + header)
+			if frame.Parent ~= gui then
+				frame.Parent = gui
+			end
+			place(frame, spot or { x = (screen.X - width) / 2, y = (screen.Y - header - width / shape) / 2 })
+		else
+			one.ui.Fit(APP_SIZE.X)
+		end
+		pad.SetWindow(if frame.Visible then frame else nil)
+	end
+	local function openApp(tab: string)
+		local one = app
+		if not one then
+			return
+		end
+		one.started = true
+		one.ui.Go(tab)
+		one.open = true
+		placeApp()
+	end
+	-- One page back, or closed. false: it isn't in use
+	local function appBack(): boolean
+		local one = app
+		if not one or not appWindow() then
+			return false
+		elseif not one.ui.Back() then
+			one.open = false
+			placeApp()
+		end
+		return true
+	end
 	local function showMover()
+		placeApp()
 		shell.Mover.Visible = isOpen and not aside and board.Floats()
 		if dashboard then
 			dashboard.Show(shell.Mover.Visible and look.Dashboard, layout.Mode == "Floating" and mine.minimized)
@@ -1271,14 +1333,19 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 			local middle = scroll.AbsolutePosition + scroll.AbsoluteSize / 2
 			local focused = pad.Focused()
 			local side = if board.Floats() then board.Pointed() else nil
-			local root = windowAt(side) or drawer
+			local own = if side then nil else appWindow()
+			local root = own or windowAt(side) or drawer
 			local point = if board.Floats() then board.Aim(side) else mouseAt
 			if focused and not VR.On() then -- in its column. It may be scrolled out of sight itself
-				point = Vector3.new(focused.AbsolutePosition.X + focused.AbsoluteSize.X / 2, middle.Y, 0)
+				local at_ = focused.AbsolutePosition + focused.AbsoluteSize / 2
+				point = Vector3.new(at_.X, if own then at_.Y else middle.Y, 0)
 			end
 			local list = if point then listAt(root, point, axis) else nil
 			if not list and root == drawer then
 				list = listAt(drawer, Vector3.new(middle.X, middle.Y, 0), axis)
+			end
+			if not list and app and axis.X ~= 0 and (own or (side and root == (app.ui.Content.Parent :: Instance))) then
+				app.ui.Turn(scrollBy.X * seconds * 3)
 			end
 			if list and not drag then
 				local most = list.AbsoluteCanvasSize - list.AbsoluteWindowSize
@@ -1291,7 +1358,8 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 	local pulledAt = 0
 	local function startPull(input: InputObject)
 		local from, side = at(input), board.Pointed()
-		local root = windowAt(side)
+		local own = if side then nil else appWindow()
+		local root = if own and Builder.Covers(own, from) then own else windowAt(side)
 		if not root or not Builder.Covers(root, from) then
 			return -- the trigger is the game's
 		end
@@ -1326,8 +1394,8 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		}
 	end
 
-	-- Pressed with the mouse, a finger or a gamepad. after: see Gamepad.Add
-	local function onPress(button: TextButton, run: () -> (), adjust: ((by: number) -> ())?, after: GuiObject?)
+	-- Pressed with the mouse, a finger or a gamepad. after: see Gamepad.Add. outside: a gamepad reaches it there, too
+	local function onPress(button: TextButton, run: () -> (), adjust: ((by: number) -> ())?, after: GuiObject?, outside: boolean?)
 		local function press()
 			sounds.Play("Click") -- run may play something else instead
 			run()
@@ -1337,7 +1405,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 				press()
 			end
 		end)
-		if button:IsDescendantOf(drawer) then
+		if outside or button:IsDescendantOf(drawer) then
 			pad.Add({ object = button, press = press, adjust = adjust }, after)
 		end
 	end
@@ -1539,6 +1607,13 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 				reveal(shell.Tabs, object, if sideBar() then Vector2.yAxis else Vector2.xAxis, true)
 				return
 			end
+			local up = object.Parent
+			while appWindow() and up and up ~= gui do -- in lists in lists
+				if up:IsA("ScrollingFrame") then
+					reveal(up, object, if up.ScrollingDirection == Enum.ScrollingDirection.X then Vector2.xAxis else Vector2.yAxis, true)
+				end
+				up = up.Parent
+			end
 			for _, section in sections do
 				if object:IsDescendantOf(section.card) then
 					if columns() then
@@ -1560,6 +1635,9 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 				arrange.Stop() -- the mouse or the keyboard took over
 			end
 			longText.Focus(pad.Focused())
+			if app then
+				app.ui.Focused(pad.Focused())
+			end
 			drawHints()
 			paintFade()
 			for _, paint in padPainters do
@@ -1574,6 +1652,9 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 			shell.Ring.BackgroundColor3 = Color3.new(1, 1, 1)
 			put(shell.Ring, "BackgroundColor3", "Accent", Theme.Tween.Fade)
 			longText.Focus(pad.Focused())
+			if app then
+				app.ui.Focused(pad.Focused())
+			end
 			drawHints()
 		end,
 	})
@@ -1747,6 +1828,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		local cols, fixed = columns(), layout.TabSize == "Fixed"
 		if dashboard then
 			dashboard.Arrange(drawer.Size, scale)
+			placeApp()
 		end
 		following = cols and layout.Follow and not upright and gone == 0
 		scroll.ScrollingDirection = if cols then Enum.ScrollingDirection.X else Enum.ScrollingDirection.Y
@@ -1845,6 +1927,10 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 	-- --- open and close ---
 	-- From the last tab picked. If its pane was scrolled out of sight, from the first or last one in sight.
 	local function stepTab(by: number)
+		if app and appWindow() then
+			app.ui.Step(by)
+			return
+		end
 		local at: number? = nil
 		for index, tab in tabs do
 			if tab.name == currentTab and (not columns() or inView(tab.pane)) then
@@ -1904,8 +1990,9 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		shows = function(way)
 			return dashboard ~= nil and dashboard.Shows(way)
 		end,
-		window = function()
-			return drawer.AbsolutePosition, drawer.AbsoluteSize
+		window = function(way)
+			local size = if dashboard and way then dashboard.SizeOf(way) else nil
+			return drawer.AbsolutePosition, size or drawer.AbsoluteSize
 		end,
 		covers = function(point)
 			return Builder.Covers(gui, point) or Builder.Covers(drawer, point) or Builder.Covers(shell.Mover, point)
@@ -1998,6 +2085,9 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 				end
 			end
 			keyboard.Leave(drawer)
+			if app then
+				keyboard.Leave(app.ui.Content)
+			end
 			for _, side in sides() do
 				keyboard.Leave(side.ui.Frame)
 			end
@@ -2202,7 +2292,9 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		end,
 		asking = messages.Asking,
 		cancel = messages.Cancel,
-		clear = messages.Clear,
+		clear = function()
+			return messages.Clear() or appBack()
+		end,
 		stepTab = stepTab,
 		hasFavorites = function()
 			return favorites.Tab() ~= nil
@@ -2438,9 +2530,13 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 	end
 	newMover(bar.Mover, bar.MoverLine, VR.All)
 	local paintApps: { () -> () } = {}
-	local function launch(app: string)
+	local function launch(name: string)
 		if dashboard then
-			dashboard.Launch(app)
+			dashboard.Launch(name)
+		end
+		if name == APP and app and not app.started then
+			app.started = true
+			app.ui.Go("Home")
 		end
 		mine.full, mine.minimized = false, false -- else there are no windows beside it
 		queueSave()
@@ -2477,7 +2573,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		end
 	end)
 	local on: GuiObject? = nil
-	for _, object in { drawer, besides.Sides[1].ui.Frame, besides.Sides[2].ui.Frame } :: { GuiObject } do
+	local function watchMouse(object: GuiObject)
 		object.MouseEnter:Connect(function()
 			on, hovered = object, true
 			paintFade()
@@ -2490,6 +2586,9 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 				drawHints()
 			end
 		end)
+	end
+	for _, object in { drawer, besides.Sides[1].ui.Frame, besides.Sides[2].ui.Frame } :: { GuiObject } do
+		watchMouse(object)
 	end
 	resizer(shell.Grip, function()
 		return EDGES[layout.Edge].grow
@@ -3862,8 +3961,8 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 			assert(other.name ~= name, `DrawerUI: there is already a tab called "{name}"`)
 		end
 		if tabOptions.App then
-			local app = besides.AddApp(name, icon or firstLetter(name))
-			table.insert(paintApps, windowButton(app, function()
+			local start = besides.AddApp(name, icon or firstLetter(name), if name == APP then APP_SIZE else nil)
+			table.insert(paintApps, windowButton(start, function()
 				return besides.IsOpen(name)
 			end, function()
 				launch(name)
@@ -4066,6 +4165,69 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 			end
 		end, messages.Toast)
 	end
+	window.AddRobloxTab = function()
+		local ui = Console.New({
+			press = function(button, run, adjust)
+				onPress(button, run, adjust, nil, true)
+			end,
+			onHover = onHover,
+			isPress = isPress,
+			startDrag = startDrag,
+			at = at,
+			focus = function(within)
+				if pad.Active() and appWindow() then
+					pad.Focus(within)
+				end
+			end,
+			toast = function(message, level, seconds)
+				if not destroyed then
+					messages.Toast(message, level, seconds)
+				end
+			end,
+			visited = saved.visited :: any,
+		})
+		local own = Builder.Window(APP)
+		app = { ui = ui, window = own, open = false, started = false }
+		skin(own.Frame)
+		watchMouse(own.Frame)
+		windowButton(own.Close, function()
+			return false
+		end, function()
+			(app :: any).open = false
+			placeApp()
+		end)
+		local function keepSpot()
+			spots().app = { x = own.Frame.Position.X.Offset, y = own.Frame.Position.Y.Offset, width = own.Frame.Size.X.Offset }
+			queueSave()
+		end
+		draggable(own.Frame:FindFirstChild("Header") :: GuiObject, own.Frame, function()
+			return true
+		end, keepSpot)
+		own.Corner.InputBegan:Connect(function(input)
+			if isPress(input) then
+				local from, start = at(input), own.Frame.Size.X.Offset
+				startDrag(input, function(position)
+					keepSpot();
+					(spots().app :: Config.AppSpot).width = start + math.max(position.X - from.X, (position.Y - from.Y) * Console.Size.X / Console.Size.Y)
+					placeApp()
+				end, keepSpot)
+			end
+		end)
+		BuiltinTabs.Roblox(addTab(nil, { Name = APP, Icon = "🎮", App = true }), openApp)
+		task.spawn(function() -- for "Recently Played"
+			local ok, found = pcall(Games.Details, game.GameId)
+			if ok and not destroyed then
+				local visited, now = saved.visited, found.game
+				for index = #visited, 1, -1 do
+					if visited[index].universe == now.universe or index >= 12 then
+						table.remove(visited, index)
+					end
+				end
+				table.insert(visited, 1, { universe = now.universe, place = now.place, name = now.name })
+				queueSave()
+			end
+		end)
+	end
 	window.AddLogsTab = function()
 		addTab(nil, { Name = "Logs", Icon = "📜" }):AddLog()
 	end
@@ -4183,7 +4345,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 	end
 	local function resetPosition()
 		local at = spots()
-		at.window, at.handle, mine.full = nil, nil, false
+		at.window, at.handle, at.app, mine.full = nil, nil, nil, false
 		if VR.On() then
 			board.Home()
 			board.Reset(VR.Bar)

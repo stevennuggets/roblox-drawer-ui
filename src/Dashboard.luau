@@ -31,7 +31,10 @@ export type Dashboard = {
 	Covers: (way: string, point: Vector3) -> boolean, -- there is something, there
 	Use: (side: string, tab: string) -> (), -- "Left" or "Right"
 	Arrange: (size: UDim2, scale: number) -> (), -- as large as the middle one
-	AddApp: (tab: string, icon: string) -> TextButton, -- it is only in a window while that is open
+	-- It is only in a window while that is open. size: of the window, for one that draws all of it itself. Else it has cards
+	AddApp: (tab: string, icon: string, size: Vector2?) -> TextButton,
+	SizeOf: (way: string) -> Vector2?, -- if it isn't as large as the middle one
+	WindowOf: (tab: string) -> Side?,
 	Launch: (tab: string) -> (), -- opens an app, or closes it
 	IsOpen: (tab: string) -> boolean, -- in a window
 	ListOf: (tab: string) -> ScrollingFrame?, -- where its card goes, if that isn't the panel
@@ -48,6 +51,7 @@ function Dashboard.New(context: Context): Dashboard
 		{ way = VR.Right, ui = Builder.Side(), tab = nil, home = nil, since = 0 },
 	}
 	local apps: { [string]: boolean } = {}
+	local sizes: { [string]: Vector2 } = {} -- of the apps that have their own
 	local closet = Instance.new("ScrollingFrame") -- where the closed ones are, out of sight
 	local opened = 0
 	local connections: { RBXScriptConnection } = {}
@@ -131,6 +135,7 @@ function Dashboard.New(context: Context): Dashboard
 	local function put(side: Side, tab: string?)
 		side.tab, side.ui.Title.Text = tab, tab or ""
 		side.ui.Close.Visible = tab ~= side.home
+		side.ui.List.Visible = not (tab and sizes[tab])
 		side.ui.List.CanvasPosition = Vector2.zero
 	end
 	local function sideWith(tab: string): Side?
@@ -201,8 +206,20 @@ function Dashboard.New(context: Context): Dashboard
 			side.home = tab
 			put(side, side.tab or tab)
 		end,
-		AddApp = function(tab, icon)
+		SizeOf = function(way)
+			for _, side in sides do
+				if side.way == way and side.tab then
+					return sizes[side.tab]
+				end
+			end
+			return nil
+		end,
+		WindowOf = sideWith,
+		AddApp = function(tab, icon, size)
 			apps[tab] = true
+			if size then
+				sizes[tab] = size
+			end
 			local button = Builder.App(bar, tab, icon)
 			context.skin(bar.Frame)
 			return button
@@ -226,8 +243,10 @@ function Dashboard.New(context: Context): Dashboard
 		end,
 		Arrange = function(size, scale)
 			for _, side in sides do
-				side.ui.Frame.Size, side.ui.Scale.Scale = size, scale
-				side.ui.Mover.Position = UDim2.new(0.5, 0, 0.5, size.Y.Offset * scale / 2)
+				local own = if side.tab then sizes[side.tab] else nil
+				local high = if own then own.Y else size.Y.Offset * scale
+				side.ui.Frame.Size, side.ui.Scale.Scale = if own then UDim2.fromOffset(own.X, own.Y) else size, if own then 1 else scale
+				side.ui.Mover.Position = UDim2.new(0.5, 0, 0.5, high / 2)
 			end
 		end,
 		ListOf = function(tab)
