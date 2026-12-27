@@ -349,16 +349,70 @@ h.test(function()
 		for i, part in parts() do table.insert(list, leans(part) - level[i]) end
 		return table.concat(list, " ")
 	end
-	first = at()
+	first, gaps = at(), between_()
 	point(512, 440)
 	hold(all)
 	stick(Key.Thumbstick1, 0, 1)
-	is(`{leans(time) - level[4] > 10} {leans(main) == level[1]} {same(at(), first)}`, "true true true", "the lowest bar leans the time back, where it is")
-	local back = leans(time)
+	is(`{leans(time) - level[4] > 10} {leans(main) - level[1] > 10} {near((main.Position - first[1]).Magnitude, 0)} {(time.Position - first[4]).Magnitude > 0.1}`, "true true true true", "the lowest bar leans all of it back, around the menu")
+	is(sameGaps(between_(), gaps), true, "as one piece")
+	stick(Key.Thumbstick1, 1, 0)
+	is(`{sameGaps(between_(), gaps)} {math.abs((left.Position - eyes).Magnitude - (right.Position - eyes).Magnitude) > 0.1}`, "true true", "and turns it")
+	stick(Key.Thumbstick1, -1, 0)
+	local back, leaned = leans(time), at()
 	drop()
-	is(leans(time), back, "and it stays like that")
+	is(`{leans(time) == back} {same(at(), leaned)}`, "true true", "and it stays like that")
 	W:Close() frame() W:Open() frame() frame()
-	is(leans(time), back, "also the next time")
+	is(`{leans(time) == back} {same(at(), leaned)}`, "true true", "also the next time")
+	point(512, 440)
+	hold(all)
+	vr.hands.RightHand = CF.Angles(0, math.rad(-20), 0) * vr.hands.RightHand
+	frame()
+	is(`{(main.Position - leaned[1]).Magnitude > 0.3} {sameGaps(between_(), gaps)}`, "true true", "moved, it is still one piece")
+	pad("Change", Key.Thumbstick2, V3.new(0, 1, 0))
+	for _ = 1, 10 do frame() end
+	pad("Change", Key.Thumbstick2, V3.zero)
+	held = at()
+	drop()
+	is(same(at(), held), true, "nothing jumps, farther away either")
+	local tip = main.CFrame
+	point(512, 384)
+	hold(menu)
+	vr.hands.RightHand = CF.Angles(0, math.rad(20), 0) * vr.hands.RightHand
+	frame()
+	held = at()
+	is(`{(main.Position - tip.Position).Magnitude > 0.3} {(left.Position - leaned[2]).Magnitude > 0.1} {leans(time) > level[4] + 10}`, "true true true", "the menu moves alone")
+	local others = { left.Position, right.Position, time.Position }
+	drop()
+	is(`{same(at(), held)} {same({ left.Position, right.Position, time.Position }, others)}`, "true true", "and the others stay")
+	gaps = between_()
+	W:Close() frame() W:Open() frame() frame()
+	is(`{sameGaps(between_(), gaps)} {math.abs(leans(time) - back) < 25}`, "true true", "they open like that")
+	hold(menu) -- by itself too, the same way: together, that would be its back
+	for _ = 1, 8 do stick(Key.Thumbstick1, 1, 0) end
+	drop()
+	hold(all)
+	for _ = 1, 8 do stick(Key.Thumbstick1, 1, 0) end
+	local shows = true
+	for _, part in parts() do
+		local by = part.Position - eyes
+		if by.Magnitude < 0.75 or by.Unit:Dot(part.CFrame.LookVector) > -0.2 then shows = false end
+	end
+	is(shows, true, "never so far that one shows its back or is in the face")
+	drop()
+	W:ResetPosition()
+	frame() frame()
+	is(`{tilted()} {same(at(), first)}`, "0 0 0 0 true", "the reset straightens it")
+	point(512, 440)
+	hold(all)
+	stick(Key.Thumbstick1, 0, 1)
+	drop()
+	for _ = 1, 2 do
+		all.InputBegan:Fire(press)
+		drop()
+	end
+	frame()
+	is(`{tilted()} {same(at(), first)}`, "0 0 0 0 true", "so does the bar, pressed twice")
+	back = leans(time)
 	look(0, -20)
 	hold(menu)
 	stick(Key.Thumbstick2, 1, 0.2)

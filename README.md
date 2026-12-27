@@ -3,7 +3,7 @@
 A slide-in settings drawer for Roblox scripts, ported from [userscript-drawer-ui](https://github.com/stevennuggets/userscript-drawer-ui). One file, loaded with `loadstring`.
 
 ```lua
-local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.84.0/dist/DrawerUI.lua"))()
+local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.85.0/dist/DrawerUI.lua"))()
 
 local Window = DrawerUI:CreateWindow({ Title = "My menu", Store = DrawerUI.FileStore("my-menu") })
 local Main = Window:AddTab({ Name = "Main", Icon = "🏠" })
@@ -221,7 +221,7 @@ Radio:AddSlider({ Name = "Volume", Flag = "radioVolume", Min = 0, Max = 100, Def
 
 Two windows fit beside the panel. One more app takes the place of the one opened first, or of a tab with a `Side`, which is in the panel until that app is closed. Everywhere else, apps are tabs like the others.
 
-The windows are on a dome around the player. "Curve of the windows" in Settings (`DashboardCurve`) goes from 0%, a flat wall, to 100%, where all are as far away and turned to the player. Each one moves by itself, with a grip or with the trigger on the bar below it, and snaps to the others: beside, above or below them. Meanwhile, the right stick makes the dome smaller or larger, and the left stick, or the right one to a side, tilts that window. With the lowest bar, that tilts the bar with the time. They stay there the next time too. Pressing the bar below one twice puts it back beside the panel, or the panel back above the time. Twice on the lowest bar brings all of it in front of the player, "Reset position" in the Layout tab also puts each back.
+The windows are on a dome around the player. "Curve of the windows" in Settings (`DashboardCurve`) goes from 0%, a flat wall, to 100%, where all are as far away and turned to the player. Each one moves by itself, with a grip or with the trigger on the bar below it, and snaps to the others: beside, above or below them. Meanwhile, the right stick makes the dome smaller or larger, and the left stick, or the right one to a side, tilts that window. With the lowest bar, that tilts all of them as one piece, around the panel. They stay there the next time too. Pressing the bar below one twice puts it back beside the panel, or the panel back above the time. Twice on the lowest bar brings all of it in front of the player, "Reset position" in the Layout tab also puts each back.
 
 The setting "Separate from Roblox's menus" switches that off, for all of it at once. Then it is on the board with Roblox's and the game's menus, and goes away with them.
 
@@ -494,7 +494,7 @@ My script:
 Every built-in tab, with one control as an example. Fill in the tabs in the middle.
 
 ```lua
-local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.84.0/dist/DrawerUI.lua"))()
+local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.85.0/dist/DrawerUI.lua"))()
 
 local Window = DrawerUI:CreateWindow({
 	Title = "My script", -- unique per script: running it again replaces the window with this title
@@ -637,6 +637,7 @@ Settings saved by the other library aren't read. The user sets them once more, o
 
 A script keeps the version in its loadstring line until you change that line. From 1.6 or older, that line has `main` in it and always loads the newest version: replace it with the template's. When you update, check these:
 
+- **1.85:** none. The lowest bar in VR tilts all windows together, not only the bar with the time.
 - **1.84:** none. With "Dark around this menu", each window and the bar with the time can be tilted.
 - **1.83:** none. With "Dark around this menu", a bar below the time moves all windows. The one below the panel moves only that.
 - **1.82:** none. In VR, the [keyboard](#keyboard) can be moved, and is always in front of the windows.

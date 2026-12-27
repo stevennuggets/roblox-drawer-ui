@@ -376,7 +376,7 @@ local Config = (function()
 local HttpService = game:GetService("HttpService")
 
 
-local Config = { Version = "1.84.0" }
+local Config = { Version = "1.85.0" }
 
 local function palette(hex: { [string]: string }): { [string]: Color3 }
 	local colors = {}
@@ -1291,7 +1291,8 @@ type Context = {
 	-- Where the user put it, by way: position and orientation from the controller. "Panel": where the open panel is, from
 	-- a player who looks straight at it. The other ways: from the head. VR.Left and VR.Right: its angles on the dome, see
 	-- Dome.luau, from the panel's, as if the curve was 1; nil: right beside it. "Dome": how far away that is.
-	-- VR.Bar: from the panel; nil: right below it. "Tilt" and a way: how the user tilted that one with Dashboard.
+	-- VR.Bar: from the panel; nil: right below it. "Tilt" and a way: how the user tilted that one with Dashboard,
+	-- and with VR.All: all of them as one piece, from the panel.
 	-- VR.Keyboard: as the panel. Saved
 	worn: { [string]: { number } },
 	save: () -> (),
@@ -1459,8 +1460,9 @@ function VR.Board(context: Context): Board
 	local heldBy = RIGHT -- that hand
 	local heldFrom = CFrame.identity -- where it was when that began
 	-- bar: where VR.Bar stays, while only the panel moves
+	-- whole: how all of them are tilted as one piece. The rest here is as if they weren't
 	-- On the dome instead: hit is where the hand pointed at first, start where the window was. spots: of all of them, by way
-	type Slide = { way: string, dome: Dome.Dome, eyes: CFrame, hit: Vector2, start: Vector2, spots: { [string]: Vector2 }, moved: boolean, turned: boolean, bar: CFrame? }
+	type Slide = { way: string, dome: Dome.Dome, eyes: CFrame, hit: Vector2, start: Vector2, spots: { [string]: Vector2 }, moved: boolean, turned: boolean, bar: CFrame?, whole: CFrame? }
 	local slid: Slide? = nil
 	local pushes: { [Enum.KeyCode]: Vector3 } = {}
 	local stretch: ((left: Vector3, right: Vector3) -> ())? = nil
@@ -1572,6 +1574,24 @@ function VR.Board(context: Context): Board
 		return Dome.At(dome, spotOf(way, dome, place))
 	end
 
+	-- What tilts all of them as one piece. place: where the panel would be without
+	local function wholeOf(place: CFrame): CFrame?
+		local kept: { number }? = context.worn[`Tilt{VR.All}`]
+		return if slid then slid.whole elseif kept then place * placeOf(kept) * place:Inverse() else nil
+	end
+	-- The middle of a window, from that of its board
+	local function middleOf(way: string): CFrame
+		local at = if way == VR.Panel and panel then windowOn(panel.factor) else Vector2.zero
+		return CFrame.new(at.X, -at.Y, 0)
+	end
+	-- One as the user tilted it, by itself and with the others
+	local function tilted(way: string, rest: CFrame, whole: CFrame?): CFrame
+		local own: { number }? = if way ~= VR.Bar then context.worn[`Tilt{way}`] else nil
+		local around = middleOf(way)
+		local at = if own then rest * around * placeOf(own) * around:Inverse() else rest
+		return if whole then whole * at else at
+	end
+
 	-- Where a line meets a board, and how many times as long as "direction" it is until there
 	local function meet(layer: Layer, start: Vector3, direction: Vector3): (Vector3?, number)
 		local place = layer.place
@@ -1677,17 +1697,56 @@ function VR.Board(context: Context): Board
 		local sideways = math.abs(right.X) > math.abs(right.Y)
 		return if sideways then 0 else right.Y * REACH, (left.Y + if sideways then right.X else 0) * LEAN, left.X * LEAN
 	end
+	-- As if nothing was tilted: one that moves by itself stays under the laser
+	local function handOn(way: string, whole: CFrame?, hand: CFrame): CFrame
+		return if whole and way ~= VR.All then whole:Inverse() * hand else hand
+	end
+	-- Not so far that a window shows its back or is in the player's face
+	local function lean(now: Slide, back: number, turn: number)
+		local rest = Dome.At(now.dome, now.spots.Panel)
+		local function places(): { [string]: CFrame }
+			local all = { [VR.Panel] = tilted(VR.Panel, rest, now.whole), [VR.Bar] = tilted(VR.Bar, hang(VR.Bar, rest), now.whole) }
+			for _, way in { VR.Left, VR.Right } do
+				if context.shows(way) then
+					all[way] = tilted(way, Dome.At(now.dome, now.spots[way]), now.whole)
+				end
+			end
+			return all
+		end
+		local function further(angle: number, by: number): number
+			return math.clamp(angle + by, math.min(-LEANS, angle), math.max(LEANS, angle))
+		end
+		local name = `Tilt{now.way}`
+		local whole, own, was_ = now.whole, context.worn[name], places()
+		if now.way == VR.All then
+			local from = rest:Inverse() * (whole or CFrame.identity) * rest
+			local x, y, z = from:ToOrientation()
+			local to = CFrame.fromOrientation(further(x, -back), further(y, turn), z)
+			local around = middleOf(VR.Panel).Position
+			now.whole = rest * (to + (from * around - to * around)) * rest:Inverse()
+		else
+			local tilt: { number } = own or { 0, 0, 0, 0, 0, 0 }
+			context.worn[name] = { 0, 0, 0, further(tilt[4], -back), further(tilt[5], turn), 0 }
+		end
+		local eyes = VRService:GetUserCFrame(Enum.UserCFrame.Head).Position
+		for way, at in places() do
+			local was = was_[way]
+			local faces, far = facing(at, eyes), (at.Position - eyes).Magnitude
+			if (faces < STEEP and faces < facing(was, eyes)) or (far < NEAR and far < (was.Position - eyes).Magnitude) then
+				now.whole, context.worn[name] = whole, own
+				return
+			end
+		end
+	end
 	-- Goes along with the laser over the dome. The right stick makes that larger or smaller, for all of them.
 	local function slide(now: Slide, passed: number)
 		local dome, hand = now.dome, VRService:GetUserCFrame(heldBy)
-		local hit = Dome.Hit(dome, hand)
+		local hit = Dome.Hit(dome, handOn(now.way, now.whole, hand))
 		local by = Vector2.new(Dome.Turn(hit.X - now.hit.X), hit.Y - now.hit.Y)
 		local push, back, turn = steer(passed)
 		if back ~= 0 or turn ~= 0 then
 			now.moved = true
-			local name = `Tilt{if now.way == VR.All then VR.Bar else now.way}`
-			local tilt: { number } = context.worn[name] or { 0, 0, 0, 0, 0, 0 }
-			context.worn[name] = { 0, 0, 0, math.clamp(tilt[4] - back, -LEANS, LEANS), math.clamp(tilt[5] + turn, -LEANS, LEANS), 0 }
+			lean(now, back, turn)
 		end
 		if not now.moved and by.Magnitude * dome.radius < STILL and push == 0 then
 			return
@@ -1695,18 +1754,27 @@ function VR.Board(context: Context): Board
 		now.moved = true
 		now.turned = now.turned or push ~= 0 or now.way == VR.Panel or now.way == VR.All
 		if push ~= 0 then
-			local from = Dome.At(dome, now.spots.Panel)
+			local from, radius = Dome.At(dome, now.spots.Panel), dome.radius
 			Dome.Resize(dome, now.eyes.Position, math.clamp(dome.radius * dome.curve + push, CLOSEST, FAR))
-			now.hit = Dome.Hit(dome, hand) - by
+			if now.whole then
+				local eyes = CFrame.new(now.eyes.Position)
+				local whole = eyes:Inverse() * now.whole * eyes
+				now.whole = eyes * (whole.Rotation + whole.Position * (dome.radius / radius)) * eyes:Inverse()
+			end
+			now.hit = Dome.Hit(dome, handOn(now.way, now.whole, hand)) - by
 			if now.bar then -- that isn't on it, but goes along
 				now.bar = Dome.At(dome, now.spots.Panel) * from:ToObjectSpace(now.bar)
 			end
 		end
 		local at = Vector2.new(now.start.X + by.X, Dome.Height(dome, now.start.Y + by.Y))
 		if now.way == VR.All then
-			local off = at - now.spots.Panel
+			local off, from = at - now.spots.Panel, Dome.At(dome, now.spots.Panel)
 			for way, spot in now.spots do
 				now.spots[way] = spot + off
+			end
+			if now.whole then
+				local goes = Dome.At(dome, now.spots.Panel) * from:Inverse()
+				now.whole = goes * now.whole * goes:Inverse()
 			end
 			return
 		end
@@ -1735,17 +1803,18 @@ function VR.Board(context: Context): Board
 		for _, side in { VR.Left, VR.Right } do
 			spots[side] = spotOf(side, dome, place)
 		end
-		local bar: Layer? = layers[VR.Bar]
+		local bar: Layer?, whole = layers[VR.Bar], wholeOf(place)
 		return {
 			way = way,
 			dome = dome,
 			eyes = place * keptPanel():Inverse(),
-			hit = Dome.Hit(dome, hand),
+			hit = Dome.Hit(dome, handOn(way, whole, hand)),
 			start = if way == VR.All then spots.Panel else spots[way],
 			spots = spots,
 			moved = false,
 			turned = false,
 			bar = if way == VR.Panel and bar then restOf(bar) else nil,
+			whole = whole,
 		}
 	end
 	-- Let go: keeps where they are, from the panel
@@ -1762,6 +1831,7 @@ function VR.Board(context: Context): Board
 			context.worn.Panel = numbersOf(before(now.eyes, place.Position):ToObjectSpace(place))
 			context.worn.Dome = { now.dome.radius * now.dome.curve, 0, 0, 0, 0, 0 }
 		end
+		context.worn[`Tilt{VR.All}`] = if now.whole then numbersOf(place:Inverse() * now.whole * place) else nil :: any
 		if now.bar then
 			local off = (below(place).Position - now.bar.Position).Magnitude
 			context.worn[VR.Bar] = if off < 0.03 then nil :: any else numbersOf(place:ToObjectSpace(now.bar))
@@ -1911,11 +1981,10 @@ function VR.Board(context: Context): Board
 			at = at.Rotation + eyes + (at.Position - eyes) * layer.size
 		else
 			layer.size = if worn then 1 + (context.size(worn.size) / 100 - 1) * layer.fixed else 1
-			local tilt: { number }? = context.worn[`Tilt{if solid then VR.Panel else how}`]
-			if tilt and look.Dashboard and (hangs or (solid and (motion or context.open()))) then -- around its own middle
-				local from = if solid then windowOn(layer.factor) else Vector2.zero
+			local main = if solid then at elseif hangs and panel then restOf(panel) else nil
+			if main and look.Dashboard and (hangs or motion or context.open()) then
 				layer.rest = at
-				at = at * CFrame.new(from.X, -from.Y, 0) * placeOf(tilt) * CFrame.new(-from.X, from.Y, 0)
+				at = tilted(if solid then VR.Panel else how, at, wholeOf(main))
 			else
 				layer.rest = nil
 			end
@@ -2262,9 +2331,10 @@ function VR.Board(context: Context): Board
 			context.worn[`Tilt{way}`] = nil
 			if way == VR.Panel then
 				local place = if panel then restOf(panel) else nil
-				if place and bar and bar.place and context.worn[VR.Bar] then
+				local under = if bar then restOf(bar) else nil
+				if place and under and context.worn[VR.Bar] then
 					local back = newSlide(way, place, CFrame.identity)
-					back.spots.Panel += Dome.Angles(back.dome, bar.place.Position) - Dome.Angles(back.dome, below(place).Position)
+					back.spots.Panel += Dome.Angles(back.dome, under.Position) - Dome.Angles(back.dome, below(place).Position)
 					back.moved, back.turned = true, true
 					endSlide(back)
 					context.worn[VR.Bar] = nil
@@ -2329,7 +2399,7 @@ function VR.Board(context: Context): Board
 			pushes[stick] = by
 		end,
 		Home = function()
-			context.worn.Panel, context.worn.Dome, context.worn[`Tilt{VR.Bar}`] = nil, nil, nil
+			context.worn.Panel, context.worn.Dome, context.worn[`Tilt{VR.All}`] = nil, nil, nil
 			held, slid = nil, nil
 			if panel then
 				panel.place, panel.rest = nil, nil
