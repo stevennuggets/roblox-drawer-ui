@@ -5,7 +5,6 @@ local HttpService = game:GetService("HttpService")
 local Arrange = require("./Arrange")
 local AutoLoad = require("./AutoLoad")
 local Config = require("./Config")
-local Console = require("./Console")
 local Icons = require("./Icons")
 local Images = require("./Images")
 local Overlays = require("./Overlays")
@@ -275,19 +274,6 @@ function BuiltinTabs.Profiles(tab: any, profiles: Profiles.Profiles, toast: (mes
 end
 
 -- Write code and run it. refresh: shows the output
--- What is in the panel for the app with Roblox's main menu, while that isn't in a window beside it
-function BuiltinTabs.Roblox(tab: any, open: (tab: string) -> ())
-	tab:AddLabel("Roblox's main menu, in a window of its own: look for other games and join them, see what your friends play, and change your avatar.")
-	for _, name in Console.Tabs do
-		tab:AddButton({
-			Name = if name == "Home" then "Open the main menu" elseif name == "Avatar" then "Avatar editor" else name,
-			Callback = function()
-				open(if name == "Avatar" then "Editor" else name)
-			end,
-		})
-	end
-end
-
 function BuiltinTabs.Executor(tab: any, refresh: () -> (), toast: (message: string, level: string?, seconds: number?) -> ())
 	local lines: { string } = {}
 	local waiting = false

@@ -4,7 +4,7 @@ local HttpService = game:GetService("HttpService")
 
 local Shades = require("./Shades")
 
-local Config = { Version = "1.90.0" }
+local Config = { Version = "1.91.0" }
 
 local function palette(hex: { [string]: string }): { [string]: Color3 }
 	local colors = {}
@@ -151,8 +151,6 @@ Config.Limits = { Width = NumberRange.new(240, 1600), Height = NumberRange.new(1
 
 export type Point = { x: number, y: number }
 export type AppSpot = { x: number, y: number, width: number }
--- As in Games.luau
-export type Visited = { universe: number, place: number, name: string }
 -- Also what the user changed of its look, by the names in Config.OverlayLook. Colors as hex text.
 -- vrX, vrY: where it is in VR, once it was moved there. The board there is smaller than most screens.
 export type OverlayState = { show: boolean?, pin: boolean?, x: number?, y: number?, vrX: number?, vrY: number?, [string]: any }
@@ -171,11 +169,7 @@ export type Saved = Own & {
 	open: boolean?,
 	window: Point?,
 	handle: Point?,
-	app: AppSpot?, -- the window with Roblox's main menu
-	appStill: boolean, -- no moving world behind it
-	appMusic: number, -- how loud that is in it, in percent
-	appSounds: number, -- the same for its sounds
-	visited: { Visited }, -- the games this ran in, the last one first
+	app: AppSpot?, -- the window of AddApp
 	vrSpots: { window: Point?, handle: Point?, app: AppSpot? }, -- the same in VR, once they were dragged there
 	overlays: { [string]: OverlayState }, -- by name
 	overlayLook: OverlayState, -- of all of them
@@ -199,7 +193,6 @@ Config.SoundFolder = `{FOLDER}/sounds`
 Config.ImageFolder = `{FOLDER}/images`
 Config.IconFolder = `{FOLDER}/icons`
 Config.ScriptFolder = `{FOLDER}/scripts`
-Config.ConsoleFolder = `{FOLDER}/xbox`
 Config.Source = `https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v{Config.Version}` -- this version's files
 
 -- One by one: not every executor makes the outer ones too
@@ -323,15 +316,6 @@ local function cleanAppSpot(raw: any): AppSpot?
 	local point = cleanPoint(raw)
 	return if point and type(raw.width) == "number" then { x = point.x, y = point.y, width = raw.width } else nil
 end
-local function cleanVisited(raw: any): { Visited }
-	local visited: { Visited } = {}
-	for _, one in if type(raw) == "table" then raw else {} do
-		if type(one) == "table" and type(one.universe) == "number" and type(one.place) == "number" and type(one.name) == "string" then
-			table.insert(visited, { universe = one.universe, place = one.place, name = one.name })
-		end
-	end
-	return visited
-end
 
 -- Whatever a store returned, in the right shape
 function Config.CleanSaved(raw: any): Saved
@@ -422,10 +406,6 @@ function Config.CleanSaved(raw: any): Saved
 		window = cleanPoint(saved.window),
 		handle = cleanPoint(saved.handle),
 		app = cleanAppSpot(saved.app),
-		appStill = saved.appStill == true,
-		appMusic = Config.CleanNumber(saved.appMusic, 0, 100, 5) or 50,
-		appSounds = Config.CleanNumber(saved.appSounds, 0, 100, 5) or 50,
-		visited = cleanVisited(saved.visited),
 		vrSpots = { app = cleanAppSpot(spots.app), window = cleanPoint(spots.window), handle = cleanPoint(spots.handle) or (if once then cleanPoint(saved.handle) else nil) },
 		overlays = overlays,
 		overlayLook = overlayLook,

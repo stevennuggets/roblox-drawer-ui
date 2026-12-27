@@ -1,6 +1,6 @@
 -- Try every control. Click the button top right or press Insert to open. Changes nothing in the game; every change is written to the Logs tab.
 -- Run: loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/main/playground.lua"))()
-local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.90.0/dist/DrawerUI.lua"))()
+local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.91.0/dist/DrawerUI.lua"))()
 local HttpService = game:GetService("HttpService")
 local Players = game:GetService("Players")
 
@@ -136,7 +136,19 @@ end })
 Feedback:AddButton({ Name = "Reset position and size", Callback = function() Window:ResetPosition() end })
 Feedback:AddButton({ Name = "Remove the playground", Confirm = "Remove the panel until you run the playground again?", Callback = function() Window:Destroy() end })
 
-Window:AddRobloxTab() -- Roblox's main menu: other games, friends and the avatar editor, in a window
+-- An app that draws itself, in a window of its own
+local presses = 0
+local Demo, openDemo = Window:AddApp({ Name = "Window", Icon = "🔲", New = function(context)
+	local button = Instance.new("TextButton")
+	button.BackgroundColor3, button.TextColor3, button.TextSize = Color3.fromRGB(16, 34, 48), Color3.new(1, 1, 1), 28
+	button.Text = "Press me. Drag my header or my corner."
+	context.press(button, function()
+		presses += 1
+		button.Text = "Pressed " .. presses .. " times"
+	end)
+	return { Content = button }
+end })
+Demo:AddButton({ Name = "Open the window", Callback = openDemo })
 Window:AddExecutorTab() -- run code. In VR, with "Dark around this menu", it is an app on the bar below the menu
 Window:AddLayoutTab() -- drawer or floating window, edge, tab bar, size
 Window:AddOverlaysTab()

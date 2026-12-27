@@ -3,7 +3,7 @@
 A slide-in settings drawer for Roblox scripts, ported from [userscript-drawer-ui](https://github.com/stevennuggets/userscript-drawer-ui). One file, loaded with `loadstring`.
 
 ```lua
-local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.90.0/dist/DrawerUI.lua"))()
+local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.91.0/dist/DrawerUI.lua"))()
 
 local Window = DrawerUI:CreateWindow({ Title = "My menu", Store = DrawerUI.FileStore("my-menu") })
 local Main = Window:AddTab({ Name = "Main", Icon = "🏠" })
@@ -106,7 +106,8 @@ These are first-run values, which the user can change in the built-in tabs:
 Methods:
 
 - `AddTab({ Name, Icon, Open, Side, App })`: `Open = true` starts the section expanded when `Pages` is off. `Side = "Left"` or `"Right"` gives it a window of its own in [VR](#vr), `App = true` makes it an app of the launcher there
-- `AddFavoritesTab()`, `AddLayoutTab()`, `AddOverlaysTab()`, `AddLogsTab()`, `AddProfilesTab()`, `AddSoundsTab()`, `AddSettingsTab()`, `AddExecutorTab()`, `AddRobloxTab()`
+- `AddFavoritesTab()`, `AddLayoutTab()`, `AddOverlaysTab()`, `AddLogsTab()`, `AddProfilesTab()`, `AddSoundsTab()`, `AddSettingsTab()`, `AddExecutorTab()`
+- `AddApp({ Name, Icon, Shape, New })`: an app that draws itself, in a window of its own, see [below](#an-app-in-its-own-window)
 - every `Add…` from [Controls](#controls): on the window itself, the control goes above the tabs' own
 - `Open()`, `Close()`, `Toggle()`, `IsOpen()`, `Destroy()`
 - `Confirm(question)`: asks in the panel's style, waits, and returns `true` or `false`. A closed panel opens for it and closes again.
@@ -229,24 +230,25 @@ The controllers work like a gamepad: a press of both sticks at once opens and cl
 
 A `PadToggle` with a D-pad button in it also becomes both sticks in VR. The triggers click with the laser, so don't use them for a `Pad`.
 
-### Roblox's main menu
+### An app in its own window
 
 ```lua
-Window:AddRobloxTab()
+local tab, open = Window:AddApp({ Name = "Counter", Icon = "🧩", New = function(context)
+	local button, count = Instance.new("TextButton"), 0
+	context.press(button, function() -- mouse, finger, gamepad and laser
+		count += 1
+		button.Text = tostring(count)
+	end)
+	return { Content = button }
+end })
+tab:AddButton({ Name = "Open the counter", Callback = open })
 ```
 
-It looks and moves like Roblox's menu on the Xbox One in 2019, in a window of its own: Home, Avatar, Games, Friends, a search, a page for each game, and the avatar editor. The tab in the panel opens it. In VR with "Dark around this menu" it is an app on the bar. Drag its header to move it and its corner to resize it. On a gamepad, the shoulder buttons switch its tabs, B goes back, the right stick turns the avatar, and X and Y do what the bottom of the page says. These two can be clicked as well.
+The script draws what is in the window, and the library does the rest: the header moves it, the corner resizes it, and it comes and goes with the menu. In VR with "Dark around this menu" it is an app on the bar, and opens beside the menu. `Shape` is the width to height of its content, by default `Vector2.new(16, 9)`. A window can have one such app.
 
-- "Play" and "Join" leave the game for another one. Some games don't allow that. Then the link to the game is copied.
-- Roblox asks before the avatar is saved. Most games show the new one after a respawn or a rejoin.
-- "Recently Played" lists the games in which this ran. As in the old menu, that and "Favorites" show from three games on.
-- "Favorite" on a game's page adds it to your favorites or removes it, after Roblox asked you. The thumbs open Roblox's own prompt for a rating. Roblox has that only for the game you are in.
-- Friends shows those who are online, or with "All" everybody. Press one to join their game or to see its page.
-- The Avatar tab has your saved outfits: press one to put it on. "Avatar Editor" at the bottom has the rest.
-- Robux can't be bought in it.
-- The original pictures belong to Roblox and aren't part of this library. It draws simple ones, or uses `DrawerUI/xbox/NAME.png` in the executor's workspace folder where that is there. The names are in `src/Console.luau`, in the calls of `art`.
-- The same goes for the moving worlds behind the menu (`City.rbxm`, `Volcano.rbxm`, `Space.rbxm`, with their terrain as `.mesh` files and their skies as `.jpg`), the room of the avatar editor (`room.rbxm`), the music (`music.ogg`) and the sounds (`ButtonPress.mp3` and the others in `EFFECTS`). Without them, there is a plain background, a carpet, no music, and the panel's sounds.
-- "Settings" at the bottom of Home is there with those files. It switches the worlds off, which helps a slow computer, and sets how loud the music and the sounds are. These two don't depend on the sound settings of the panel. The worlds stand still with "Reduce motion".
+`New` returns a table. Only `Content` is needed. The others are functions: `Fit(width)` when the size changes (else `Content` gets that size), `Start()` when it is opened for the first time, `Back()` for B on a gamepad (return `true` after going a page back, `false` closes the window), `Step(by)` for the shoulder buttons, `Hint(key)` for what `"ButtonX"` and `"ButtonY"` do (`{ does = "Search", run = function() end }` or `nil`), `Focused(object)`, `Turn(by)` for the right stick, `Sound(effect)` (return `true` if it played its own) and `Destroy()`. What `context` has is in `AppContext` in `src/Controller.luau`.
+
+[roblox-xbox-menu](https://github.com/stevennuggets/roblox-xbox-menu) is made with it: Roblox's main menu as it was on the Xbox One.
 
 ### Messages and overlays
 
@@ -513,7 +515,7 @@ My script:
 Every built-in tab, with one control as an example. Fill in the tabs in the middle.
 
 ```lua
-local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.90.0/dist/DrawerUI.lua"))()
+local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.91.0/dist/DrawerUI.lua"))()
 
 local Window = DrawerUI:CreateWindow({
 	Title = "My script", -- unique per script: running it again replaces the window with this title
@@ -615,7 +617,7 @@ Mode:SetOptions({ "c", "d" }) -- change a dropdown's options later
 - Use `Disabled` for what the user can turn on again nearby, and `Hidden` for what makes no sense right now, such as the options of a mode that isn't picked.
 - Keep `Text`, `Disabled`, `Hidden` and `Format` functions quick and without waiting. They run after every change, and an overlay's text also once a second.
 - A button's `Callback` may wait or error: the button shows a spinner, and an error goes to a toast and the log. Errors in the other functions you give the library go to the log. So does a toast with the level `Warn` or `Error`: don't also write it with `Window:Log`. An error in the script's own loops and connections isn't noticed: catch it there with `pcall`, and show it with `Window:Toast(message, "Error")`. If a button's `Callback` takes several seconds and its steps can be counted, set `Progress = true` and call `progress(done / total)` after each step.
-- Add `AddExecutorTab`, `AddRobloxTab`, `App` and `Side` only if the user asks for them.
+- Add `AddExecutorTab`, `AddApp`, `App` and `Side` only if the user asks for them.
 - Don't use a textbox for passwords or keys: values are saved as plain text.
 
 ### Moving from another library
@@ -656,6 +658,7 @@ Settings saved by the other library aren't read. The user sets them once more, o
 
 A script keeps the version in its loadstring line until you change that line. From 1.6 or older, that line has `main` in it and always loads the newest version: replace it with the template's. When you update, check these:
 
+- **1.91:** `AddRobloxTab` is gone. Roblox's main menu is a script of its own now, [roblox-xbox-menu](https://github.com/stevennuggets/roblox-xbox-menu): replace that line with `loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-xbox-menu/v1.0.0/dist/XboxMenu.lua"))().AddTo(Window)`. New: `AddApp`, for windows of your own.
 - **1.90:** none. The main menu of `AddRobloxTab` has the layout, colors, times and camera of the old one. `City.rbxm` and `Space.rbxm` have to be made again: their trains and rings move in another way.
 - **1.89:** none. The main menu of `AddRobloxTab` uses the old app's sounds instead of the panel's, from files.
 - **1.88:** none. The main menu has all friends, favorites, ratings, settings and music, and its worlds have their terrain and their blue. `City.rbxm` and `Space.rbxm` need the skies as `.jpg` files now.

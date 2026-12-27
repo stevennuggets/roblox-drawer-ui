@@ -14,11 +14,9 @@ local AutoLoad = require("./AutoLoad")
 local Builder = require("./Builder")
 local BuiltinTabs = require("./BuiltinTabs")
 local Config = require("./Config")
-local Console = require("./Console")
 local Cursor = require("./Cursor")
 local Dashboard = require("./Dashboard")
 local Favorites = require("./Favorites")
-local Games = require("./Games")
 local Gamepad = require("./Gamepad")
 local Icons = require("./Icons")
 local Images = require("./Images")
@@ -232,6 +230,40 @@ export type TabOptions = {
 	Side: string?, -- "Left" | "Right": in VR, with Dashboard on, it has a window of its own beside the menu. Else it is a tab like the others
 	App: boolean?, -- there, it is opened with a button on the bar below the menu. Else it is a tab like the others
 }
+-- What such an app gets to work with, for the mouse, a finger, a gamepad and the laser alike
+export type AppContext = {
+	press: (button: TextButton, run: () -> (), adjust: ((by: number) -> ())?) -> (), -- adjust: left and right on a gamepad
+	onHover: (object: GuiObject, paint: (hot: boolean) -> ()) -> (),
+	isPress: (input: InputObject) -> boolean,
+	startDrag: (input: InputObject, move: (position: Vector3) -> (), finish: (() -> ())?) -> (),
+	at: (input: InputObject) -> Vector3,
+	focus: (within: Instance) -> (), -- the gamepad goes on in there
+	covered: { [Instance]: GuiObject }, -- it doesn't find what is in there while that is visible
+	toast: (message: string, level: string?, seconds: number?) -> (),
+	tween: (object: Instance, info: TweenInfo, goal: { [string]: any }) -> Tween, -- at once for those who want no motion
+	still: () -> boolean, -- they do
+	shown: () -> boolean, -- the user sees the app
+}
+export type AppHint = { does: string, run: () -> () }
+-- Only Content is needed
+export type App = {
+	Content: GuiObject, -- goes into the window, below its header
+	Fit: ((width: number) -> ())?, -- of the window. Default: Content gets that width, in the app's shape
+	Start: (() -> ())?, -- opened for the first time
+	Back: (() -> boolean)?, -- B on a gamepad: one page back. false: on the first one, so the window closes
+	Step: ((by: number) -> ())?, -- the shoulder buttons: to another tab
+	Hint: ((key: string) -> AppHint?)?, -- what "ButtonX" and "ButtonY" do now
+	Focused: ((object: GuiObject?) -> ())?, -- by a gamepad
+	Turn: ((by: number) -> ())?, -- the right stick, sideways, over nothing that scrolls. In radians
+	Sound: ((effect: string) -> boolean)?, -- plays its own instead of the panel's (see Sounds.Effects). false: it has none
+	Destroy: (() -> ())?,
+}
+export type AppOptions = {
+	Name: string,
+	Icon: string?,
+	Shape: Vector2?, -- of its content, width to height. Default 16 to 9
+	New: (context: AppContext) -> App,
+}
 -- Controls added to the window itself go above the tabs' own
 export type Window = Controls & {
 	Gui: ScreenGui,
@@ -243,7 +275,8 @@ export type Window = Controls & {
 	AddSettingsTab: (self: any) -> (), -- theme, size, sounds on or off, key, reset
 	AddOverlaysTab: (self: any) -> (), -- show and pin each overlay
 	AddExecutorTab: (self: any) -> (), -- an app that runs the code one types, or saved scripts
-	AddRobloxTab: (self: any) -> (), -- an app with Roblox's main menu: other games, friends, the avatar editor
+	-- An app that draws itself, in a window of its own, with a tab in the panel. Also returns what opens it
+	AddApp: (self: any, options: AppOptions) -> (Tab, () -> ()),
 	AddLogsTab: (self: any) -> (), -- what Log wrote, with a filter
 	AddOverlay: (self: any, options: Overlays.Options) -> (), -- a small window over the game
 	AddPerformanceOverlay: (self: any, options: Overlays.First?) -> (), -- FPS, frame times, memory
@@ -377,7 +410,7 @@ export type WindowOptions = {
 -- Where the drawer sits on each edge, and which AnchorPoint puts it just off screen or fully in, at any size.
 -- inner: the side of the drawer (0 or 1) that faces the screen. grow: which way dragging that side makes it bigger.
 type Edge = { at: UDim2, closed: Vector2, open: Vector2, inner: number, grow: Vector2 }
-local APP, APP_SIZE = "Roblox", Vector2.new(1000, 1000 * 9 / 16 + Theme.Size.Header) -- the size in VR, on a board of 1024 x 768
+local APP_MOST = Vector2.new(1000, 768) -- the size of an app in VR, on a board of 1024 x 768
 local EDGES: { [string]: Edge } = {
 	Right = {
 		at = UDim2.fromScale(1, 0),
@@ -774,8 +807,9 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 
 	local following = false -- the tab bar and the panes scroll as one
 	local dashboard: Dashboard.Dashboard? = nil
-	-- Roblox's main menu, see Console.luau. open: in a window of its own, where no windows fit beside the panel
-	local app: { ui: Console.Console, window: Builder.Window, open: boolean, started: boolean }? = nil
+	-- That of AddApp. shape: its width for a height of 1. open: in a window of its own, where none fit beside the panel
+	-- shortcut: one per window. For a second one, make this a list and let the one in front have the gamepad.
+	local app: { name: string, ui: App, window: Builder.Window, shape: number, open: boolean, started: boolean }? = nil
 	local gone = 0 -- how many tabs are in a window at the side
 	-- Where the card of a tab goes that has a window at the side in VR
 	local function beside(tab: string): ScrollingFrame?
@@ -795,6 +829,12 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 	end
 	local function appWindow(): GuiObject?
 		return if app and app.window.Frame.Visible then app.window.Frame else nil
+	end
+	local function appBeside(): boolean -- in VR, the panel has a place for it
+		return app ~= nil and beside(app.name) ~= nil
+	end
+	local function appHint(key: string): AppHint?
+		return if app and appWindow() and app.ui.Hint then app.ui.Hint(key) else nil
 	end
 	-- What a control is on
 	local function windowOf(object: Instance): GuiObject?
@@ -1186,6 +1226,27 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		local right = gui.AbsoluteSize.X - left
 		return Vector2.new(if left + width / 2 < gui.AbsoluteSize.X / 2 then (left + width) / width else -right / width, 0)
 	end
+	local function appSize(shape: number): Vector2 -- in VR
+		local width = math.min(APP_MOST.X, (APP_MOST.Y - Theme.Size.Header) * shape)
+		return Vector2.new(width, width / shape + Theme.Size.Header)
+	end
+	local function fitApp(width: number)
+		local one = app
+		if one and one.ui.Fit then
+			one.ui.Fit(width)
+		elseif one then
+			one.ui.Content.Size = UDim2.fromOffset(width, width / one.shape)
+		end
+	end
+	local function startApp()
+		local one = app
+		if one and not one.started then
+			one.started = true
+			if one.ui.Start then
+				one.ui.Start()
+			end
+		end
+	end
 	-- In a window beside the panel, else in its own
 	local function placeApp()
 		local one = app
@@ -1193,34 +1254,31 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 			return
 		end
 		local frame, header, spot = one.window.Frame, Theme.Size.Header, spots().app
-		local own = beside(APP) == nil
-		local side = if dashboard then dashboard.WindowOf(APP) else nil
+		local own, shape = not appBeside(), one.shape
+		local side = if dashboard then dashboard.WindowOf(one.name) else nil
 		one.ui.Content.Parent = if own or not side then frame else side.ui.Frame
 		one.ui.Content.Position = UDim2.fromOffset(0, header)
 		frame.Visible = own and one.open and isOpen and not aside
 		if own then
-			local screen, shape = gui.AbsoluteSize, Console.Size.X / Console.Size.Y
+			local screen = gui.AbsoluteSize
 			local most = math.min(screen.X, (screen.Y - header) * shape)
 			local width = math.clamp(if spot then spot.width else most * 0.85, math.min(480, most), most)
-			one.ui.Fit(width)
+			fitApp(width)
 			frame.Size = UDim2.fromOffset(width, width / shape + header)
 			if frame.Parent ~= gui then
 				frame.Parent = gui
 			end
 			place(frame, spot or { x = (screen.X - width) / 2, y = (screen.Y - header - width / shape) / 2 })
 		else
-			one.ui.Fit(APP_SIZE.X)
+			fitApp(appSize(shape).X)
 		end
 		pad.SetWindow(if frame.Visible then frame else nil)
 	end
-	local function openApp(tab: string)
-		local one = app
-		if not one then
-			return
+	local function openApp()
+		startApp()
+		if app then
+			app.open = true
 		end
-		one.started = true
-		one.ui.Go(tab)
-		one.open = true
 		placeApp()
 	end
 	-- One page back, or closed. false: it isn't in use
@@ -1228,7 +1286,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		local one = app
 		if not one or not appWindow() then
 			return false
-		elseif not one.ui.Back() then
+		elseif not (one.ui.Back and one.ui.Back()) then
 			one.open = false
 			placeApp()
 		end
@@ -1344,7 +1402,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 			if not list and root == drawer then
 				list = listAt(drawer, Vector3.new(middle.X, middle.Y, 0), axis)
 			end
-			if not list and app and axis.X ~= 0 and (own or (side and root == (app.ui.Content.Parent :: Instance))) then
+			if not list and app and app.ui.Turn and axis.X ~= 0 and (own or (side and root == (app.ui.Content.Parent :: Instance))) then
 				app.ui.Turn(scrollBy.X * seconds * 3)
 			end
 			if list and not drag then
@@ -1394,15 +1452,15 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		}
 	end
 
-	-- Pressed with the mouse, a finger or a gamepad. after: see Gamepad.Add. outside: a gamepad reaches it there, too
-	-- Roblox's main menu has sounds of its own
+	-- An app may have sounds of its own
 	local function playAt(object: GuiObject?, effect: string)
 		local one = app
 		local inside = one and object and (object:IsDescendantOf(one.window.Frame) or object:IsDescendantOf(one.ui.Content))
-		if not (one and inside and one.ui.Sound(effect)) then
+		if not (one and inside and one.ui.Sound and one.ui.Sound(effect)) then
 			sounds.Play(effect)
 		end
 	end
+	-- Pressed with the mouse, a finger or a gamepad. after: see Gamepad.Add. outside: a gamepad reaches it there, too
 	local function onPress(button: TextButton, run: () -> (), adjust: ((by: number) -> ())?, after: GuiObject?, outside: boolean?)
 		local function press()
 			playAt(button, "Click") -- run may play something else instead
@@ -1536,8 +1594,8 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 	local seconds: { [GuiObject]: () -> Keys.Second? } = {} -- see Keys.Context
 	local function second(): Keys.Second?
 		local object = pad.Focused()
-		if app and appWindow() then
-			return app.ui.Hint("ButtonY")
+		if appWindow() then
+			return appHint("ButtonY")
 		end
 		local get = if object then seconds[object] else nil
 		return if get then get() else nil
@@ -1583,7 +1641,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 			if onY then
 				hint("ButtonY", onY.does, true)
 			end
-			local onX = if app and appWindow() then app.ui.Hint("ButtonX") elseif favorites.Tab() then { does = "Favorite" } else nil
+			local onX = if appWindow() then appHint("ButtonX") elseif favorites.Tab() then { does = "Favorite" } else nil
 			if onX then
 				hint("ButtonX", onX.does, true)
 			end
@@ -1647,7 +1705,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 				arrange.Stop() -- the mouse or the keyboard took over
 			end
 			longText.Focus(pad.Focused())
-			if app then
+			if app and app.ui.Focused then
 				app.ui.Focused(pad.Focused())
 			end
 			drawHints()
@@ -1664,7 +1722,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 			shell.Ring.BackgroundColor3 = Color3.new(1, 1, 1)
 			put(shell.Ring, "BackgroundColor3", "Accent", Theme.Tween.Fade)
 			longText.Focus(pad.Focused())
-			if app then
+			if app and app.ui.Focused then
 				app.ui.Focused(pad.Focused())
 			end
 			drawHints()
@@ -1940,7 +1998,9 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 	-- From the last tab picked. If its pane was scrolled out of sight, from the first or last one in sight.
 	local function stepTab(by: number)
 		if app and appWindow() then
-			app.ui.Step(by)
+			if app.ui.Step then
+				app.ui.Step(by)
+			end
 			return
 		end
 		local at: number? = nil
@@ -2309,10 +2369,10 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		end,
 		stepTab = stepTab,
 		hasFavorites = function()
-			return if app and appWindow() then app.ui.Hint("ButtonX") ~= nil else favorites.Tab() ~= nil
+			return if appWindow() then appHint("ButtonX") ~= nil else favorites.Tab() ~= nil
 		end,
 		favorite = function()
-			local onX = if app and appWindow() then app.ui.Hint("ButtonX") else nil
+			local onX = appHint("ButtonX")
 			if onX then
 				task.spawn(onX.run)
 			elseif not appWindow() then
@@ -2553,9 +2613,8 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		if dashboard then
 			dashboard.Launch(name)
 		end
-		if name == APP and app and not app.started then
-			app.started = true
-			app.ui.Go("Home")
+		if app and app.name == name then
+			startApp()
 		end
 		mine.full, mine.minimized = false, false -- else there are no windows beside it
 		queueSave()
@@ -2694,7 +2753,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		saveWaiting() -- first: a script that switches its controls off in OnDestroy doesn't mean the user's settings
 		messages.Cancel()
 		keyboard.Destroy()
-		if app then
+		if app and app.ui.Destroy then
 			app.ui.Destroy()
 		end
 		if dashboard then
@@ -3977,13 +4036,13 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 	local function firstLetter(name: string): string
 		return string.sub(name, 1, utf8.offset(name, 2) :: number - 1)
 	end
-	local function addTab(_: any, tabOptions: TabOptions): Tab
+	local function addTab(_: any, tabOptions: TabOptions, size: Vector2?): Tab
 		local name, icon = tabOptions.Name, tabOptions.Icon
 		for _, other in tabs do
 			assert(other.name ~= name, `DrawerUI: there is already a tab called "{name}"`)
 		end
 		if tabOptions.App then
-			local start = besides.AddApp(name, icon or firstLetter(name), if name == APP then APP_SIZE else nil)
+			local start = besides.AddApp(name, icon or firstLetter(name), size)
 			table.insert(paintApps, windowButton(start, function()
 				return besides.IsOpen(name)
 			end, function()
@@ -4162,7 +4221,9 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		window[name] = add
 	end
 	window.Gui = screenGui
-	window.AddTab = addTab
+	window.AddTab = function(_: any, tabOptions: TabOptions)
+		return addTab(nil, tabOptions)
+	end
 	window.AddFavoritesTab = function()
 		local tab = addTab(nil, { Name = "Favorites", Icon = "⭐", Open = true })
 		local section = sections[#sections]
@@ -4187,8 +4248,12 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 			end
 		end, messages.Toast)
 	end
-	window.AddRobloxTab = function()
-		local ui = Console.New({
+	window.AddApp = function(_: any, appOptions: AppOptions)
+		local name, shape = appOptions.Name, appOptions.Shape or Vector2.new(16, 9)
+		assert(not app, "DrawerUI: this window has an app already")
+		local ratio = shape.X / shape.Y
+		local tab = addTab(nil, { Name = name, Icon = appOptions.Icon, App = true }, appSize(ratio))
+		local ui = appOptions.New({
 			press = function(button, run, adjust)
 				onPress(button, run, adjust, nil, true)
 			end,
@@ -4202,45 +4267,23 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 				end
 			end,
 			covered = covered,
-			toast = function(message, level, seconds)
+			toast = function(message: string, level: string?, seconds: number?)
 				if not destroyed then
 					local effect = if level == "Warn" then "Error" elseif level == nil or level == "Info" then "Message" else level
-					local show = if app and app.ui.Sound(effect) then messages.Show else messages.Toast
+					local show = if app and app.ui.Sound and app.ui.Sound(effect) then messages.Show else messages.Toast
 					show(message, level, seconds)
 				end
 			end,
-			visited = saved.visited :: any,
 			tween = tween,
 			still = function()
 				return look.ReduceMotion or GuiService.ReducedMotionEnabled
 			end,
 			shown = function()
-				return isOpen and (appWindow() ~= nil or beside(APP) ~= nil)
-			end,
-			moving = function()
-				return not saved.appStill
-			end,
-			setMoving = function(on)
-				saved.appStill = not on
-				queueSave()
-			end,
-			music = function()
-				return saved.appMusic
-			end,
-			setMusic = function(percent)
-				saved.appMusic = percent
-				queueSave()
-			end,
-			sounds = function()
-				return saved.appSounds
-			end,
-			setSounds = function(percent)
-				saved.appSounds = percent
-				queueSave()
+				return isOpen and (appWindow() ~= nil or appBeside())
 			end,
 		})
-		local own = Builder.Window(APP)
-		app = { ui = ui, window = own, open = false, started = false }
+		local own = Builder.Window(name)
+		app = { name = name, ui = ui, window = own, shape = ratio, open = false, started = false }
 		skin(own.Frame)
 		watchMouse(own.Frame)
 		windowButton(own.Close, function()
@@ -4261,25 +4304,13 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 				local from, start = at(input), own.Frame.Size.X.Offset
 				startDrag(input, function(position)
 					keepSpot();
-					(spots().app :: Config.AppSpot).width = start + math.max(position.X - from.X, (position.Y - from.Y) * Console.Size.X / Console.Size.Y)
+					(spots().app :: Config.AppSpot).width = start + math.max(position.X - from.X, (position.Y - from.Y) * ratio)
 					placeApp()
 				end, keepSpot)
 			end
 		end)
-		BuiltinTabs.Roblox(addTab(nil, { Name = APP, Icon = "🎮", App = true }), openApp)
-		task.spawn(function() -- for "Recently Played"
-			local ok, found = pcall(Games.Details, game.GameId)
-			if ok and not destroyed then
-				local visited, now = saved.visited, found.game
-				for index = #visited, 1, -1 do
-					if visited[index].universe == now.universe or index >= 12 then
-						table.remove(visited, index)
-					end
-				end
-				table.insert(visited, 1, { universe = now.universe, place = now.place, name = now.name })
-				queueSave()
-			end
-		end)
+		placeApp()
+		return tab, openApp
 	end
 	window.AddLogsTab = function()
 		addTab(nil, { Name = "Logs", Icon = "📜" }):AddLog()
