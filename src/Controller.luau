@@ -4202,6 +4202,13 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 				saved.appStill = not on
 				queueSave()
 			end,
+			music = function()
+				return saved.appMusic
+			end,
+			setMusic = function(percent)
+				saved.appMusic = percent
+				queueSave()
+			end,
 		})
 		local own = Builder.Window(APP)
 		app = { ui = ui, window = own, open = false, started = false }

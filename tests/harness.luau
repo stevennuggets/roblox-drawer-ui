@@ -30,6 +30,8 @@ local methods = {}
 local played = {} -- sounds: name, id, volume
 local loudness = {} -- by SoundId: the sounds that load
 function methods.Play(self) if self.real.Name == "Probe" then return end table.insert(played, { self.real.Name, self.real.SoundId, self.real.Volume }) end
+function methods.Resume(self) self.fake.IsPlaying = true end
+function methods.Pause(self) self.fake.IsPlaying = false end
 function methods.IsA(self, class) return self.real:IsA(class) end
 function methods.GetPropertyChangedSignal(self, name)
 	self.changed[name] = self.changed[name] or signal()
@@ -114,7 +116,7 @@ local function newInstance(class)
 			if methods[key] then return function(_, ...) return methods[key](state, ...) end end
 			if key == "Parent" then return state.parent end
 			if key == "real" or key == "children" or key == "fake" then return state[key] end
-			if state.fake[key] then return state.fake[key] end -- set by a test
+			if state.fake[key] ~= nil then return state.fake[key] end -- set by a test
 			if key == "Position" and class == "Part" then return state.real.CFrame.Position end
 			if key == "IsLoaded" then return loudness[state.real.SoundId] ~= nil end -- a sound
 			if key == "PlaybackLoudness" then return loudness[state.real.SoundId] * (if loudness.countsVolume then state.real.Volume else 1) end
@@ -206,7 +208,7 @@ local services = {
 		JSONDecode = function(_, text) return serde.decode("json", text) end,
 	},
 	TeleportService = {}, -- the tests that use these replace them
-	AvatarEditorService = {},
+	AvatarEditorService = {}, SocialService = {},
 	ContextActionService = {
 		BindActionAtPriority = function(_, name, fn, _, _, ...) bound[name] = { fn = fn, keys = { ... } } end,
 		UnbindAction = function(_, name) bound[name] = nil end,

@@ -4,7 +4,7 @@ local HttpService = game:GetService("HttpService")
 
 local Shades = require("./Shades")
 
-local Config = { Version = "1.87.0" }
+local Config = { Version = "1.88.0" }
 
 local function palette(hex: { [string]: string }): { [string]: Color3 }
 	local colors = {}
@@ -173,6 +173,7 @@ export type Saved = Own & {
 	handle: Point?,
 	app: AppSpot?, -- the window with Roblox's main menu
 	appStill: boolean, -- no moving world behind it
+	appMusic: number, -- how loud that is in it, in percent
 	visited: { Visited }, -- the games this ran in, the last one first
 	vrSpots: { window: Point?, handle: Point?, app: AppSpot? }, -- the same in VR, once they were dragged there
 	overlays: { [string]: OverlayState }, -- by name
@@ -421,6 +422,7 @@ function Config.CleanSaved(raw: any): Saved
 		handle = cleanPoint(saved.handle),
 		app = cleanAppSpot(saved.app),
 		appStill = saved.appStill == true,
+		appMusic = Config.CleanNumber(saved.appMusic, 0, 100, 5) or 50,
 		visited = cleanVisited(saved.visited),
 		vrSpots = { app = cleanAppSpot(spots.app), window = cleanPoint(spots.window), handle = cleanPoint(spots.handle) or (if once then cleanPoint(saved.handle) else nil) },
 		overlays = overlays,

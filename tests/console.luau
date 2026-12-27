@@ -38,6 +38,8 @@ h.test(function()
 		{ VisitorId = 2, UserName = "idle", DisplayName = "Idle", LastLocation = "Website" },
 		{ VisitorId = 3, UserName = "ann", DisplayName = "Ann", LastLocation = "Tiny Tanks!", PlaceId = 90, GameId = "server-1" },
 	} end
+	local everyone = { { Id = 3, Username = "ann", DisplayName = "Ann" }, { Id = 4, Username = "zoe", DisplayName = "" } }
+	for i = 1, 70 do table.insert(everyone, { Id = 100 + i, Username = "x", DisplayName = string.format("Away %02d", i) }) end
 	local teleports, failed = {}, h.signal()
 	services.TeleportService = {
 		TeleportInitFailed = failed,
@@ -79,7 +81,14 @@ h.test(function()
 		function pages:AdvanceToNextPageAsync() at += size self.IsFinished = at + size >= #list end
 		return pages
 	end
+	services.Players.GetFriendsAsync = function() return pagesOf(everyone, 50) end
+	local loved, favorited, asks = { [50] = true }, h.signal(), {}
+	local rating = "Completed"
+	services.SocialService = { PromptRateExperienceAsync = function() table.insert(asks, "rate") return { Name = rating } end }
 	services.AvatarEditorService = {
+		PromptSetFavoriteCompleted = once(favorited),
+		GetFavoriteAsync = function(_, place) return loved[place] == true end,
+		PromptSetFavorite = function(_, place, _, on) table.insert(asks, `{place} {on}`) task.defer(favorited.Fire, favorited, env.Enum.AvatarPromptResult[answer]) end,
 		PromptAllowInventoryReadAccessCompleted = once(completed),
 		PromptSaveAvatarCompleted = once(savedSignal),
 		PromptAllowInventoryReadAccess = function() prompted += 1 readable = true task.defer(completed.Fire, completed) end,
@@ -131,6 +140,23 @@ h.test(function()
 	task.wait(0.05)
 	is(`{screen():find("Picture").Image} {screen():find("About").Text}`, "rbxassetid://555 About it", "the page of a game")
 	is(screen():find("Liked").Size.X.Scale, 0.75, "how many like it")
+	local function toast() local last for _, object in root:GetDescendants() do if object.ClassName == "TextLabel" and (string.find(object.Text, "favorites", 1, true) or string.find(object.Text, "rat", 1, true)) then last = object.Text end end return last end
+	local star = screen():find("Favorite")
+	local on = star.BackgroundColor3
+	is(on == screen():find("Like").BackgroundColor3, false, "it is a favorite already")
+	answer = "PermissionDenied"
+	click(star)
+	task.wait(0.05)
+	is(`{asks[1]} {star.BackgroundColor3 == on}`, "50 false true", "still one if the player says no")
+	answer = "Success"
+	click(star)
+	task.wait(0.05)
+	is(`{asks[2]} {star.BackgroundColor3 == on}`, "50 false false", "not one any more")
+	click(star)
+	task.wait(0.05)
+	is(`{asks[3]} {star.BackgroundColor3 == on}`, "50 true true", "and again")
+	click(screen():find("Like"))
+	is(#asks, 3, "another game can't be rated")
 	click(screen():find("Play"))
 	is(table.concat(teleports, ", "), "50 true", "Play joins it")
 	failed:Fire({}, nil, "somebody else")
@@ -138,6 +164,19 @@ h.test(function()
 	is(`{env.clipboard} {failed:Count()}`, "https://www.roblox.com/games/50 0", "not allowed: there is the link")
 	click(screen():find("Back"))
 	is(screen():find("Rows") ~= nil, true, "back to the list")
+
+	click(screen():find("Home"))
+	click(screen():find("Rows"):find("Recently Played"):find("Number 7"))
+	task.wait(0.05)
+	click(screen():find("Like"))
+	click(screen():find("Dislike"))
+	is(`{asks[4]} {asks[5]}`, "rate rate", "this one can")
+	is(toast(), "Roblox has your rating.", "and it says so")
+	rating = "NotAllowed"
+	click(screen():find("Like"))
+	is(toast(), "Couldn't rate it: Roblox doesn't let you rate this game now", "or why not")
+	click(screen():find("Back"))
+	is(screen():find("Settings"), nil, "nothing to set without the files")
 
 	local box = screen():find("Box")
 	box.Text = " tiny tanks "
@@ -151,6 +190,11 @@ h.test(function()
 	task.wait(0.05)
 	local list = screen():find("List")
 	is(`{list:find("Ann").Position.X.Offset < list:find("Idle").Position.X.Offset}`, "true", "who plays comes first")
+	is(`{list:find("Idle").Position.Y.Offset} {list:find("Away 01").Position.X.Offset}`, "12 1260", "then those who are online, then the others")
+	is(`{list:find("Away 70")} {list:find("zoe")}`, "nil nil", "not all at once")
+	list.CanvasPosition = env.Vector2.new(0, 10)
+	task.wait(0.05)
+	is(`{list:find("Away 70") ~= nil} {list:find("zoe") ~= nil}`, "true true", "but all of them")
 	click(list:find("Idle"))
 	is(screen():find("List") ~= nil, true, "nothing to join")
 	click(list:find("Ann"))
@@ -231,7 +275,8 @@ h.test(function()
 	click(screen():find("Home"))
 	pad(Key.ButtonR1) -- to the avatar
 	is(screen():find("Cards") ~= nil, true, "the shoulder buttons switch its tabs")
-	pad(Key.ButtonB) -- first the message from above
+	W:Toast("Stays", "Error", 0)
+	pad(Key.ButtonB) -- first the message
 	is(screen():find("Cards") ~= nil, true, "B clears a message first")
 	pad(Key.ButtonB)
 	is(`{window.Visible} {screen():find("Cards")}`, "true nil", "B goes back")
@@ -257,7 +302,7 @@ h.test(function()
 
 	-- --- with the scenes of the old app ---
 	local files = h.files
-	for _, name in { "room", "City", "Space" } do files[`DrawerUI/xbox/{name}.rbxm`] = "x" end
+	for _, name in { "room.rbxm", "City.rbxm", "Space.rbxm", "City_Rock.mesh", "ground-rock.png", "music.ogg", "sky-city-up.jpg" } do files[`DrawerUI/xbox/{name}`] = "x" end
 	env.getcustomasset = function(path) return `asset:{path}` end
 	env.getobjects = function(asset)
 		local name = string.match(asset, "(%w+)%.rbxm$")
@@ -269,6 +314,12 @@ h.test(function()
 			model:SetAttribute(`From{i}`, CF.new(0, 0, 0))
 			model:SetAttribute(`To{i}`, CF.new(24, 0, i))
 		end
+		for _, side in { "Bk", "Dn", "Ft", "Lf", "Rt", "Up" } do model:SetAttribute(`Sky{side}`, `sky-{string.lower(name)}-{string.lower(side)}`) end
+		local hill = env.Instance.new("Part")
+		hill.Name, hill.Parent = "Hill", model
+		hill:SetAttribute("Mesh", "City_Rock")
+		hill:SetAttribute("Ground", "rock")
+		env.Instance.new("SpecialMesh").Parent = hill
 		local lamp = env.Instance.new("Part")
 		lamp.Name, lamp.Transparency, lamp.Parent = "Lamp", 0.1, model
 		for key, value in { BlinkHalf = 1, BlinkPeriod = 4, BlinkAt = 1, BlinkBy = 0.5 } do lamp:SetAttribute(key, value) end
@@ -295,33 +346,60 @@ h.test(function()
 	local function shot() for _, name in { "City", "Space" } do local frame = world:FindFirstChild(name) if frame.Visible then return name end end return nil end
 	is(shot(), "City", "a world behind the menu")
 	local city = world:FindFirstChild("City"):find("City")
+	local hill = city:find("Hill"):FindFirstChildOfClass("SpecialMesh")
+	is(`{hill.MeshId} {hill.TextureId}`, "asset:DrawerUI/xbox/City_Rock.mesh asset:DrawerUI/xbox/ground-rock.png", "with its terrain")
+	local skies = {}
+	for _, object in world:GetDescendants() do if object.ClassName == "Decal" and object.Texture ~= "" then table.insert(skies, object.Texture) end end
+	is(table.concat(skies, " "), "asset:DrawerUI/xbox/sky-city-up.jpg", "and its sky")
+	local tint = city.Parent.ImageColor3
+	is(tint.B > tint.G and tint.G > tint.R, true, "all of it in blue")
 	h.frame:Fire(2)
 	near(city:find("Lamp").Transparency, 0.6, "a light that blinks, at its most")
 	near(city:find("Slide").CFrame.Position.X, 21, "something that goes by")
 	near(city:find("Spin").CFrame.Position.X, -1, "something that turns around a point")
-	near(world:find("Black").BackgroundTransparency, 0.45, "bright between the shots")
+	near(world:find("Black").BackgroundTransparency, 0.55, "bright between the shots")
 	local cameras = {}
 	for _, object in world:FindFirstChild("City"):GetDescendants() do if object.ClassName == "Camera" then table.insert(cameras, object.CFrame.Position.X) end end
 	table.sort(cameras)
 	near(cameras[1], 0, "the sky stays far away")
 	near(cameras[2], 2, "the camera moves")
 	h.frame:Fire(21.9)
-	near(world:find("Black").BackgroundTransparency, 0.0375, "dark at the end of one")
+	near(world:find("Black").BackgroundTransparency, 0.0458, "dark at the end of one")
 	h.frame:Fire(24)
 	is(shot(), "City", "the second shot")
 	h.frame:Fire(24)
 	is(shot(), "Space", "the next world")
 	h.frame:Fire(24)
 	is(shot(), "City", "and again from the start")
+	local music = root:find("Music")
+	h.beat:Fire(0.016)
+	is(`{music.IsPlaying} {music.Looped} {music.Volume} {music.SoundId}`, "true true 0.5 asset:DrawerUI/xbox/music.ogg", "the old music")
 	M:Close()
+	h.beat:Fire(0.016)
+	is(music.IsPlaying, false, "only while the menu is open")
 	local before = city:find("Slide").CFrame.Position.X
 	h.frame:Fire(1)
 	is(city:find("Slide").CFrame.Position.X, before, "still while the menu is closed")
 	M:Open()
-	click(canvas:find("Background"))
-	is(`{world.Visible} {canvas:find("Background").Text}`, "false Moving background: Off", "it can be switched off")
-	click(canvas:find("Background"))
+	click(screen():find("Settings"))
+	local switch = screen():find("Moving background")
+	click(switch)
+	is(`{world.Visible} {switch:find("State").Text}`, "false Off", "it can be switched off in the settings")
+	click(switch)
 	is(world.Visible, true, "and on")
+	local volume
+	for _, object in screen():GetDescendants() do if object.Name == "Music" then volume = object end end
+	local left = { UserInputType = env.Enum.UserInputType.MouseButton1, Position = V3.new(100, 0, 0) }
+	volume.InputBegan:Fire(left)
+	services.UserInputService.InputEnded:Fire(left)
+	h.beat:Fire(0.016)
+	is(`{music.IsPlaying} {screen():find("Amount").Text}`, "false Off", "no music at 0")
+	local middle = { UserInputType = env.Enum.UserInputType.MouseButton1, Position = V3.new(251, 0, 0) }
+	volume.InputBegan:Fire(middle)
+	services.UserInputService.InputEnded:Fire(middle)
+	h.beat:Fire(0.016)
+	is(`{music.IsPlaying} {math.round(music.Volume * 100)}`, "true 75", "louder")
+	click(screen():find("Back"))
 
 	open("Avatar editor")
 	task.wait(0.1)
@@ -335,7 +413,7 @@ h.test(function()
 	M:Destroy()
 	is(h.frame:Count(), 0, "it stops with the window")
 	h.gui.ReducedMotionEnabled = true
-	for _, name in { "room", "City", "Space" } do files[`DrawerUI/xbox/{name}.rbxm`] = nil end
+	for path in files do if string.find(path, "DrawerUI/xbox/", 1, true) then files[path] = nil end end
 
 	-- --- in VR, beside the menu ---
 	me.FindFirstChildOfClass = function() return nil end

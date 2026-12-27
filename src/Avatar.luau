@@ -176,6 +176,16 @@ local function ask(completed: any, prompt: () -> ()): boolean
 	return coroutine.yield()
 end
 
+-- Whether that game is one of the player's favorites. Roblox keeps them with those for avatar items. place: its first one
+function Avatar.Favorite(place: number): boolean
+	return AvatarEditorService:GetFavoriteAsync(place, Enum.AvatarItemType.Asset)
+end
+function Avatar.SetFavorite(place: number, on: boolean): boolean
+	return ask(AvatarEditorService.PromptSetFavoriteCompleted, function()
+		AvatarEditorService:PromptSetFavorite(place, Enum.AvatarItemType.Asset, on)
+	end)
+end
+
 -- Some executors may read the inventory right away, else the player is asked
 local function allowed<T>(read: () -> T): T
 	local ok, result = pcall(read)

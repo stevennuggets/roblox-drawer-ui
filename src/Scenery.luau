@@ -8,21 +8,32 @@ local Config = require("./Config")
 
 local Scenery = {}
 
-local WORLDS = { "City", "Space" }
+local WORLDS = { "City", "Volcano", "Space" }
 local SHOT = 24 -- seconds the camera takes for one way
 local FADE = 1.2 -- seconds from and to black between them
 local FAR = 1000 -- studs to the sky
+-- Roblox showed the worlds in one blue. Their files are grey
+local BLUE, NIGHT = Color3.fromRGB(44, 98, 145), Color3.fromRGB(16, 31, 44)
+local DIM = 0.55 -- of the night over them, so that the menu can be read
 
 export type World = { Frame: Frame, Destroy: () -> () }
 
+-- What Roblox can load that file by, or nil if it isn't there
+function Scenery.File(name: string): string?
+	local ok, asset = pcall(function(): string?
+		local path = `{Config.ConsoleFolder}/{name}`
+		return if isfile(path) then getcustomasset(path) else nil
+	end)
+	return if ok then asset else nil
+end
+
 -- A copy of that scene, or nil. Waits for the file.
 function Scenery.Load(name: string): Model?
-	local path = `{Config.ConsoleFolder}/{name}.rbxm`
 	local ok, found = pcall(function(): any
-		if not isfile(path) then
+		local asset = Scenery.File(`{name}.rbxm`)
+		if not asset then
 			return nil
 		end
-		local asset = getcustomasset(path)
 		if getobjects then
 			return getobjects(asset)[1]
 		end
@@ -43,6 +54,7 @@ local function view(parent: Instance, ambient: Color3, light: Color3): (Viewport
 	local frame = Instance.new("ViewportFrame")
 	frame.Size, frame.BackgroundTransparency, frame.BorderSizePixel = UDim2.fromScale(1, 1), 1, 0
 	frame.Ambient, frame.LightColor, frame.LightDirection = ambient, light, Vector3.new(-0.5, -1, -0.35)
+	frame.ImageColor3 = BLUE
 	local camera = Instance.new("Camera")
 	camera.FieldOfView = 70
 	camera.Parent = frame
@@ -65,9 +77,21 @@ local function sky(model: Model, parent: Instance)
 		wall.CFrame = CFrame.lookAt(side[2] * FAR, Vector3.zero, side[3])
 		local picture = Instance.new("Decal")
 		picture.Face = Enum.NormalId.Front
-		picture.Texture = tostring(model:GetAttribute(`Sky{side[1]}`))
+		picture.Texture = Scenery.File(`{model:GetAttribute(`Sky{side[1]}`)}.jpg`) or ""
 		picture.Parent = wall
 		wall.Parent = parent
+	end
+end
+
+-- Roblox draws no terrain in a ViewportFrame either: it is in files of its own, as meshes
+local function terrain(model: Model)
+	for _, mesh in model:GetDescendants() do
+		local part = mesh.Parent :: Instance
+		local shape, ground = part:GetAttribute("Mesh"), part:GetAttribute("Ground")
+		if shape and mesh:IsA("SpecialMesh") then
+			mesh.MeshId = Scenery.File(`{shape}.mesh`) or ""
+			mesh.TextureId = if ground then Scenery.File(`ground-{ground}.png`) or "" else ""
+		end
 	end
 end
 
@@ -108,7 +132,7 @@ function Scenery.World(shown: () -> boolean, still: () -> boolean): World
 	whole.Name, whole.Size, whole.BackgroundTransparency = "World", UDim2.fromScale(1, 1), 1
 	local black = Instance.new("Frame")
 	black.Name, black.Size, black.ZIndex = "Black", UDim2.fromScale(1, 1), 2
-	black.BackgroundColor3, black.BorderSizePixel = Color3.fromRGB(4, 14, 22), 0
+	black.BackgroundColor3, black.BorderSizePixel = NIGHT, 0
 	black.Parent = whole
 
 	local shots: { Shot } = {}
@@ -126,7 +150,7 @@ function Scenery.World(shown: () -> boolean, still: () -> boolean): World
 		end
 		local part = at % SHOT
 		places[now.world].look(now.from:Lerp(now.to, part / SHOT))
-		black.BackgroundTransparency = if still() then 0.45 else 0.45 * math.clamp(math.min(part, SHOT - part) / FADE, 0, 1)
+		black.BackgroundTransparency = if still() then DIM else DIM * math.clamp(math.min(part, SHOT - part) / FADE, 0, 1)
 	end
 	task.spawn(function()
 		for _, name in WORLDS do
@@ -140,6 +164,7 @@ function Scenery.World(shown: () -> boolean, still: () -> boolean): World
 			frame.Name, frame.Size, frame.BackgroundTransparency, frame.Visible = name, UDim2.fromScale(1, 1), 1, false
 			local behind, behindCamera = view(frame, Color3.new(1, 1, 1), Color3.new())
 			sky(model, behind)
+			terrain(model)
 			local ambient = model:GetAttribute("Ambient") :: Color3
 			local front, camera = view(frame, ambient:Lerp(Color3.new(1, 1, 1), 0.35), Color3.fromRGB(235, 225, 210))
 			front.ZIndex = 2

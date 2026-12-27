@@ -376,7 +376,7 @@ local Config = (function()
 local HttpService = game:GetService("HttpService")
 
 
-local Config = { Version = "1.87.0" }
+local Config = { Version = "1.88.0" }
 
 local function palette(hex: { [string]: string }): { [string]: Color3 }
 	local colors = {}
@@ -545,6 +545,7 @@ type Saved = Own & {
 	handle: Point?,
 	app: AppSpot?, -- the window with Roblox's main menu
 	appStill: boolean, -- no moving world behind it
+	appMusic: number, -- how loud that is in it, in percent
 	visited: { Visited }, -- the games this ran in, the last one first
 	vrSpots: { window: Point?, handle: Point?, app: AppSpot? }, -- the same in VR, once they were dragged there
 	overlays: { [string]: OverlayState }, -- by name
@@ -793,6 +794,7 @@ function Config.CleanSaved(raw: any): Saved
 		handle = cleanPoint(saved.handle),
 		app = cleanAppSpot(saved.app),
 		appStill = saved.appStill == true,
+		appMusic = Config.CleanNumber(saved.appMusic, 0, 100, 5) or 50,
 		visited = cleanVisited(saved.visited),
 		vrSpots = { app = cleanAppSpot(spots.app), window = cleanPoint(spots.window), handle = cleanPoint(spots.handle) or (if once then cleanPoint(saved.handle) else nil) },
 		overlays = overlays,
@@ -2997,6 +2999,7 @@ local Games = (function()
 -- All of it but Join waits for an answer, and errors with a text for the user.
 local HttpService = game:GetService("HttpService")
 local Players = game:GetService("Players")
+local SocialService = game:GetService("SocialService")
 local TeleportService = game:GetService("TeleportService")
 
 local Games = {}
@@ -3014,7 +3017,7 @@ type Details = {
 	pictures: { string },
 }
 -- place, server: where they play, if they let others follow
-type Friend = { id: number, name: string, status: string, place: number?, server: string? }
+type Friend = { id: number, name: string, status: string, online: boolean, place: number?, server: string? }
 
 Games.Failed = "Could not connect to ROBLOX. Please try again later."
 local KEPT = 300 -- seconds, for the lists
@@ -3131,32 +3134,64 @@ function Games.Details(universe: number): Details
 	}
 end
 
--- Those who play something first
+-- All of them: first those who play something, then the others who are online
 function Games.Friends(): { Friend }
+	local me = Players.LocalPlayer :: Player
 	local ok, list = pcall(function()
-		return (Players.LocalPlayer :: Player):GetFriendsOnlineAsync(200)
+		return me:GetFriendsOnlineAsync(200)
 	end)
 	if not ok then
 		error(Games.Failed, 0)
 	end
 	local friends: { Friend } = {}
+	local known: { [number]: boolean } = {}
 	for _, raw: any in list do
 		local place = tonumber(raw.PlaceId)
+		known[raw.VisitorId] = true
 		table.insert(friends, {
 			id = raw.VisitorId,
 			name = if raw.DisplayName and raw.DisplayName ~= "" then raw.DisplayName else tostring(raw.UserName),
 			status = if raw.LastLocation and raw.LastLocation ~= "" then raw.LastLocation else "Online",
+			online = true,
 			place = place,
 			server = if place and type(raw.GameId) == "string" then raw.GameId else nil,
 		})
 	end
+	pcall(function() -- without an answer, those who are online are better than nothing
+		local pages = Players:GetFriendsAsync(me.UserId)
+		while true do
+			for _, raw: any in pages:GetCurrentPage() do
+				if not known[raw.Id] then
+					known[raw.Id] = true
+					local name = if raw.DisplayName and raw.DisplayName ~= "" then raw.DisplayName else tostring(raw.Username)
+					table.insert(friends, { id = raw.Id, name = name, status = "Offline", online = false })
+				end
+			end
+			if pages.IsFinished then
+				break
+			end
+			pages:AdvanceToNextPageAsync()
+		end
+	end)
 	table.sort(friends, function(a, b)
 		if (a.place ~= nil) ~= (b.place ~= nil) then
 			return a.place ~= nil
+		elseif a.online ~= b.online then
+			return a.online
 		end
 		return string.lower(a.name) < string.lower(b.name)
 	end)
 	return friends
+end
+
+-- Roblox asks for a like or a dislike of the game this runs in. There is no way to rate another one.
+-- Returns whether the player did it
+function Games.Rate(): boolean
+	local result = (SocialService :: any):PromptRateExperienceAsync().Name
+	if result == "NotAllowed" or result == "Failed" then
+		error("Roblox doesn't let you rate this game now", 0)
+	end
+	return result == "Completed"
 end
 
 function Games.Icon(universe: number): string
@@ -3381,6 +3416,16 @@ local function ask(completed: any, prompt: () -> ()): boolean
 	return coroutine.yield()
 end
 
+-- Whether that game is one of the player's favorites. Roblox keeps them with those for avatar items. place: its first one
+function Avatar.Favorite(place: number): boolean
+	return AvatarEditorService:GetFavoriteAsync(place, Enum.AvatarItemType.Asset)
+end
+function Avatar.SetFavorite(place: number, on: boolean): boolean
+	return ask(AvatarEditorService.PromptSetFavoriteCompleted, function()
+		AvatarEditorService:PromptSetFavorite(place, Enum.AvatarItemType.Asset, on)
+	end)
+end
+
 -- Some executors may read the inventory right away, else the player is asked
 local function allowed<T>(read: () -> T): T
 	local ok, result = pcall(read)
@@ -3453,21 +3498,32 @@ local RunService = game:GetService("RunService")
 
 local Scenery = {}
 
-local WORLDS = { "City", "Space" }
+local WORLDS = { "City", "Volcano", "Space" }
 local SHOT = 24 -- seconds the camera takes for one way
 local FADE = 1.2 -- seconds from and to black between them
 local FAR = 1000 -- studs to the sky
+-- Roblox showed the worlds in one blue. Their files are grey
+local BLUE, NIGHT = Color3.fromRGB(44, 98, 145), Color3.fromRGB(16, 31, 44)
+local DIM = 0.55 -- of the night over them, so that the menu can be read
 
 type World = { Frame: Frame, Destroy: () -> () }
 
+-- What Roblox can load that file by, or nil if it isn't there
+function Scenery.File(name: string): string?
+	local ok, asset = pcall(function(): string?
+		local path = `{Config.ConsoleFolder}/{name}`
+		return if isfile(path) then getcustomasset(path) else nil
+	end)
+	return if ok then asset else nil
+end
+
 -- A copy of that scene, or nil. Waits for the file.
 function Scenery.Load(name: string): Model?
-	local path = `{Config.ConsoleFolder}/{name}.rbxm`
 	local ok, found = pcall(function(): any
-		if not isfile(path) then
+		local asset = Scenery.File(`{name}.rbxm`)
+		if not asset then
 			return nil
 		end
-		local asset = getcustomasset(path)
 		if getobjects then
 			return getobjects(asset)[1]
 		end
@@ -3488,6 +3544,7 @@ local function view(parent: Instance, ambient: Color3, light: Color3): (Viewport
 	local frame = Instance.new("ViewportFrame")
 	frame.Size, frame.BackgroundTransparency, frame.BorderSizePixel = UDim2.fromScale(1, 1), 1, 0
 	frame.Ambient, frame.LightColor, frame.LightDirection = ambient, light, Vector3.new(-0.5, -1, -0.35)
+	frame.ImageColor3 = BLUE
 	local camera = Instance.new("Camera")
 	camera.FieldOfView = 70
 	camera.Parent = frame
@@ -3510,9 +3567,21 @@ local function sky(model: Model, parent: Instance)
 		wall.CFrame = CFrame.lookAt(side[2] * FAR, Vector3.zero, side[3])
 		local picture = Instance.new("Decal")
 		picture.Face = Enum.NormalId.Front
-		picture.Texture = tostring(model:GetAttribute(`Sky{side[1]}`))
+		picture.Texture = Scenery.File(`{model:GetAttribute(`Sky{side[1]}`)}.jpg`) or ""
 		picture.Parent = wall
 		wall.Parent = parent
+	end
+end
+
+-- Roblox draws no terrain in a ViewportFrame either: it is in files of its own, as meshes
+local function terrain(model: Model)
+	for _, mesh in model:GetDescendants() do
+		local part = mesh.Parent :: Instance
+		local shape, ground = part:GetAttribute("Mesh"), part:GetAttribute("Ground")
+		if shape and mesh:IsA("SpecialMesh") then
+			mesh.MeshId = Scenery.File(`{shape}.mesh`) or ""
+			mesh.TextureId = if ground then Scenery.File(`ground-{ground}.png`) or "" else ""
+		end
 	end
 end
 
@@ -3553,7 +3622,7 @@ function Scenery.World(shown: () -> boolean, still: () -> boolean): World
 	whole.Name, whole.Size, whole.BackgroundTransparency = "World", UDim2.fromScale(1, 1), 1
 	local black = Instance.new("Frame")
 	black.Name, black.Size, black.ZIndex = "Black", UDim2.fromScale(1, 1), 2
-	black.BackgroundColor3, black.BorderSizePixel = Color3.fromRGB(4, 14, 22), 0
+	black.BackgroundColor3, black.BorderSizePixel = NIGHT, 0
 	black.Parent = whole
 
 	local shots: { Shot } = {}
@@ -3571,7 +3640,7 @@ function Scenery.World(shown: () -> boolean, still: () -> boolean): World
 		end
 		local part = at % SHOT
 		places[now.world].look(now.from:Lerp(now.to, part / SHOT))
-		black.BackgroundTransparency = if still() then 0.45 else 0.45 * math.clamp(math.min(part, SHOT - part) / FADE, 0, 1)
+		black.BackgroundTransparency = if still() then DIM else DIM * math.clamp(math.min(part, SHOT - part) / FADE, 0, 1)
 	end
 	task.spawn(function()
 		for _, name in WORLDS do
@@ -3585,6 +3654,7 @@ function Scenery.World(shown: () -> boolean, still: () -> boolean): World
 			frame.Name, frame.Size, frame.BackgroundTransparency, frame.Visible = name, UDim2.fromScale(1, 1), 1, false
 			local behind, behindCamera = view(frame, Color3.new(1, 1, 1), Color3.new())
 			sky(model, behind)
+			terrain(model)
 			local ambient = model:GetAttribute("Ambient") :: Color3
 			local front, camera = view(frame, ambient:Lerp(Color3.new(1, 1, 1), 0.35), Color3.fromRGB(235, 225, 210))
 			front.ZIndex = 2
@@ -3642,6 +3712,7 @@ local Console = (function()
 -- Drawn for a screen of 1920 x 1080 and scaled to the window. It has its own colors, whatever the theme.
 -- The pictures of that app aren't part of this library. With a copy of them in Config.ConsoleFolder, it uses those.
 local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
 
 
 local Console = {}
@@ -3663,6 +3734,8 @@ type Context = {
 	shown: () -> boolean, -- the user sees it
 	moving: () -> boolean, -- with the world behind it, if that is there
 	setMoving: (on: boolean) -> (),
+	music: () -> number, -- how loud, in percent
+	setMusic: (percent: number) -> (),
 }
 type Console = {
 	Content: Frame, -- goes into a window
@@ -3804,6 +3877,26 @@ function Console.New(context: Context): Console
 			world.Frame.Visible = context.moving() and not worldHidden
 		end
 	end
+	-- The old music, while the user sees the menu
+	local tune = Scenery.File("music.ogg")
+	local listening: RBXScriptConnection? = nil
+	local function startMusic(id: string)
+		local sound = make("Sound", { Name = "Music", SoundId = id, Looped = true }, content) :: Sound
+		local playing = false
+		listening = RunService.Heartbeat:Connect(function()
+			local percent = context.music()
+			sound.Volume = percent / 100
+			local wanted = percent > 0 and context.shown()
+			if wanted ~= playing then
+				playing = wanted
+				if wanted then
+					sound:Resume()
+				else
+					sound:Pause()
+				end
+			end
+		end)
+	end
 	local background = art("background")
 	if background then
 		image(canvas, background, 0, 0, Console.Size.X, Console.Size.Y, { Name = "Background", ZIndex = -1 })
@@ -3866,6 +3959,49 @@ function Console.New(context: Context): Console
 			end
 			run()
 		end, adjust)
+	end
+
+	-- A bar with a knob, its name and value above it. get: nil if there is none yet. Returns what draws it again
+	local function slider(parent: Instance, name: string, x: number, y: number, wide: number, low: number, high: number, step: number, get: () -> number?, set: (value: number) -> (), say: (value: number) -> string): () -> ()
+		text(parent, name, 30, x, y, wide - 200, 40)
+		local amount = text(parent, "", 30, x + wide - 200, y, 200, 40, { Name = "Amount", TextXAlignment = Enum.TextXAlignment.Right })
+		local bar = button(parent, name, x, y + 48, wide, 48)
+		bar.BackgroundTransparency = 1
+		local track = frame(bar, 0, 18, wide, 12, { BackgroundTransparency = 0, BackgroundColor3 = WHITE })
+		round(track, 6)
+		local fill = frame(track, 0, 0, 0, 12, { BackgroundTransparency = 0, BackgroundColor3 = BLUE })
+		round(fill, 6)
+		local knob = frame(bar, 0, 0, 48, 48, { BackgroundTransparency = 0, BackgroundColor3 = BLUE, AnchorPoint = Vector2.new(0.5, 0) })
+		round(knob, 24)
+		local function paint()
+			local value = get()
+			if value then
+				local part = math.clamp((value - low) / (high - low), 0, 1)
+				amount.Text = say(value)
+				fill.Size, knob.Position = UDim2.new(part, 0, 1, 0), UDim2.fromScale(part, 0)
+			end
+		end
+		local function change(value: number)
+			if get() then
+				local near = math.floor(value / step + 0.5) * step
+				set(math.clamp(math.floor(near * 100 + 0.5) / 100, low, high)) -- 0.7, not 0.7000000000000001
+				paint()
+			end
+		end
+		paint()
+		pressable(bar, 24, function() end, nil, function(by)
+			change((get() or low) + by * step)
+		end)
+		bar.InputBegan:Connect(function(input)
+			if context.isPress(input) then
+				local function follow(position: Vector3)
+					change(low + (high - low) * math.clamp((position.X - bar.AbsolutePosition.X) / math.max(1, bar.AbsoluteSize.X), 0, 1))
+				end
+				follow(context.at(input))
+				context.startDrag(input, follow)
+			end
+		end)
+		return paint
 	end
 
 	-- Shows something that has to be waited for, or why it isn't there
@@ -4043,6 +4179,69 @@ function Console.New(context: Context): Console
 			action("Play", if to then CARD else GREEN, function()
 				join(found.game.place)
 			end)
+			-- icon: that of the old app. Returns what shows if it is on
+			local function small(label: string, icon: string, run: () -> (), hot: ((on: boolean) -> ())?): (on: boolean) -> ()
+				local new = button(details, label, x, 850, 84, 84)
+				round(new, 8)
+				x += 84 + GAP
+				local off = art(icon)
+				local picture = if off then image(new, off, 10, 10, 64, 64) else nil
+				if not picture then
+					new.Text, new.TextSize = label, 24
+				end
+				growing(new)
+				pressable(new, 8, run, hot)
+				return function(on)
+					new.BackgroundColor3 = if on then BLUE else CARD
+					if picture then
+						picture.Image = (if on then art(`{icon}-on`) else nil) or off or ""
+					end
+				end
+			end
+			local favorite, asking = false, false
+			local paintFavorite: (on: boolean) -> ()
+			paintFavorite = small("Favorite", "favorite", function()
+				if asking then
+					return
+				end
+				asking = true
+				local ok, done = pcall(Avatar.SetFavorite, found.game.place, not favorite)
+				asking = false
+				if not ok then
+					context.toast(`Couldn't change your favorites: {done}`, "Error")
+				elseif done then
+					favorite = not favorite
+					context.toast(if favorite then "Added to your favorites." else "Removed from your favorites.", "Success")
+					if details.Parent then
+						paintFavorite(favorite)
+					end
+				end
+			end)
+			task.spawn(function()
+				local ok, on = pcall(Avatar.Favorite, found.game.place)
+				if ok and details.Parent then
+					favorite = on
+					paintFavorite(on)
+				end
+			end)
+			local function rate()
+				if universe ~= game.GameId then
+					context.toast("Roblox only lets you rate the game you are in. Join this one, then press it there.")
+					return
+				end
+				local ok, done = pcall(Games.Rate)
+				if not ok then
+					context.toast(`Couldn't rate it: {done}`, "Error")
+				elseif done then
+					context.toast("Roblox has your rating.", "Success")
+				end
+			end
+			for _, thumb in { "Like", "Dislike" } do
+				local light: (on: boolean) -> ()
+				light = small(thumb, string.lower(thumb), rate, function(on)
+					light(on)
+				end)
+			end
 
 			local left, across = LEFT + wide + 50, Console.Size.X - LEFT * 2 - wide - 50
 			local liked = found.game.liked
@@ -4077,7 +4276,7 @@ function Console.New(context: Context): Console
 		local row = button(parent, friend.name, x, y, wide, high)
 		row.BackgroundTransparency = 0.6
 		fadeIn(image(row, Games.Face(friend.id), 0, 0, high, high, { BackgroundTransparency = 0, BackgroundColor3 = CARD }))
-		local dot = frame(row, high + GAP, high / 2 + 12, 16, 16, { BackgroundTransparency = 0, BackgroundColor3 = if friend.place then GREEN else BLUE })
+		local dot = frame(row, high + GAP, high / 2 + 12, 16, 16, { BackgroundTransparency = 0, BackgroundColor3 = if friend.place then GREEN elseif friend.online then BLUE else GREY })
 		round(dot, 8)
 		text(row, friend.name, 30, high + GAP, high / 2 - 34, wide - high - GAP * 2, 34)
 		text(row, friend.status, 24, high + GAP + 26, high / 2 + 4, wide - high - GAP * 2 - 26, 30, { TextColor3 = GREY })
@@ -4110,13 +4309,16 @@ function Console.New(context: Context): Console
 			openAvatar()
 		end)
 		text(page, "Friend Activity", 28, LEFT, 370, 456, 34)
-		local friends = frame(page, LEFT, 412, 456, 390, { Name = "Activity" })
+		local friends = scroller(page, LEFT - 12, 400, 480, 402, false)
+		friends.Name = "Activity"
 		fetch(friends, Games.Friends, function(list)
-			for index = 1, math.min(3, #list) do
-				friendRow(friends, list[index], 0, (index - 1) * 125, 456, 105)
+			local count = math.min(20, #list) -- the others are on their own page
+			for index = 1, count do
+				friendRow(friends, list[index], 12, 12 + (index - 1) * 112, 448, 98)
 			end
+			friends.CanvasSize = UDim2.fromOffset(0, 12 + count * 112)
 			if #list == 0 then
-				text(friends, "None of your friends are online.", 26, 0, 0, 456, 60, { TextColor3 = GREY })
+				text(friends, "You have no friends on Roblox yet.", 26, 12, 12, 448, 60, { TextColor3 = GREY })
 			end
 		end)
 
@@ -4200,12 +4402,22 @@ function Console.New(context: Context): Console
 		local list = scroller(page, 0, 0, Console.Size.X, Console.Size.Y - TOP, false)
 		list.Name = "List"
 		fetch(list, Games.Friends, function(found: { Games.Friend })
-			for index, friend in found do
-				friendRow(list, friend, LEFT + (index - 1) % 3 * 580, 12 + (index - 1) // 3 * 140, 560, 120)
+			local count = 0
+			local function add() -- some have a thousand
+				for index = count + 1, math.min(count + 60, #found) do
+					friendRow(list, found[index], LEFT + (index - 1) % 3 * 580, 12 + (index - 1) // 3 * 140, 560, 120)
+					count = index
+				end
+				list.CanvasSize = UDim2.fromOffset(0, 12 + math.ceil(count / 3) * 140)
 			end
-			list.CanvasSize = UDim2.fromOffset(0, 12 + math.ceil(#found / 3) * 140)
+			add()
+			list:GetPropertyChangedSignal("CanvasPosition"):Connect(function()
+				if count < #found and list.CanvasPosition.Y + list.AbsoluteWindowSize.Y * 2 > list.AbsoluteCanvasSize.Y then
+					add()
+				end
+			end)
 			if #found == 0 then
-				text(list, "None of your friends are online.", 34, 0, 0, Console.Size.X, 400, { TextColor3 = GREY, TextXAlignment = Enum.TextXAlignment.Center })
+				text(list, "You have no friends on Roblox yet.", 34, 0, 0, Console.Size.X, 400, { TextColor3 = GREY, TextXAlignment = Enum.TextXAlignment.Center })
 			end
 			context.focus(list)
 		end)
@@ -4326,6 +4538,13 @@ function Console.New(context: Context): Console
 			end)
 		end
 
+		local shade = art("overlay")
+		local shadow = if shade then image(page, shade, 0, 0, Console.Size.X, Console.Size.Y, { Name = "Shade", ZIndex = 0 }) else nil
+		local low_ = art("overlay-bottom")
+		if low_ then
+			image(page, low_, 0, Console.Size.Y - 200, Console.Size.X, 200, { ZIndex = 0 })
+		end
+
 		-- what is over it: all of it hides for the full view
 		local tools = frame(page, 0, 0, Console.Size.X, Console.Size.Y, { Name = "Tools" }) -- on the right
 		local list = frame(page, 0, 0, Console.Size.X, Console.Size.Y, { Name = "Categories" }) -- on the left
@@ -4337,7 +4556,9 @@ function Console.New(context: Context): Console
 		menu.Name, menu.ScrollBarThickness = "Menu", 0
 		local cards = scroller(tools, 1314, 255, 560, 700, false)
 		cards.Name = "Cards"
-		frame(tools, 1314, 180, 560, 790, { BackgroundTransparency = 0.45, BackgroundColor3 = NAVY, ZIndex = 0 })
+		if not shadow then
+			frame(tools, 1314, 180, 560, 790, { BackgroundTransparency = 0.45, BackgroundColor3 = NAVY, ZIndex = 0 })
+		end
 		local caption = text(tools, "", 28, 1330, 190, 510, 48, { Name = "Caption" })
 		local saveButton: TextButton
 		local marks: { () -> () } = {}
@@ -4450,44 +4671,16 @@ function Console.New(context: Context): Console
 					local limit = if ok and rules.Scales then rules.Scales[one.key] else nil
 					local low, high = if limit then limit.Min else one.min, if limit then limit.Max else one.max
 					local y = 16 + (index - 1) * 130
-					text(cards, one.name, 30, 16, y, 300, 40)
-					local amount = text(cards, "", 30, 316, y, 194, 40, { TextXAlignment = Enum.TextXAlignment.Right })
-					local bar = button(cards, one.name, 16, y + 48, 494, 48)
-					bar.BackgroundTransparency = 1
-					local track = frame(bar, 0, 18, 494, 12, { BackgroundTransparency = 0, BackgroundColor3 = WHITE })
-					round(track, 6)
-					local fill = frame(track, 0, 0, 0, 12, { BackgroundTransparency = 0, BackgroundColor3 = BLUE })
-					round(fill, 6)
-					local knob = frame(bar, 0, 0, 48, 48, { BackgroundTransparency = 0, BackgroundColor3 = BLUE, AnchorPoint = Vector2.new(0.5, 0) })
-					round(knob, 24)
-					local function paint()
-						local value = (description :: any)[one.property]
-						local part = math.clamp((value - low) / (high - low), 0, 1)
-						amount.Text = string.format("%d%%", value * 100 + 0.5)
-						fill.Size, knob.Position = UDim2.new(part, 0, 1, 0), UDim2.fromScale(part, 0)
-					end
-					local function set(value: number)
+					table.insert(marks, slider(cards, one.name, 16, y, 494, low, high, 0.01, function()
+						return if description then (description :: any)[one.property] else nil
+					end, function(value)
 						if description then
-							Avatar.Scale(description, one.property, math.clamp(math.floor(value * 100 + 0.5) / 100, low, high))
+							Avatar.Scale(description, one.property, value)
 							change()
 						end
-					end
-					table.insert(marks, paint)
-					if description then
-						paint()
-					end
-					pressable(bar, 24, function() end, nil, function(by)
-						set((description :: any)[one.property] + by * 0.01)
-					end)
-					bar.InputBegan:Connect(function(input)
-						if context.isPress(input) then
-							local function go(position: Vector3)
-								set(low + (high - low) * math.clamp((position.X - bar.AbsolutePosition.X) / math.max(1, bar.AbsoluteSize.X), 0, 1))
-							end
-							go(context.at(input))
-							context.startDrag(input, go)
-						end
-					end)
+					end, function(value)
+						return string.format("%d%%", value * 100 + 0.5)
+					end))
 				end
 				cards.CanvasSize = UDim2.fromOffset(0, 16 + #Avatar.Scales * 130)
 				return
@@ -4610,6 +4803,9 @@ function Console.New(context: Context): Console
 		local function setWhole(on: boolean)
 			whole = on
 			aim(ZOOM)
+			if shadow then
+				context.tween(shadow, ZOOM, { ImageTransparency = if on then 1 else 0 })
+			end
 			for side, away in AWAY do
 				side.Visible = true
 				context.tween(side, ZOOM, { Position = UDim2.fromOffset(if on then away else 0, 0) }).Completed:Connect(function()
@@ -4699,6 +4895,36 @@ function Console.New(context: Context): Console
 		end)
 	end
 
+	-- --- the settings ---
+	local function openSettings()
+		local screen = open("Settings")
+		local page = frame(screen.frame, 0, 0, Console.Size.X, Console.Size.Y, { Name = "Settings" })
+		local y = 170
+		if Scenery.Has("City") then
+			local switch = button(page, "Moving background", LEFT, y, 900, 90)
+			switch.BackgroundTransparency = 0.6
+			round(switch, 8)
+			text(switch, "Moving background", 30, 24, 0, 600, 90)
+			local state = text(switch, "", 30, 676, 0, 200, 90, { Name = "State", TextXAlignment = Enum.TextXAlignment.Right })
+			local function say()
+				state.Text = if context.moving() then "On" else "Off"
+			end
+			say()
+			pressable(switch, 8, function()
+				context.setMoving(not context.moving())
+				say()
+				paintWorld()
+			end)
+			y += 130
+		end
+		if tune then
+			slider(page, "Music", LEFT, y, 900, 0, 100, 5, context.music, context.setMusic, function(percent)
+				return if percent > 0 then `{percent}%` else "Off"
+			end)
+		end
+		context.focus(page)
+	end
+
 	-- --- the first page ---
 	local PAGES: { [string]: (page: Frame) -> () } = { Home = home, Games = games, Friends = friendsPage }
 	local function go(tab: string): ()
@@ -4761,18 +4987,11 @@ function Console.New(context: Context): Console
 	local face = image(hub, Games.Face(me.UserId), 1764, 40, 56, 56, { BackgroundTransparency = 0, BackgroundColor3 = CARD })
 	round(face, 28)
 	text(hub, me.DisplayName, 28, 1344, 40, 400, 56, { TextXAlignment = Enum.TextXAlignment.Right })
-	if Scenery.Has("City") then
-		local switch = button(hub, "Background", 1000, 156, 320, 60)
-		switch.BackgroundTransparency, switch.TextSize, switch.TextColor3 = 1, 24, GREY
-		local function say()
-			switch.Text = `Moving background: {if context.moving() then "On" else "Off"}`
-		end
-		say()
-		pressable(switch, 30, function()
-			context.setMoving(not context.moving())
-			say()
-			paintWorld()
-		end)
+	if tune or Scenery.Has("City") then -- nothing to set without
+		local way = button(hub, "Settings", 1160, 156, 180, 60)
+		way.Text, way.BackgroundTransparency = "Settings", 0.4
+		round(way, 30)
+		pressable(way, 30, openSettings)
 	end
 	-- the search
 	local field = button(hub, "Search", 1360, 156, 460, 60)
@@ -4805,6 +5024,9 @@ function Console.New(context: Context): Console
 			if not begun then -- not before: the world is large
 				begun = true
 				paintWorld()
+				if tune then
+					startMusic(tune)
+				end
 			end
 			go(tab)
 		end,
@@ -4837,6 +5059,9 @@ function Console.New(context: Context): Console
 		Destroy = function()
 			if world then
 				world.Destroy()
+			end
+			if listening then
+				listening:Disconnect()
 			end
 		end,
 	}
@@ -16439,6 +16664,13 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 			end,
 			setMoving = function(on)
 				saved.appStill = not on
+				queueSave()
+			end,
+			music = function()
+				return saved.appMusic
+			end,
+			setMusic = function(percent)
+				saved.appMusic = percent
 				queueSave()
 			end,
 		})

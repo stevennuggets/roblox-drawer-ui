@@ -3,6 +3,7 @@
 -- All of it but Join waits for an answer, and errors with a text for the user.
 local HttpService = game:GetService("HttpService")
 local Players = game:GetService("Players")
+local SocialService = game:GetService("SocialService")
 local TeleportService = game:GetService("TeleportService")
 
 local Games = {}
@@ -20,7 +21,7 @@ export type Details = {
 	pictures: { string },
 }
 -- place, server: where they play, if they let others follow
-export type Friend = { id: number, name: string, status: string, place: number?, server: string? }
+export type Friend = { id: number, name: string, status: string, online: boolean, place: number?, server: string? }
 
 Games.Failed = "Could not connect to ROBLOX. Please try again later."
 local KEPT = 300 -- seconds, for the lists
@@ -137,32 +138,64 @@ function Games.Details(universe: number): Details
 	}
 end
 
--- Those who play something first
+-- All of them: first those who play something, then the others who are online
 function Games.Friends(): { Friend }
+	local me = Players.LocalPlayer :: Player
 	local ok, list = pcall(function()
-		return (Players.LocalPlayer :: Player):GetFriendsOnlineAsync(200)
+		return me:GetFriendsOnlineAsync(200)
 	end)
 	if not ok then
 		error(Games.Failed, 0)
 	end
 	local friends: { Friend } = {}
+	local known: { [number]: boolean } = {}
 	for _, raw: any in list do
 		local place = tonumber(raw.PlaceId)
+		known[raw.VisitorId] = true
 		table.insert(friends, {
 			id = raw.VisitorId,
 			name = if raw.DisplayName and raw.DisplayName ~= "" then raw.DisplayName else tostring(raw.UserName),
 			status = if raw.LastLocation and raw.LastLocation ~= "" then raw.LastLocation else "Online",
+			online = true,
 			place = place,
 			server = if place and type(raw.GameId) == "string" then raw.GameId else nil,
 		})
 	end
+	pcall(function() -- without an answer, those who are online are better than nothing
+		local pages = Players:GetFriendsAsync(me.UserId)
+		while true do
+			for _, raw: any in pages:GetCurrentPage() do
+				if not known[raw.Id] then
+					known[raw.Id] = true
+					local name = if raw.DisplayName and raw.DisplayName ~= "" then raw.DisplayName else tostring(raw.Username)
+					table.insert(friends, { id = raw.Id, name = name, status = "Offline", online = false })
+				end
+			end
+			if pages.IsFinished then
+				break
+			end
+			pages:AdvanceToNextPageAsync()
+		end
+	end)
 	table.sort(friends, function(a, b)
 		if (a.place ~= nil) ~= (b.place ~= nil) then
 			return a.place ~= nil
+		elseif a.online ~= b.online then
+			return a.online
 		end
 		return string.lower(a.name) < string.lower(b.name)
 	end)
 	return friends
+end
+
+-- Roblox asks for a like or a dislike of the game this runs in. There is no way to rate another one.
+-- Returns whether the player did it
+function Games.Rate(): boolean
+	local result = (SocialService :: any):PromptRateExperienceAsync().Name
+	if result == "NotAllowed" or result == "Failed" then
+		error("Roblox doesn't let you rate this game now", 0)
+	end
+	return result == "Completed"
 end
 
 function Games.Icon(universe: number): string
