@@ -2675,6 +2675,9 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		saveWaiting() -- first: a script that switches its controls off in OnDestroy doesn't mean the user's settings
 		messages.Cancel()
 		keyboard.Destroy()
+		if app then
+			app.ui.Destroy()
+		end
 		if dashboard then
 			dashboard.Destroy()
 		end
@@ -4185,6 +4188,20 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 				end
 			end,
 			visited = saved.visited :: any,
+			tween = tween,
+			still = function()
+				return look.ReduceMotion or GuiService.ReducedMotionEnabled
+			end,
+			shown = function()
+				return isOpen and (appWindow() ~= nil or beside(APP) ~= nil)
+			end,
+			moving = function()
+				return not saved.appStill
+			end,
+			setMoving = function(on)
+				saved.appStill = not on
+				queueSave()
+			end,
 		})
 		local own = Builder.Window(APP)
 		app = { ui = ui, window = own, open = false, started = false }

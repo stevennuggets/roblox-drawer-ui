@@ -376,7 +376,7 @@ local Config = (function()
 local HttpService = game:GetService("HttpService")
 
 
-local Config = { Version = "1.86.0" }
+local Config = { Version = "1.87.0" }
 
 local function palette(hex: { [string]: string }): { [string]: Color3 }
 	local colors = {}
@@ -544,6 +544,7 @@ type Saved = Own & {
 	window: Point?,
 	handle: Point?,
 	app: AppSpot?, -- the window with Roblox's main menu
+	appStill: boolean, -- no moving world behind it
 	visited: { Visited }, -- the games this ran in, the last one first
 	vrSpots: { window: Point?, handle: Point?, app: AppSpot? }, -- the same in VR, once they were dragged there
 	overlays: { [string]: OverlayState }, -- by name
@@ -791,6 +792,7 @@ function Config.CleanSaved(raw: any): Saved
 		window = cleanPoint(saved.window),
 		handle = cleanPoint(saved.handle),
 		app = cleanAppSpot(saved.app),
+		appStill = saved.appStill == true,
 		visited = cleanVisited(saved.visited),
 		vrSpots = { app = cleanAppSpot(spots.app), window = cleanPoint(spots.window), handle = cleanPoint(spots.handle) or (if once then cleanPoint(saved.handle) else nil) },
 		overlays = overlays,
@@ -3211,7 +3213,8 @@ local Avatar = {}
 
 type Item = { id: number, name: string, kind: string } -- kind: of Enum.AvatarAssetType
 -- kinds: what is in the inventory. special: something else to pick from
-type Page = { name: string, kinds: { string }?, special: string? }
+-- look: what the camera goes to
+type Page = { name: string, kinds: { string }?, special: string?, look: string? }
 type Category = { name: string, icon: string, pages: { Page } }
 
 -- In a HumanoidDescription, by kind. The other kinds are accessories.
@@ -3228,8 +3231,12 @@ local LAYERED = {
 }
 local HATS = 3 -- at most
 
+local LOOKS = {
+	Hats = "Head", Hair = "Head", Face = "Head", Neck = "Head", Faces = "Head", Heads = "Head",
+	Pants = "Legs", Shoes = "Legs", ["Left Legs"] = "Legs", ["Right Legs"] = "Legs",
+}
 local function page(name: string, ...: string): Page
-	return { name = name, kinds = { ... } }
+	return { name = name, kinds = { ... }, look = LOOKS[name] }
 end
 Avatar.Categories = {
 	{ name = "Recent", icon = "recent", pages = {
@@ -3437,6 +3444,199 @@ end
 return Avatar
 end)()
 
+local Scenery = (function()
+-- The moving worlds behind Roblox's old main menu, and the room of its avatar editor, for Console.luau.
+-- They belong to Roblox and aren't part of this library: it shows them if they are in Config.ConsoleFolder.
+-- What moves in a world, and the camera's ways through it, are attributes in its file.
+local RunService = game:GetService("RunService")
+
+
+local Scenery = {}
+
+local WORLDS = { "City", "Space" }
+local SHOT = 24 -- seconds the camera takes for one way
+local FADE = 1.2 -- seconds from and to black between them
+local FAR = 1000 -- studs to the sky
+
+type World = { Frame: Frame, Destroy: () -> () }
+
+-- A copy of that scene, or nil. Waits for the file.
+function Scenery.Load(name: string): Model?
+	local path = `{Config.ConsoleFolder}/{name}.rbxm`
+	local ok, found = pcall(function(): any
+		if not isfile(path) then
+			return nil
+		end
+		local asset = getcustomasset(path)
+		if getobjects then
+			return getobjects(asset)[1]
+		end
+		local place: any = game
+		return place:GetObjects(asset)[1]
+	end)
+	local model: any = found
+	return if ok and model and model:IsA("Model") then model else nil
+end
+function Scenery.Has(name: string): boolean
+	local ok, there = pcall(function()
+		return getcustomasset ~= nil and isfile(`{Config.ConsoleFolder}/{name}.rbxm`)
+	end)
+	return ok and there
+end
+
+local function view(parent: Instance, ambient: Color3, light: Color3): (ViewportFrame, Camera)
+	local frame = Instance.new("ViewportFrame")
+	frame.Size, frame.BackgroundTransparency, frame.BorderSizePixel = UDim2.fromScale(1, 1), 1, 0
+	frame.Ambient, frame.LightColor, frame.LightDirection = ambient, light, Vector3.new(-0.5, -1, -0.35)
+	local camera = Instance.new("Camera")
+	camera.FieldOfView = 70
+	camera.Parent = frame
+	frame.CurrentCamera = camera
+	frame.Parent = parent
+	return frame, camera
+end
+
+-- Roblox draws no sky in a ViewportFrame. The pictures fit together in this order: turning right, Ft Lf Bk Rt
+local SKY = {
+	{ "Ft", -Vector3.zAxis, Vector3.yAxis }, { "Lf", Vector3.xAxis, Vector3.yAxis },
+	{ "Bk", Vector3.zAxis, Vector3.yAxis }, { "Rt", -Vector3.xAxis, Vector3.yAxis },
+	{ "Up", Vector3.yAxis, Vector3.xAxis }, { "Dn", -Vector3.yAxis, -Vector3.xAxis },
+} :: { { any } }
+local function sky(model: Model, parent: Instance)
+	for _, side in SKY do
+		local wall = Instance.new("Part")
+		wall.Anchored, wall.Color = true, Color3.new()
+		wall.Size = Vector3.new(FAR * 2, FAR * 2, 1)
+		wall.CFrame = CFrame.lookAt(side[2] * FAR, Vector3.zero, side[3])
+		local picture = Instance.new("Decal")
+		picture.Face = Enum.NormalId.Front
+		picture.Texture = tostring(model:GetAttribute(`Sky{side[1]}`))
+		picture.Parent = wall
+		wall.Parent = parent
+	end
+end
+
+-- Everything in it that has a motion: at(seconds) puts it where it is then
+local function motions(model: Model): { (at: number) -> () }
+	local list: { (at: number) -> () } = {}
+	for _, object: any in model:GetDescendants() do
+		local half, slide, spin = object:GetAttribute("BlinkHalf"), object:GetAttribute("Slide"), object:GetAttribute("Spin")
+		if half then
+			local rest, by = object.Transparency, object:GetAttribute("BlinkBy")
+			local period, start = object:GetAttribute("BlinkPeriod"), object:GetAttribute("BlinkAt")
+			table.insert(list, function(at)
+				local part = (at - start) % period / half
+				object.Transparency = math.min(1, rest + by * math.max(0, if part < 1 then part else 2 - part))
+			end)
+		elseif slide then
+			local rest, long = object:GetPivot(), object:GetAttribute("SlideTime")
+			table.insert(list, function(at)
+				object:PivotTo(rest + slide * (at / long % 1))
+			end)
+		elseif spin then
+			local middle = CFrame.new(object:GetAttribute("SpinAt") :: Vector3)
+			local rest = middle:Inverse() * object:GetPivot()
+			table.insert(list, function(at)
+				object:PivotTo(middle * CFrame.fromAxisAngle(spin.Unit, spin.Magnitude * at) * rest)
+			end)
+		end
+	end
+	return list
+end
+
+type Shot = { world: string, from: CFrame, to: CFrame }
+type Place = { frame: Frame, look: (at: CFrame) -> (), motions: { (at: number) -> () } }
+
+-- shown: it only moves then. still: for those who want no motion
+function Scenery.World(shown: () -> boolean, still: () -> boolean): World
+	local whole = Instance.new("Frame")
+	whole.Name, whole.Size, whole.BackgroundTransparency = "World", UDim2.fromScale(1, 1), 1
+	local black = Instance.new("Frame")
+	black.Name, black.Size, black.ZIndex = "Black", UDim2.fromScale(1, 1), 2
+	black.BackgroundColor3, black.BorderSizePixel = Color3.fromRGB(4, 14, 22), 0
+	black.Parent = whole
+
+	local shots: { Shot } = {}
+	local places: { [string]: Place } = {}
+	local at, shot = 0, 1
+	local connection: RBXScriptConnection? = nil
+	local gone = false
+	local function draw()
+		local now = shots[shot]
+		if not now then
+			return
+		end
+		for name, place in places do
+			place.frame.Visible = name == now.world
+		end
+		local part = at % SHOT
+		places[now.world].look(now.from:Lerp(now.to, part / SHOT))
+		black.BackgroundTransparency = if still() then 0.45 else 0.45 * math.clamp(math.min(part, SHOT - part) / FADE, 0, 1)
+	end
+	task.spawn(function()
+		for _, name in WORLDS do
+			local model = Scenery.Load(name)
+			if gone then
+				return
+			elseif not model then
+				continue
+			end
+			local frame = Instance.new("Frame")
+			frame.Name, frame.Size, frame.BackgroundTransparency, frame.Visible = name, UDim2.fromScale(1, 1), 1, false
+			local behind, behindCamera = view(frame, Color3.new(1, 1, 1), Color3.new())
+			sky(model, behind)
+			local ambient = model:GetAttribute("Ambient") :: Color3
+			local front, camera = view(frame, ambient:Lerp(Color3.new(1, 1, 1), 0.35), Color3.fromRGB(235, 225, 210))
+			front.ZIndex = 2
+			places[name] = {
+				frame = frame,
+				look = function(place)
+					camera.CFrame, behindCamera.CFrame = place, place.Rotation
+				end,
+				motions = motions(model),
+			}
+			model.Parent = front
+			frame.Parent = whole
+			local index = 1
+			while model:GetAttribute(`From{index}`) do
+				table.insert(shots, { world = name, from = model:GetAttribute(`From{index}`) :: CFrame, to = model:GetAttribute(`To{index}`) :: CFrame })
+				index += 1
+			end
+			draw()
+		end
+		if #shots == 0 then
+			whole.Visible = false
+			return
+		end
+		connection = RunService.RenderStepped:Connect(function(seconds)
+			if not shown() or not whole.Visible or still() then
+				return
+			end
+			local before = at // SHOT
+			at += seconds
+			if at // SHOT ~= before then
+				shot = shot % #shots + 1
+			end
+			for _, move in places[shots[shot].world].motions do
+				move(at)
+			end
+			draw()
+		end)
+	end)
+	return {
+		Frame = whole,
+		Destroy = function()
+			gone = true
+			if connection then
+				connection:Disconnect()
+			end
+		end,
+	}
+end
+
+return Scenery
+end)()
+
 local Console = (function()
 -- Roblox's main menu as it was on the Xbox One in 2019: home, games, friends and the avatar editor, in a window.
 -- Drawn for a screen of 1920 x 1080 and scaled to the window. It has its own colors, whatever the theme.
@@ -3458,6 +3658,11 @@ type Context = {
 	focus: (within: Instance) -> (), -- the gamepad goes on in there
 	toast: (message: string, level: string?, seconds: number?) -> (),
 	visited: { Games.Game }, -- the last one first
+	tween: (object: Instance, info: TweenInfo, goal: { [string]: any }) -> Tween, -- at once for those who want no motion
+	still: () -> boolean, -- they do
+	shown: () -> boolean, -- the user sees it
+	moving: () -> boolean, -- with the world behind it, if that is there
+	setMoving: (on: boolean) -> (),
 }
 type Console = {
 	Content: Frame, -- goes into a window
@@ -3467,6 +3672,7 @@ type Console = {
 	Back: () -> boolean, -- one page. false: it is on the first one
 	Focused: (object: GuiObject?) -> (), -- by the gamepad
 	Turn: (by: number) -> boolean, -- the avatar, in radians. false: there is none here
+	Destroy: () -> (),
 }
 
 type Screen = {
@@ -3489,6 +3695,15 @@ local LEFT, TOP = 100, 246 -- where the pages start, below the tabs
 local GAP = 20
 local PER_ROW = 24 -- games in a row of the list. More would be slow to draw
 local SMALL, BIG = 281, 576 -- tiles on the home page
+
+local FAST = TweenInfo.new(0.15, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+local BOUNCE = TweenInfo.new(0.25, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
+local ZOOM = TweenInfo.new(0.5, Enum.EasingStyle.Quad, Enum.EasingDirection.InOut) -- as in the old avatar editor
+local LARGER = 1.04 -- what has the focus
+-- after: seconds, for one after another
+local function gliding(after: number?): TweenInfo
+	return TweenInfo.new(0.45, Enum.EasingStyle.Quart, Enum.EasingDirection.Out, 0, false, after or 0)
+end
 
 local pictures: { [string]: string } = {}
 -- One of the app's own pictures, or nil
@@ -3560,6 +3775,12 @@ local function scroller(parent: Instance?, x: number, y: number, wide: number, h
 		ScrollBarThickness = if across then 0 else 8, ScrollBarImageColor3 = WHITE, ScrollBarImageTransparency = 0.6, Selectable = false,
 	}, parent)
 end
+-- Makes it larger around its middle while it has the focus, see pressable
+local function growing(object: TextButton)
+	object.AnchorPoint = Vector2.new(0.5, 0.5)
+	object.Position += UDim2.fromOffset(object.Size.X.Offset / 2, object.Size.Y.Offset / 2)
+	make("UIScale", { Name = "Grow" }, object)
+end
 local function clear(parent: Instance)
 	for _, child in parent:GetChildren() do
 		child:Destroy()
@@ -3571,9 +3792,31 @@ function Console.New(context: Context): Console
 	local canvas = frame(content, 0, 0, Console.Size.X, Console.Size.Y, { Name = "Canvas" })
 	local scale = make("UIScale", {}, canvas)
 	make("UIGradient", { Rotation = 90, Color = ColorSequence.new(Color3.fromRGB(255, 255, 255), Color3.fromRGB(120, 130, 150)) }, content)
+	local world: Scenery.World? = nil
+	local worldHidden = false -- the room of the avatar editor is in front of it
+	local function paintWorld()
+		if context.moving() and not world and Scenery.Has("City") then
+			local new = Scenery.World(context.shown, context.still)
+			new.Frame.ZIndex, new.Frame.Parent = 0, canvas
+			world = new
+		end
+		if world then
+			world.Frame.Visible = context.moving() and not worldHidden
+		end
+	end
 	local background = art("background")
 	if background then
-		image(canvas, background, 0, 0, Console.Size.X, Console.Size.Y, { Name = "Background" })
+		image(canvas, background, 0, 0, Console.Size.X, Console.Size.Y, { Name = "Background", ZIndex = -1 })
+	end
+
+	-- Comes in from beside its place
+	local function glide(object: GuiObject, to: UDim2, x: number, y: number, after: number?)
+		object.Position = to + UDim2.fromOffset(x, y)
+		context.tween(object, gliding(after), { Position = to })
+	end
+	local function fadeIn(picture: ImageLabel, after: number?)
+		picture.ImageTransparency = 1
+		context.tween(picture, TweenInfo.new(0.4, Enum.EasingStyle.Quad, Enum.EasingDirection.Out, 0, false, after or 0), { ImageTransparency = 0 })
 	end
 
 	local screens: { Screen } = {}
@@ -3598,8 +3841,15 @@ function Console.New(context: Context): Console
 			round(light, radius + around)
 			make("UIStroke", { Color = WHITE, Thickness = 4 }, light)
 		end
+		local grow = object:FindFirstChild("Grow") :: UIScale?
+		local size = 1
 		local function paint(on: boolean)
 			light.Visible = on
+			if grow then
+				size = if on then LARGER else 1
+				object.ZIndex = if on then 2 else 1
+				context.tween(grow, FAST, { Scale = size })
+			end
 			if hot then
 				hot(on)
 			end
@@ -3609,7 +3859,13 @@ function Console.New(context: Context): Console
 			lights[object] = nil
 		end)
 		context.onHover(object, paint)
-		context.press(object, run, adjust)
+		context.press(object, function()
+			if grow then -- it gives way, and jumps back
+				grow.Scale = 0.94
+				context.tween(grow, BOUNCE, { Scale = size })
+			end
+			run()
+		end, adjust)
 	end
 
 	-- Shows something that has to be waited for, or why it isn't there
@@ -3618,11 +3874,19 @@ function Console.New(context: Context): Console
 		local note = text(parent, "Loading…", 34, 0, 0, 0, 0, {
 			Name = "Note", Size = UDim2.new(1, 0, 0, math.min(size.Y.Offset, 500)), TextColor3 = GREY, TextWrapped = true, TextXAlignment = Enum.TextXAlignment.Center,
 		})
+		local wheel = art("spinner")
+		if wheel then
+			note.Text = ""
+			local round_ = image(note, wheel, 0, 0, 100, 100, { Name = "Wheel", AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5) })
+			context.tween(round_, TweenInfo.new(1, Enum.EasingStyle.Linear, Enum.EasingDirection.Out, -1), { Rotation = 360 })
+		end
 		task.spawn(function()
 			local ok, result = pcall(read)
 			if note.Parent == nil then
 				return -- the user went on meanwhile
-			elseif ok then
+			end
+			clear(note)
+			if ok then
 				note:Destroy()
 				show(result)
 			else
@@ -3644,11 +3908,13 @@ function Console.New(context: Context): Console
 			top.left()
 		end
 		top.frame:Destroy()
-		screens[#screens].frame.Visible = true
-		context.focus(screens[#screens].frame)
+		local below = screens[#screens].frame
+		below.Visible = true
+		glide(below, UDim2.new(), -160, 0)
+		context.focus(below)
 		return true
 	end
-	local function open(name: string): (Screen, TextLabel)
+	local function open(name: string, stays: boolean?): Screen -- stays: it moves its parts itself
 		local below = screens[#screens]
 		if below then
 			below.frame.Visible = false
@@ -3665,11 +3931,14 @@ function Console.New(context: Context): Console
 			round(ring, 24)
 			make("UIStroke", { Color = WHITE, Thickness = 3 }, ring)
 		end
-		local title = text(way, name, 32, 60, 0, 360, 56)
+		text(way, name, 32, 60, 0, 360, 56)
 		pressable(way, 8, function()
 			back()
 		end)
-		return new, title
+		if not stays then
+			glide(new.frame, UDim2.new(), 240, 0)
+		end
+		return new
 	end
 
 	-- --- games ---
@@ -3683,10 +3952,12 @@ function Console.New(context: Context): Console
 		end
 		return table.concat(parts, "  ·  ")
 	end
-	local function tile(parent: Instance, one: Games.Game, x: number, y: number, size: number, hot: ((on: boolean) -> ())?): ImageLabel
+	local function tile(parent: Instance, one: Games.Game, x: number, y: number, size: number, after: number, hot: ((on: boolean) -> ())?): ImageLabel
 		local card = button(parent, one.name, x, y, size, size)
 		text(card, one.name, 28, 16, 16, size - 32, size - 32, { TextWrapped = true, TextColor3 = GREY, TextXAlignment = Enum.TextXAlignment.Center })
 		local picture = image(card, Games.Icon(one.universe), 0, 0, size, size, { Name = "Picture", ScaleType = Enum.ScaleType.Crop })
+		fadeIn(picture, after)
+		growing(card)
 		pressable(card, 0, function()
 			openGame(one.universe, one.name, nil)
 		end, hot)
@@ -3697,7 +3968,7 @@ function Console.New(context: Context): Console
 		local size, columns = 270, 6
 		for index, one in games do
 			local x, y = LEFT + (index - 1) % columns * (size + GAP), 12 + (index - 1) // columns * (size + 90)
-			tile(parent, one, x, y, size)
+			tile(parent, one, x, y, size, math.min(index, PER_ROW) * 0.03)
 			text(parent, one.name, 26, x, y + size + 8, size, 28)
 			text(parent, numbersOf(one), 20, x, y + size + 36, size, 24, { TextColor3 = GREY })
 		end
@@ -3745,7 +4016,10 @@ function Console.New(context: Context): Console
 					local index = 1
 					while task.wait(5) and picture.Parent do
 						index = index % #found.pictures + 1
+						context.tween(picture, ZOOM, { ImageTransparency = 1 })
+						task.wait(ZOOM.Time)
 						picture.Image = found.pictures[index]
+						context.tween(picture, ZOOM, { ImageTransparency = 0 })
 					end
 				end)
 			end
@@ -3755,8 +4029,9 @@ function Console.New(context: Context): Console
 				new.Text, new.BackgroundColor3, new.TextSize, new.Font = label, color, 36, Enum.Font.SourceSansSemibold
 				new.TextTruncate = Enum.TextTruncate.AtEnd
 				round(new, 8)
-				pressable(new, 8, run)
 				x += new.Size.X.Offset + GAP
+				growing(new)
+				pressable(new, 8, run)
 				return new
 			end
 			local to = friend
@@ -3801,7 +4076,7 @@ function Console.New(context: Context): Console
 	local function friendRow(parent: Instance, friend: Games.Friend, x: number, y: number, wide: number, high: number)
 		local row = button(parent, friend.name, x, y, wide, high)
 		row.BackgroundTransparency = 0.6
-		image(row, Games.Face(friend.id), 0, 0, high, high, { BackgroundTransparency = 0, BackgroundColor3 = CARD })
+		fadeIn(image(row, Games.Face(friend.id), 0, 0, high, high, { BackgroundTransparency = 0, BackgroundColor3 = CARD }))
 		local dot = frame(row, high + GAP, high / 2 + 12, 16, 16, { BackgroundTransparency = 0, BackgroundColor3 = if friend.place then GREEN else BLUE })
 		round(dot, 8)
 		text(row, friend.name, 30, high + GAP, high / 2 - 34, wide - high - GAP * 2, 34)
@@ -3825,6 +4100,7 @@ function Console.New(context: Context): Console
 		local me = Players.LocalPlayer :: Player
 		text(page, me.DisplayName, 28, LEFT, 0, 456, 34)
 		local own = button(page, "My avatar", LEFT, 40, 456, 310)
+		growing(own)
 		local shine = art("glow")
 		if shine then
 			image(own, shine, 73, 0, 310, 310)
@@ -3865,7 +4141,7 @@ function Console.New(context: Context): Console
 					end
 				end
 				if index == 1 then
-					local picture = tile(group, one, 0, 40, BIG, hot)
+					local picture = tile(group, one, 0, 40, BIG, 0, hot)
 					task.spawn(function() -- a sharper one than the icon
 						local ok, found = pcall(Games.Details, one.universe)
 						if ok and found.pictures[1] and picture.Parent then
@@ -3874,11 +4150,12 @@ function Console.New(context: Context): Console
 					end)
 				else
 					local column = (index - 2) // 2
-					tile(group, one, BIG + gap + column * (SMALL + gap), 40 + (index - 2) % 2 * (SMALL + gap), SMALL, hot)
+					tile(group, one, BIG + gap + column * (SMALL + gap), 40 + (index - 2) % 2 * (SMALL + gap), SMALL, index * 0.05, hot)
 					wide = BIG + (column + 1) * (SMALL + gap)
 				end
 			end
 			group.Size = UDim2.fromOffset(wide, 680)
+			glide(group, group.Position, 200, 0)
 			x += wide + 50
 			list.CanvasSize = UDim2.fromOffset(x, 0)
 		end
@@ -3907,10 +4184,11 @@ function Console.New(context: Context): Console
 				for at = 1, math.min(PER_ROW, #sort.games) do
 					local one = sort.games[at]
 					local x = 12 + (at - 1) * (size + GAP)
-					tile(row, one, x, 12, size)
+					tile(row, one, x, 12, size, math.min(at, 8) * 0.04 + math.min(index, 4) * 0.06)
 					text(row, one.name, 26, x, size + 18, size, 28)
 					text(row, numbersOf(one), 20, x, size + 46, size, 24, { TextColor3 = GREY })
 				end
+				glide(row, row.Position, 300, 0, math.min(index, 4) * 0.06)
 				row.CanvasSize = UDim2.fromOffset(math.min(PER_ROW, #sort.games) * (size + GAP) + LEFT, 0)
 			end
 			list.CanvasSize = UDim2.fromOffset(0, #rows * high + GAP)
@@ -3935,39 +4213,63 @@ function Console.New(context: Context): Console
 
 	-- --- the avatar editor ---
 	function openAvatar()
-		local screen = open("Avatar")
+		local screen = open("Avatar", true)
 		local page = screen.frame
 		local description: HumanoidDescription? = nil
 		local rig = Enum.HumanoidRigType.R15
 		local changed = false
 
-		-- the avatar on its carpet
+		-- the avatar in its old room. Without that, on a carpet
 		local view = make("ViewportFrame", {
-			Name = "View", Position = UDim2.fromOffset(460, 0), Size = UDim2.fromOffset(870, 1080), BackgroundTransparency = 1, ZIndex = 0,
+			Name = "View", Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, ZIndex = 0,
 			Ambient = Color3.fromRGB(170, 160, 150), LightColor = Color3.fromRGB(255, 240, 215), LightDirection = Vector3.new(0.4, -1, 0.7),
 		}, page)
-		local shine = art("glow")
-		if shine then
-			image(page, shine, 495, 140, 800, 800, { ZIndex = -1 })
-		end
-		local world = make("WorldModel", {}, view)
-		local camera = make("Camera", { FieldOfView = 40 }, view)
+		local stage = make("WorldModel", {}, view)
+		local camera = make("Camera", { FieldOfView = 70 }, view)
 		view.CurrentCamera = camera
-		for index, disc in { { wide = 6.4, color = Color3.fromRGB(122, 62, 45) }, { wide = 5, color = Color3.fromRGB(214, 200, 170) } } do
-			local part = make("Part", { Name = "Carpet", Anchored = true, Shape = Enum.PartType.Cylinder, Color = disc.color, Material = Enum.Material.Fabric }, world)
-			part.Size = Vector3.new(0.1, disc.wide, disc.wide)
-			part.CFrame = CFrame.new(0, -0.15 + index * 0.05, 0) * CFrame.Angles(0, 0, math.rad(90))
-		end
 		local model: Model? = nil
+		local rest = CFrame.new() -- of the avatar, before it is turned
 		local angle, whole = math.rad(-12), false
-		local function aim()
-			local far = if whole then 9.5 else 11.5
-			camera.CFrame = CFrame.new(0, 2.7, 0) * CFrame.Angles(0, math.pi + angle, 0) * CFrame.new(0, 0.6, far) * CFrame.Angles(math.rad(-3), 0, 0)
+		local looksAt: string? = nil
+		local function turned()
+			if model then
+				model:PivotTo(CFrame.Angles(0, angle, 0) * rest)
+			end
 		end
-		aim()
+		local function aim(info: TweenInfo)
+			local from, to = Vector3.new(0, 4, -7.4), Vector3.new(0, 2.75, 0)
+			if whole then
+				from = Vector3.new(0, 4, -6)
+			elseif looksAt == "Head" then
+				from, to = Vector3.new(0, 5, -4.4), Vector3.new(0, 4.3, 0)
+			elseif looksAt == "Legs" then
+				from, to = Vector3.new(0, 2.6, -4.6), Vector3.new(0, 1.5, 0)
+			end
+			context.tween(camera, info, { CFrame = CFrame.lookAt(from, to) })
+		end
+		aim(TweenInfo.new(0))
+		task.spawn(function()
+			local room = Scenery.Load("room")
+			if page.Parent == nil then
+				if room then
+					room:Destroy()
+				end
+			elseif room then
+				room.Parent = stage
+				view.BackgroundTransparency, view.BackgroundColor3 = 0, Color3.fromRGB(150, 195, 225) -- outside of its windows
+				worldHidden = true
+				paintWorld()
+			else
+				for index, disc in { { wide = 6.4, color = Color3.fromRGB(122, 62, 45) }, { wide = 5, color = Color3.fromRGB(214, 200, 170) } } do
+					local part = make("Part", { Name = "Carpet", Anchored = true, Shape = Enum.PartType.Cylinder, Color = disc.color, Material = Enum.Material.Fabric }, stage)
+					part.Size = Vector3.new(0.1, disc.wide, disc.wide)
+					part.CFrame = CFrame.new(0, -0.15 + index * 0.05, 0) * CFrame.Angles(0, 0, math.rad(90))
+				end
+			end
+		end)
 		screen.turn = function(by: number)
-			angle -= by
-			aim()
+			angle += by
+			turned()
 		end
 		local handle = button(page, "Turn", 460, 100, 870, 800)
 		handle.BackgroundTransparency, handle.ZIndex, handle.Selectable = 1, 0, false
@@ -3975,9 +4277,9 @@ function Console.New(context: Context): Console
 			if context.isPress(input) then
 				local last = context.at(input).X
 				context.startDrag(input, function(position)
-					angle -= (position.X - last) / math.max(1, handle.AbsoluteSize.X) * math.pi
+					angle += (position.X - last) / math.max(1, handle.AbsoluteSize.X) * math.pi
 					last = position.X
-					aim()
+					turned()
 				end)
 			end
 		end)
@@ -4006,9 +4308,10 @@ function Console.New(context: Context): Console
 					model:Destroy()
 				end
 				model = new
-				new.Parent = world
+				new.Parent = stage
 				local box, size = new:GetBoundingBox()
-				new:PivotTo(CFrame.new(-box.X, size.Y / 2 - box.Y, -box.Z) * new:GetPivot()) -- its feet on the carpet
+				rest = CFrame.new(-box.X, size.Y / 2 - box.Y, -box.Z) * new:GetPivot() -- its feet on the carpet
+				turned()
 				local body_ = new:FindFirstChildOfClass("Humanoid")
 				local root = new:FindFirstChild("HumanoidRootPart") :: BasePart?
 				if root then
@@ -4024,18 +4327,27 @@ function Console.New(context: Context): Console
 		end
 
 		-- what is over it: all of it hides for the full view
-		local tools = frame(page, 0, 0, Console.Size.X, Console.Size.Y, { Name = "Tools" })
-		local menu = scroller(tools, LEFT - 16, 255, 396, 720, false)
+		local tools = frame(page, 0, 0, Console.Size.X, Console.Size.Y, { Name = "Tools" }) -- on the right
+		local list = frame(page, 0, 0, Console.Size.X, Console.Size.Y, { Name = "Categories" }) -- on the left
+		local AWAY = { [tools] = 620, [list] = -560 }
+		for side, away in AWAY do
+			glide(side, UDim2.new(), away, 0)
+		end
+		local menu = scroller(list, LEFT - 16, 255, 396, 720, false)
 		menu.Name, menu.ScrollBarThickness = "Menu", 0
 		local cards = scroller(tools, 1314, 255, 560, 700, false)
 		cards.Name = "Cards"
+		frame(tools, 1314, 180, 560, 790, { BackgroundTransparency = 0.45, BackgroundColor3 = NAVY, ZIndex = 0 })
 		local caption = text(tools, "", 28, 1330, 190, 510, 48, { Name = "Caption" })
 		local saveButton: TextButton
 		local marks: { () -> () } = {}
 		local shown = 0 -- counts what the cards show, for those that are still on their way
 		local function change()
 			changed = true
-			saveButton.Visible = true
+			if not saveButton.Visible then
+				saveButton.Visible = true
+				glide(saveButton, UDim2.fromOffset(1560, 36), 0, -120)
+			end
 			for _, mark in marks do
 				mark()
 			end
@@ -4059,6 +4371,8 @@ function Console.New(context: Context): Console
 		end
 		screen.left = function()
 			drawn += 1 -- what is still on its way isn't needed
+			worldHidden = false
+			paintWorld()
 			if changed then
 				task.spawn(save) -- Roblox asks first, and the user can go on meanwhile
 			end
@@ -4070,8 +4384,11 @@ function Console.New(context: Context): Console
 		local function card(item: Avatar.Item, index: number, worn: () -> boolean, run: () -> ())
 			local new = button(cards, item.name, 16 + (index - 1) % 3 * 170, 16 + (index - 1) // 3 * 170, 150, 150)
 			round(new, 16)
+			growing(new)
 			local type_ = if item.kind == "Outfit" then "Outfit" else "Asset"
-			round(image(new, `rbxthumb://type={type_}&id={item.id}&w=150&h=150`, 0, 0, 150, 150, { Name = "Picture" }), 16)
+			local picture = image(new, `rbxthumb://type={type_}&id={item.id}&w=150&h=150`, 0, 0, 150, 150, { Name = "Picture" })
+			round(picture, 16)
+			fadeIn(picture, (index - 1) % 12 * 0.03)
 			local edge = art("wearing")
 			local mark: GuiObject = if edge then image(new, edge, 0, 0, 150, 150) else frame(new, 3, 3, 144, 144)
 			mark.Name, mark.ZIndex = "Wearing", 3
@@ -4093,6 +4410,8 @@ function Console.New(context: Context): Console
 		local function show(what: Avatar.Page)
 			shown += 1
 			local this = shown
+			looksAt = what.look
+			aim(ZOOM)
 			clear(cards)
 			table.clear(marks)
 			cards.CanvasPosition, cards.CanvasSize = Vector2.zero, UDim2.new()
@@ -4288,10 +4607,19 @@ function Console.New(context: Context): Console
 			end
 			entries(list, before)
 		end
+		local function setWhole(on: boolean)
+			whole = on
+			aim(ZOOM)
+			for side, away in AWAY do
+				side.Visible = true
+				context.tween(side, ZOOM, { Position = UDim2.fromOffset(if on then away else 0, 0) }).Completed:Connect(function()
+					side.Visible = not whole -- else a gamepad finds what is in it
+				end)
+			end
+		end
 		screen.back = function()
 			if whole then
-				whole, tools.Visible = false, true
-				aim()
+				setWhole(false)
 				return true
 			elseif inside then
 				categories()
@@ -4328,9 +4656,7 @@ function Console.New(context: Context): Console
 		end)
 		rigText = label
 		low("Full View", "button-r3", 970, 230, function()
-			whole = not whole
-			tools.Visible = not whole
-			aim()
+			setWhole(not whole)
 		end)
 		low("Save as outfit", "costume", LEFT, 290, function()
 			if not description then
@@ -4387,10 +4713,12 @@ function Console.New(context: Context): Console
 			openAvatar()
 			return
 		end
+		local before, now = table.find(Console.Tabs, currentTab) or 0, table.find(Console.Tabs, tab) or 0
 		currentTab = tab
 		paintTabs()
 		clear(body)
 		PAGES[tab](body)
+		glide(body, UDim2.fromOffset(0, TOP), if now < before then -240 else 240, 0)
 	end
 
 	local hub = frame(canvas, 0, 0, Console.Size.X, Console.Size.Y, { Name = "Screen" })
@@ -4402,15 +4730,17 @@ function Console.New(context: Context): Console
 		text(hub, "ROBLOX", 60, LEFT, 40, 400, 56, { Font = Enum.Font.SourceSansBold })
 	end
 	local paints: { () -> () } = {}
+	local line = frame(hub, LEFT, 216, 0, 4, { Name = "Line", BackgroundTransparency = 0, BackgroundColor3 = BLUE })
 	local x = LEFT
 	for _, name in Console.Tabs do
 		local wide = math.floor(#name * 23 + 10)
 		local tab = button(hub, name, x, 156, wide, 64)
 		tab.Text, tab.Font, tab.TextSize, tab.BackgroundTransparency = name, Enum.Font.SourceSansLight, 54, 1
-		local line = frame(tab, 0, 60, wide, 4, { Name = "Line", BackgroundTransparency = 0, BackgroundColor3 = BLUE })
 		local hot = false
 		local function paint()
-			line.Visible = name == currentTab
+			if name == currentTab then
+				context.tween(line, gliding(), { Position = UDim2.fromOffset(tab.Position.X.Offset, 216), Size = UDim2.fromOffset(wide, 4) })
+			end
 			tab.TextColor3 = if name == currentTab or hot then WHITE else FAINT
 		end
 		table.insert(paints, paint)
@@ -4431,6 +4761,19 @@ function Console.New(context: Context): Console
 	local face = image(hub, Games.Face(me.UserId), 1764, 40, 56, 56, { BackgroundTransparency = 0, BackgroundColor3 = CARD })
 	round(face, 28)
 	text(hub, me.DisplayName, 28, 1344, 40, 400, 56, { TextXAlignment = Enum.TextXAlignment.Right })
+	if Scenery.Has("City") then
+		local switch = button(hub, "Background", 1000, 156, 320, 60)
+		switch.BackgroundTransparency, switch.TextSize, switch.TextColor3 = 1, 24, GREY
+		local function say()
+			switch.Text = `Moving background: {if context.moving() then "On" else "Off"}`
+		end
+		say()
+		pressable(switch, 30, function()
+			context.setMoving(not context.moving())
+			say()
+			paintWorld()
+		end)
+	end
 	-- the search
 	local field = button(hub, "Search", 1360, 156, 460, 60)
 	field.BackgroundTransparency = 0.4
@@ -4450,6 +4793,7 @@ function Console.New(context: Context): Console
 		end
 	end)
 	body = frame(hub, 0, TOP, Console.Size.X, Console.Size.Y - TOP, { Name = "Page" })
+	local begun = false
 
 	return {
 		Content = content,
@@ -4457,7 +4801,13 @@ function Console.New(context: Context): Console
 			scale.Scale = width / Console.Size.X
 			content.Size = UDim2.fromOffset(width, width * Console.Size.Y / Console.Size.X)
 		end,
-		Go = go,
+		Go = function(tab)
+			if not begun then -- not before: the world is large
+				begun = true
+				paintWorld()
+			end
+			go(tab)
+		end,
 		Step = function(by)
 			if #screens > 1 then
 				return -- those have no tabs
@@ -4483,6 +4833,11 @@ function Console.New(context: Context): Console
 				turn(by)
 			end
 			return turn ~= nil
+		end,
+		Destroy = function()
+			if world then
+				world.Destroy()
+			end
 		end,
 	}
 end
@@ -14559,6 +14914,9 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		saveWaiting() -- first: a script that switches its controls off in OnDestroy doesn't mean the user's settings
 		messages.Cancel()
 		keyboard.Destroy()
+		if app then
+			app.ui.Destroy()
+		end
 		if dashboard then
 			dashboard.Destroy()
 		end
@@ -16069,6 +16427,20 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 				end
 			end,
 			visited = saved.visited :: any,
+			tween = tween,
+			still = function()
+				return look.ReduceMotion or GuiService.ReducedMotionEnabled
+			end,
+			shown = function()
+				return isOpen and (appWindow() ~= nil or beside(APP) ~= nil)
+			end,
+			moving = function()
+				return not saved.appStill
+			end,
+			setMoving = function(on)
+				saved.appStill = not on
+				queueSave()
+			end,
 		})
 		local own = Builder.Window(APP)
 		app = { ui = ui, window = own, open = false, started = false }

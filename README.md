@@ -3,7 +3,7 @@
 A slide-in settings drawer for Roblox scripts, ported from [userscript-drawer-ui](https://github.com/stevennuggets/userscript-drawer-ui). One file, loaded with `loadstring`.
 
 ```lua
-local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.86.0/dist/DrawerUI.lua"))()
+local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.87.0/dist/DrawerUI.lua"))()
 
 local Window = DrawerUI:CreateWindow({ Title = "My menu", Store = DrawerUI.FileStore("my-menu") })
 local Main = Window:AddTab({ Name = "Main", Icon = "🏠" })
@@ -242,6 +242,7 @@ It looks like Roblox's menu on the Xbox One in 2019, in a window of its own: Hom
 - "Recently Played" lists the games in which this ran.
 - Robux can't be bought in it.
 - The original pictures belong to Roblox and aren't part of this library. It draws simple ones, or uses `DrawerUI/xbox/NAME.png` in the executor's workspace folder where that is there. The names are in `src/Console.luau`, in the calls of `art`.
+- The same goes for the moving worlds behind the menu (`City.rbxm`, `Space.rbxm`) and the room of the avatar editor (`room.rbxm`). Without them, there is a plain background and a carpet. "Moving background" at the top of the menu switches the worlds off, which helps a slow computer. They stand still with "Reduce motion".
 
 ### Messages and overlays
 
@@ -508,7 +509,7 @@ My script:
 Every built-in tab, with one control as an example. Fill in the tabs in the middle.
 
 ```lua
-local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.86.0/dist/DrawerUI.lua"))()
+local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.87.0/dist/DrawerUI.lua"))()
 
 local Window = DrawerUI:CreateWindow({
 	Title = "My script", -- unique per script: running it again replaces the window with this title
@@ -651,6 +652,7 @@ Settings saved by the other library aren't read. The user sets them once more, o
 
 A script keeps the version in its loadstring line until you change that line. From 1.6 or older, that line has `main` in it and always loads the newest version: replace it with the template's. When you update, check these:
 
+- **1.87:** none. The main menu of `AddRobloxTab` moves like the old one: pages, tiles and the camera. It can show the old worlds and the old avatar room, from files.
 - **1.86:** none. New: `AddRobloxTab`, Roblox's main menu with other games, friends and the avatar editor.
 - **1.85:** none. The lowest bar in VR tilts all windows together, not only the bar with the time.
 - **1.84:** none. With "Dark around this menu", each window and the bar with the time can be tilted.

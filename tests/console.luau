@@ -253,6 +253,89 @@ h.test(function()
 	W:Destroy()
 	is(#root:GetChildren(), 0, "nothing is left")
 	down = false
+	is(h.frame:Count(), 0, "nor goes on")
+
+	-- --- with the scenes of the old app ---
+	local files = h.files
+	for _, name in { "room", "City", "Space" } do files[`DrawerUI/xbox/{name}.rbxm`] = "x" end
+	env.getcustomasset = function(path) return `asset:{path}` end
+	env.getobjects = function(asset)
+		local name = string.match(asset, "(%w+)%.rbxm$")
+		local model = env.Instance.new("Model")
+		model.Name = name
+		if name == "room" then return { model } end
+		model:SetAttribute("Ambient", env.Color3.new())
+		for i = 1, if name == "City" then 2 else 1 do
+			model:SetAttribute(`From{i}`, CF.new(0, 0, 0))
+			model:SetAttribute(`To{i}`, CF.new(24, 0, i))
+		end
+		local lamp = env.Instance.new("Part")
+		lamp.Name, lamp.Transparency, lamp.Parent = "Lamp", 0.1, model
+		for key, value in { BlinkHalf = 1, BlinkPeriod = 4, BlinkAt = 1, BlinkBy = 0.5 } do lamp:SetAttribute(key, value) end
+		for _, move in { "Slide", "Spin" } do
+			local part = env.Instance.new("Part")
+			part.Name, part.Parent = move, model
+			part.fake.GetPivot = function() return CF.new(1, 0, 0) end
+			part.fake.PivotTo = function(self, at) part.CFrame = at end
+			part:SetAttribute(move, if move == "Slide" then V3.new(100, 0, 0) else V3.new(0, math.pi / 2, 0))
+			part:SetAttribute(if move == "Slide" then "SlideTime" else "SpinAt", if move == "Slide" then 10 else V3.zero)
+		end
+		return { model }
+	end
+	h.gui.ReducedMotionEnabled = false
+	local M = env.loadstring([[local W = loadstring(game:HttpGet(""))():CreateWindow({ Title = "m", Store = false })
+		W:AddRobloxTab() return W]])()
+	M:Open()
+	page = root:find("Drawer"):find("Pages"):find("Roblox")
+	open("Open the main menu")
+	task.wait(0.05)
+	for _, object in root:GetDescendants() do if object.Name == "Canvas" then canvas = object end end
+	local world = canvas:find("World")
+	local function near(value, wanted, what) is(math.abs(value - wanted) < 0.01, true, `{what}: {value}, not {wanted}`) end
+	local function shot() for _, name in { "City", "Space" } do local frame = world:FindFirstChild(name) if frame.Visible then return name end end return nil end
+	is(shot(), "City", "a world behind the menu")
+	local city = world:FindFirstChild("City"):find("City")
+	h.frame:Fire(2)
+	near(city:find("Lamp").Transparency, 0.6, "a light that blinks, at its most")
+	near(city:find("Slide").CFrame.Position.X, 21, "something that goes by")
+	near(city:find("Spin").CFrame.Position.X, -1, "something that turns around a point")
+	near(world:find("Black").BackgroundTransparency, 0.45, "bright between the shots")
+	local cameras = {}
+	for _, object in world:FindFirstChild("City"):GetDescendants() do if object.ClassName == "Camera" then table.insert(cameras, object.CFrame.Position.X) end end
+	table.sort(cameras)
+	near(cameras[1], 0, "the sky stays far away")
+	near(cameras[2], 2, "the camera moves")
+	h.frame:Fire(21.9)
+	near(world:find("Black").BackgroundTransparency, 0.0375, "dark at the end of one")
+	h.frame:Fire(24)
+	is(shot(), "City", "the second shot")
+	h.frame:Fire(24)
+	is(shot(), "Space", "the next world")
+	h.frame:Fire(24)
+	is(shot(), "City", "and again from the start")
+	M:Close()
+	local before = city:find("Slide").CFrame.Position.X
+	h.frame:Fire(1)
+	is(city:find("Slide").CFrame.Position.X, before, "still while the menu is closed")
+	M:Open()
+	click(canvas:find("Background"))
+	is(`{world.Visible} {canvas:find("Background").Text}`, "false Moving background: Off", "it can be switched off")
+	click(canvas:find("Background"))
+	is(world.Visible, true, "and on")
+
+	open("Avatar editor")
+	task.wait(0.1)
+	is(`{world.Visible} {screen():find("View"):find("room") ~= nil} {screen():find("Carpet")}`, "false true nil", "the old room, instead of the world")
+	click(screen():find("Full View"))
+	is(`{screen():find("Tools").Visible} {screen():find("Categories").Visible}`, "false false", "only the avatar")
+	click(screen():find("Back"))
+	is(`{screen():find("Tools").Visible} {screen():find("Tools").Position.X.Offset}`, "true 0", "and all of it again")
+	click(screen():find("Back"))
+	is(`{world.Visible}`, "true", "back in front of the world")
+	M:Destroy()
+	is(h.frame:Count(), 0, "it stops with the window")
+	h.gui.ReducedMotionEnabled = true
+	for _, name in { "room", "City", "Space" } do files[`DrawerUI/xbox/{name}.rbxm`] = nil end
 
 	-- --- in VR, beside the menu ---
 	me.FindFirstChildOfClass = function() return nil end

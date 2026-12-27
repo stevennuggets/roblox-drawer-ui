@@ -10,6 +10,7 @@ declare function makefolder(path: string): ()
 declare function delfile(path: string): ()
 declare function listfiles(path: string): { string }
 declare function getcustomasset(path: string): string
+declare getobjects: ((asset: string) -> { Instance })?
 declare function queue_on_teleport(code: string): ()
 declare function queueonteleport(code: string): ()
 declare getclipboard: (() -> string)?

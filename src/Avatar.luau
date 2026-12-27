@@ -8,7 +8,8 @@ local Avatar = {}
 
 export type Item = { id: number, name: string, kind: string } -- kind: of Enum.AvatarAssetType
 -- kinds: what is in the inventory. special: something else to pick from
-export type Page = { name: string, kinds: { string }?, special: string? }
+-- look: what the camera goes to
+export type Page = { name: string, kinds: { string }?, special: string?, look: string? }
 export type Category = { name: string, icon: string, pages: { Page } }
 
 -- In a HumanoidDescription, by kind. The other kinds are accessories.
@@ -25,8 +26,12 @@ local LAYERED = {
 }
 local HATS = 3 -- at most
 
+local LOOKS = {
+	Hats = "Head", Hair = "Head", Face = "Head", Neck = "Head", Faces = "Head", Heads = "Head",
+	Pants = "Legs", Shoes = "Legs", ["Left Legs"] = "Legs", ["Right Legs"] = "Legs",
+}
 local function page(name: string, ...: string): Page
-	return { name = name, kinds = { ... } }
+	return { name = name, kinds = { ... }, look = LOOKS[name] }
 end
 Avatar.Categories = {
 	{ name = "Recent", icon = "recent", pages = {
