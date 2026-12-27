@@ -1,6 +1,6 @@
 -- Try every control. Click the button top right or press Insert to open. Changes nothing in the game; every change is written to the Logs tab.
 -- Run: loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/main/playground.lua"))()
-local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.92.1/dist/DrawerUI.lua"))()
+local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.93.0/dist/DrawerUI.lua"))()
 local HttpService = game:GetService("HttpService")
 local Players = game:GetService("Players")
 
@@ -150,6 +150,7 @@ local Demo, openDemo = Window:AddApp({ Name = "Window", Icon = "🔲", New = fun
 end })
 Demo:AddButton({ Name = "Open the window", Callback = openDemo })
 Window:AddExecutorTab() -- run code. In VR, with "Dark around this menu", it is an app on the bar below the menu
+Window:AddScriptHubTab() -- look through the scripts on scriptblox.com, and run them
 Window:AddLayoutTab() -- drawer or floating window, edge, tab bar, size
 Window:AddOverlaysTab()
 Window:AddLogsTab()

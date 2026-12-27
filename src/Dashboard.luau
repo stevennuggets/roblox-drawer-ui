@@ -94,10 +94,10 @@ function Dashboard.New(context: Context): Dashboard
 			table.insert(connections, signal:Connect(run))
 		end
 		local gui = (Players.LocalPlayer :: Player):FindFirstChildOfClass("PlayerGui")
-		local known: { LayerCollector } = {}
+		local known: { [LayerCollector]: boolean } = {}
 		local function add(object: Instance)
 			if object:IsA("LayerCollector") and not string.find(object.Name, "^DrawerUI_") then
-				table.insert(known, object)
+				known[object] = true
 			end
 		end
 		if gui then
@@ -105,9 +105,16 @@ function Dashboard.New(context: Context): Dashboard
 				add(object)
 			end
 			on(gui.DescendantAdded, add)
+			on(gui.DescendantRemoving, function(object: any)
+				known[object] = nil
+				if hidden[object] then -- the game may use it again later
+					hidden[object] = nil
+					object.Enabled = true
+				end
+			end)
 		end
 		on(RunService.RenderStepped, function()
-			for _, object in known do
+			for object in known do
 				if object.Enabled then -- also if the game turns it on meanwhile
 					hidden[object] = true
 					object.Enabled = false

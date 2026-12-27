@@ -11,7 +11,7 @@ h.test(function()
 	vr.hands.Head, vr.hands.RightHand = CF.new(0, 5, 0), CF.new(0.3, 4.6, 0)
 	local games = env.Instance.new("Folder") -- the game's own UI
 	h.services.Players.LocalPlayer.FindFirstChildOfClass = function() return games end
-	games.fake.DescendantAdded = h.signal()
+	games.fake.DescendantAdded, games.fake.DescendantRemoving = h.signal(), h.signal()
 	local function screen(name, on)
 		local new = env.Instance.new("ScreenGui")
 		new.Name, new.Enabled, new.Parent = name, on, games
@@ -35,6 +35,14 @@ h.test(function()
 	frame()
 	is(`{math.round(dark().TintColor.R * 100)} {health.Enabled} {map.Enabled} {ours.Enabled}`, "15 false false true", "the game goes dark, and its UI away")
 	is(`{root:find("DrawerUI_d_VR_Bar").Enabled} {string.match(bar():find("Time").Text, "^[1-9]%d?:%d%d [AP]M$") ~= nil}`, "true true", "a bar with the time")
+	local kept = screen("Kept", true)
+	games.fake.DescendantAdded:Fire(kept)
+	frame()
+	local was = kept.Enabled
+	games.fake.DescendantRemoving:Fire(kept)
+	frame()
+	is(`{was} {kept.Enabled}`, "false true", "what the game takes away is as it was, for when it uses that again")
+	kept:Destroy()
 	local board = root:find("DrawerUI_d_VR_Bar").Adornee
 	local drawer = root:find("Drawer")
 	local middle = root:find("DrawerUI_d_VR").CanvasSize / 2 -- a window's board has room to grow

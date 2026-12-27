@@ -18,6 +18,7 @@ local Cursor = require("./Cursor")
 local Dashboard = require("./Dashboard")
 local Favorites = require("./Favorites")
 local Gamepad = require("./Gamepad")
+local Hub = require("./Hub")
 local Icons = require("./Icons")
 local Images = require("./Images")
 local Keyboard = require("./Keyboard")
@@ -276,6 +277,7 @@ export type Window = Controls & {
 	AddSettingsTab: (self: any) -> (), -- theme, size, sounds on or off, key, reset
 	AddOverlaysTab: (self: any) -> (), -- show and pin each overlay
 	AddExecutorTab: (self: any) -> (), -- an app that runs the code one types, or saved scripts
+	AddScriptHubTab: (self: any) -> (), -- an app to look through the scripts on scriptblox.com, and run them
 	-- An app that draws itself, in a window of its own, with a tab in the panel. Also returns what opens it
 	AddApp: (self: any, options: AppOptions) -> (Tab, () -> ()),
 	AddLogsTab: (self: any) -> (), -- what Log wrote, with a filter
@@ -994,10 +996,10 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 					(instance :: UICorner).CornerRadius = UDim.new(0, look.Radius * (value :: any))
 				elseif name == "Surface" then
 					(instance :: GuiObject).BackgroundTransparency = surface(value :: any)
-				else
+				elseif color[value :: any] then -- else it is an app's own attribute
 					put(instance, name, value :: any)
 				end
-				if name == "TextColor3" and not (instance:IsA("TextButton") and instance.Text == "") then
+				if name == "TextColor3" and color[value :: any] and not (instance:IsA("TextButton") and instance.Text == "") then
 					shades.Outline(instance, {
 						size = look.TextOutlineSize,
 						opacity = look.TextOutlineOpacity,
@@ -1007,10 +1009,15 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 				end
 			end
 		end
-		fill(root)
-		for _, descendant in root:GetDescendants() do
-			fill(descendant)
+		local function go(instance: Instance)
+			fill(instance)
+			for _, child in instance:GetChildren() do
+				if child.Name ~= Scripts.Stage then
+					go(child)
+				end
+			end
 		end
+		go(root)
 	end
 
 	local longText = LongText.New({
@@ -1365,8 +1372,10 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 			elseif not child:IsA("ScrollingFrame") then
 				found = listAt(child, point, axis) or found
 			elseif Builder.Covers(child, point) then
-				-- The way it scrolls: across, its own bar counts as a few pixels more
-				local more = child.ScrollingDirection == way and (child.AbsoluteCanvasSize - child.AbsoluteWindowSize):Dot(axis) > 0
+				-- The way it scrolls: across, its own bar counts as a few pixels more. Those of other scripts mostly say both ways
+				local both = child.ScrollingDirection == Enum.ScrollingDirection.XY
+				local more = (both or child.ScrollingDirection == way)
+					and (child.AbsoluteCanvasSize - child.AbsoluteWindowSize):Dot(axis) > (if both then child.ScrollBarThickness else 0)
 				found = listAt(child, point, axis) or (if more then child else found)
 			end
 		end
@@ -1426,6 +1435,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		end
 		local list: ScrollingFrame? = nil
 		local axis, start = Vector2.yAxis, Vector2.zero
+		local veil = (root:FindFirstChild("Veil") or shell.Veil) :: Frame -- a script's window has its own
 		drag = {
 			input = input,
 			move = function(position: Vector3)
@@ -1435,7 +1445,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 					list = listAt(root, from, axis)
 					if list then
 						from, by, start = position, Vector2.zero, list.CanvasPosition
-						shell.Veil.Active = true -- what is let go on must not count as clicked
+						veil.Active = true -- what is let go on must not count as clicked
 						setScrolling(false) -- its bar may be under the laser
 						hideTip()
 					end
@@ -1447,7 +1457,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 				end
 			end,
 			finish = function()
-				shell.Veil.Active = false
+				veil.Active = false
 				if list then
 					pulledAt = os.clock()
 				end
@@ -1489,6 +1499,9 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 			put(button, "TextColor3", if isOn() then "Accent" elseif hot then "Text" else "Muted", Theme.Tween.Hover)
 		end
 		table.insert(painters, paint)
+		button.Destroying:Connect(function()
+			table.remove(painters, table.find(painters, paint))
+		end)
 		onHover(button, function(value)
 			hot = value
 			paint()
@@ -2713,7 +2726,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		UserInputService.InputBegan:Connect(function(input)
 			if isCtrl(input) and isOpen and columns() then
 				setScrolling(false) -- Ctrl + wheel goes sideways, so the pane under the mouse must hold still
-			elseif isPress(input) and VR.On() and isOpen and not drag and not messages.Asking() and not arrange.Active() and not keyboard.Over(input) then
+			elseif isPress(input) and VR.On() and (isOpen or board.Pointed() ~= nil) and not drag and not messages.Asking() and not arrange.Active() and not keyboard.Over(input) then
 				startPull(input) -- a slider that is pressed too takes over
 			end
 		end),
@@ -4053,7 +4066,8 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 	local function firstLetter(name: string): string
 		return string.sub(name, 1, utf8.offset(name, 2) :: number - 1)
 	end
-	local function addTab(_: any, tabOptions: TabOptions, size: Vector2?): Tab
+	-- shown: each time it may have come in sight. Also returns what puts other rows between its controls
+	local function addTab(_: any, tabOptions: TabOptions, size: Vector2?, shown: (() -> ())?): (Tab, Mount)
 		local name, icon = tabOptions.Name, tabOptions.Icon
 		for _, other in tabs do
 			assert(other.name ~= name, `DrawerUI: there is already a tab called "{name}"`)
@@ -4128,6 +4142,9 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 			built.Button.Visible = not aside_
 			card.Visible = if query ~= "" then hit else on or cols or not layout.Pages or aside_
 			pane.Visible = cols and hit and not aside_
+			if shown and isOpen and card.Visible and (not aside_ or besides.IsOpen(name)) then
+				shown()
+			end
 		end
 		local function layoutTab(tabSize: Vector2, showName: boolean)
 			local size, side = Theme.Size, layout.Tabs
@@ -4216,7 +4233,8 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		end
 		applyLayout() -- the bar shows from the second tab on
 
-		return controls(mounter(card, section, nil), name, section.fold)
+		local mount = mounter(card, section, nil)
+		return controls(mount, name, section.fold), mount
 	end
 
 	-- --- built-in tabs ---
@@ -4239,7 +4257,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 	end
 	window.Gui = screenGui
 	window.AddTab = function(_: any, tabOptions: TabOptions)
-		return addTab(nil, tabOptions)
+		return (addTab(nil, tabOptions))
 	end
 	window.AddFavoritesTab = function()
 		local tab = addTab(nil, { Name = "Favorites", Icon = "⭐", Open = true })
@@ -4258,22 +4276,35 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 			end,
 		})
 	end
-	window.AddExecutorTab = function()
-		local own = scripts or Scripts.New({
+	local function refreshLater() -- what runs can go on after the window is gone
+		if not destroyed then
+			refresh()
+		end
+	end
+	local shownRunner: BuiltinTabs.Runner? = nil
+	local function runner(): BuiltinTabs.Runner
+		if shownRunner then
+			return shownRunner
+		end
+		local own = Scripts.New({
 			gui = gui,
 			layer = board.Layer,
 			again = board.Again,
+			aim = function(way)
+				return (board.Aim(way))
+			end,
 			place = function(object, point)
 				place(object, point)
 			end,
 			dress = function(ui, way, hide)
-				skin(ui.Frame)
-				skin(ui.Mover)
-				table.insert(painters, function()
-					if ui.Frame.Parent then -- else its script is gone
-						skin(ui.Frame)
-						skin(ui.Mover)
-					end
+				local function paint()
+					skin(ui.Frame)
+					skin(ui.Mover)
+				end
+				paint()
+				table.insert(painters, paint)
+				ui.Frame.Destroying:Connect(function()
+					table.remove(painters, table.find(painters, paint))
 				end)
 				windowButton(ui.Close, function()
 					return false
@@ -4283,18 +4314,48 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 				end, function() end)
 				newMover(ui.Mover, ui.MoverLine, way)
 			end,
-			changed = function()
-				if not destroyed then
-					refresh()
-				end
+			changed = refreshLater,
+		})
+		local new = BuiltinTabs.Runner(refreshLater, messages.Toast, own, look)
+		scripts, shownRunner = own, new
+		return new
+	end
+	window.AddExecutorTab = function()
+		BuiltinTabs.Executor(addTab(nil, { Name = "Executor", Icon = "⌨", App = true }), refreshLater, messages.Toast, runner(), look)
+	end
+	window.AddScriptHubTab = function()
+		local start: (() -> ())? = nil
+		local runs = runner()
+		local tab, mount = addTab(nil, { Name = "Script hub", Icon = "🎮", App = true }, nil, function()
+			if start then
+				start()
+			end
+		end)
+		start = Hub.Tab(tab, {
+			mount = function(row)
+				mount(row, {}, "scripts").plain = true
+			end,
+			press = function(button, run)
+				onPress(button, run)
+			end,
+			hoverBox = function(button)
+				hoverBox(button)
+			end,
+			watch = longText.Watch,
+			confirm = messages.Confirm,
+			toast = messages.Toast,
+			refresh = refreshLater,
+			run = runs.Run,
+			saved = function()
+				runs.Saved()
+			end,
+			destroyed = function()
+				return destroyed
 			end,
 		})
-		scripts = own
-		BuiltinTabs.Executor(addTab(nil, { Name = "Executor", Icon = "⌨", App = true }), function()
-			if not destroyed then -- what it runs can go on after that
-				refresh()
-			end
-		end, messages.Toast, own, look)
+		for _, record in tabs do
+			record.paint() -- the panel may be open on it already
+		end
 	end
 	window.AddApp = function(_: any, appOptions: AppOptions)
 		local name, shape = appOptions.Name, appOptions.Shape or Vector2.new(16, 9)

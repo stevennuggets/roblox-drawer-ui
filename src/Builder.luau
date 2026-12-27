@@ -1341,6 +1341,54 @@ function Builder.LogLine(richText: string): TextLabel
 	})
 end
 
+-- One script in the Script hub
+export type HubCard = { Card: Frame, Picture: ImageLabel, Title: TextLabel, Game: TextLabel, Facts: TextLabel, Run: TextButton, Save: TextButton, Copy: TextButton }
+
+function Builder.Hub(count: number): { Row: Frame, Cards: { HubCard } }
+	local cards: { HubCard }, rows = {}, {} :: { Instance }
+	for index = 1, count do
+		local function text(name: string, at: number, props: { [string]: any }): TextLabel
+			return build(label({
+				Name = name,
+				Position = UDim2.fromOffset(Size.HubPicture.X + Space.Page, at),
+				Size = UDim2.new(1, -Size.HubPicture.X - Space.Page, 0, 18),
+				TextSize = Theme.TextSize.Small,
+				TextColor3 = "Muted",
+				TextTruncate = Enum.TextTruncate.AtEnd,
+			}), props)
+		end
+		local title = text("Title", 0, { Font = Theme.FontBold, TextSize = Theme.TextSize.Body, TextColor3 = "Text" })
+		local about, facts = text("Game", 19, {}), text("Facts", 37, {})
+		local picture = build(Instance.new("ImageLabel"), {
+			Name = "Picture",
+			Size = UDim2.fromOffset(Size.HubPicture.X, Size.HubPicture.Y),
+			BackgroundColor3 = "Track",
+			BorderSizePixel = 0,
+			ScaleType = Enum.ScaleType.Crop,
+		}, { corner() })
+		local buttons = { optionButton("Run"), optionButton("Save"), optionButton("Copy") }
+		for place, one in buttons do
+			one.Size, one.LayoutOrder = UDim2.new(1 / 3, -Space.Small * 2 / 3, 1, 0), place
+			one.TextXAlignment = Enum.TextXAlignment.Center
+		end
+		local row = frame({
+			Name = "Buttons",
+			Position = UDim2.fromOffset(0, Size.HubPicture.Y + Space.Small),
+			Size = UDim2.new(1, 0, 0, Size.Control),
+		}, { sideBySide(), buttons[1], buttons[2], buttons[3] })
+		local card = frame({
+			Name = "Script",
+			LayoutOrder = index,
+			Size = UDim2.new(1, 0, 0, Size.HubPicture.Y + Size.Control + Space.Small + Space.Page * 2),
+			BackgroundTransparency = 0,
+			BackgroundColor3 = "Input",
+		}, { corner(), border(), padding(Space.Page, Space.Page), picture, title, about, facts, row })
+		table.insert(rows, card)
+		table.insert(cards, { Card = card, Picture = picture, Title = title, Game = about, Facts = facts, Run = buttons[1], Save = buttons[2], Copy = buttons[3] })
+	end
+	return { Row = column("Scripts", rows), Cards = cards }
+end
+
 export type Toast = { Button: TextButton, Bar: Frame }
 
 function Builder.Toast(message: string, level: Color3): Toast

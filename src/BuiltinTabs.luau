@@ -275,8 +275,15 @@ function BuiltinTabs.Profiles(tab: any, profiles: Profiles.Profiles, toast: (mes
 	tab:AddLabel("Changes are saved to the current profile as you make them. The panel's own theme, size, sounds and layout are the same in every profile.")
 end
 
--- Write code and run it. refresh: shows the output. windows: for what it draws
-function BuiltinTabs.Executor(tab: any, refresh: () -> (), toast: (message: string, level: string?, seconds: number?) -> (), windows: Scripts.Scripts, look: Look)
+-- Runs code, for the executor and the script hub
+export type Runner = {
+	Lines: { string }, -- what it printed
+	Run: (code: string, name: string) -> (), -- errors if it doesn't start
+	Windows: Scripts.Scripts, -- for what it draws
+	Saved: () -> (), -- there is a new file in Config.ScriptFolder
+}
+-- refresh: shows the output
+function BuiltinTabs.Runner(refresh: () -> (), toast: (message: string, level: string?, seconds: number?) -> (), windows: Scripts.Scripts, look: Look): Runner
 	local lines: { string } = {}
 	local waiting = false
 	local function show()
@@ -335,7 +342,12 @@ function BuiltinTabs.Executor(tab: any, refresh: () -> (), toast: (message: stri
 			error(failed, 0)
 		end
 	end
+	return { Lines = lines, Run = run, Windows = windows, Saved = function() end }
+end
 
+-- Write code and run it
+function BuiltinTabs.Executor(tab: any, refresh: () -> (), toast: (message: string, level: string?, seconds: number?) -> (), runner: Runner, look: Look)
+	local lines, run, windows = runner.Lines, runner.Run, runner.Windows
 	local code = tab:AddTextbox({ Name = "Code", Placeholder = 'print("Hello")', Rows = 8, Code = true })
 	local row = tab:AddRow()
 	row:AddButton({
@@ -386,7 +398,7 @@ function BuiltinTabs.Executor(tab: any, refresh: () -> (), toast: (message: stri
 	end
 	local folder = Config.ScriptFolder
 	local files: { string } = {}
-	local function look()
+	local function list()
 		table.clear(files)
 		for _, name in Config.NamesIn(folder) do
 			local ending = string.match(string.lower(name), "%.(%w+)$")
@@ -396,13 +408,19 @@ function BuiltinTabs.Executor(tab: any, refresh: () -> (), toast: (message: stri
 		end
 		table.sort(files)
 	end
-	look()
+	list()
 	local pick = tab:AddDropdown({
 		Name = "Saved scripts",
 		Info = `The files in {folder}, in the executor's workspace folder`,
 		Options = files,
 		Placeholder = "Pick one",
 	})
+	local function again()
+		local before = pick:Get()
+		list()
+		pick:SetOptions(files, if table.find(files, before) then before else "")
+	end
+	runner.Saved = again
 	local function read(): string
 		return readfile(`{folder}/{pick:Get()}`)
 	end
@@ -430,7 +448,7 @@ function BuiltinTabs.Executor(tab: any, refresh: () -> (), toast: (message: stri
 			Confirm = "Delete this script's file?",
 			Callback = function()
 				delfile(`{folder}/{pick:Get()}`)
-				look()
+				list()
 				pick:SetOptions(files, "")
 			end,
 		})
@@ -448,7 +466,7 @@ function BuiltinTabs.Executor(tab: any, refresh: () -> (), toast: (message: stri
 			local file = if string.find(string.lower(name), "%.luau?$") then name else `{name}.lua`
 			Config.MakeFolder(folder)
 			writefile(`{folder}/{file}`, code:Get())
-			look()
+			list()
 			pick:SetOptions(files, file)
 			typed:Set("")
 			toast(`Saved {file}`, "Success")
@@ -456,11 +474,7 @@ function BuiltinTabs.Executor(tab: any, refresh: () -> (), toast: (message: stri
 	})
 	save:AddButton({
 		Name = "Look for new files",
-		Callback = function()
-			local before = pick:Get()
-			look()
-			pick:SetOptions(files, if table.find(files, before) then before else "")
-		end,
+		Callback = again,
 	})
 end
 

@@ -38,7 +38,7 @@ h.test(function()
 		at(env.shared.holder, 0, 0, 1000, 700)
 		at(env.shared.main, 750, 480, 250, 220)
 		at(env.shared.away, 500, 720, 300, 100)
-		for _, window in windows() do for _, object in window:GetDescendants() do if object.Name == "Stage" then at(object, 0, 0, 1000, 700) end end end
+		for _, window in windows() do for _, object in window:GetDescendants() do if object.Name == "DrawerUI_Stage" then at(object, 0, 0, 1000, 700) end end end
 	end
 
 	run(script)
@@ -54,7 +54,7 @@ h.test(function()
 	local window = windows()[1]
 	is(`{#windows()} {window.Visible} {window:find("Title").Text}`, "1 true Script", "in a window")
 	is(`{window.Size.X.Offset} {window.Size.Y.Offset}`, "250 268", "as large as what can be seen, and the header")
-	local stage = window:find("Stage")
+	local stage = window:find("DrawerUI_Stage")
 	is(`{stage.Position.X.Offset} {stage.Position.Y.Offset} {stage.Size.X.Offset} {stage.Size.Y.Offset}`, "-750 -480 1000 700", "which shows that part of the screen")
 	at(env.shared.main, 750, 655, 250, 45)
 	local place = window.Position
@@ -100,6 +100,46 @@ h.test(function()
 	lay()
 	frame() frame()
 
+	-- --- a script's own title that drags its frame ---
+	local panel, input = env.shared.main, h.input
+	local U2, Press = env.UDim2, { UserInputType = env.Enum.UserInputType.MouseButton1, Position = V3.new(150, 60, 0) }
+	window:find("View").fake.AbsolutePosition, window:find("View").fake.AbsoluteSize = V2.new(100, 48), V2.new(250, 220)
+	panel.Position = U2.fromOffset(750, 480)
+	local from, off = window.Position, stage.Position
+	local function dragTo(x, y) panel.Position = U2.fromOffset(750 + x, 480 + y) at(panel, 750 + x, 480 + y, 250, 220) end
+	local function hold(x, y) input.mouse = V2.new(x, y) dragTo(x, y) frame() end
+	input.mouse = V2.zero
+	input.InputBegan:Fire(Press)
+	hold(-20, -10) hold(100, 60)
+	is(`{window.Size.X.Offset} {window.Position == from + U2.fromOffset(100, 60)} {stage.Position == off - U2.fromOffset(100, 60)}`, "250 true true", "takes the window along, and nothing is cut off")
+	input.InputEnded:Fire(Press)
+	dragTo(110, 66) -- it glides on
+	frame()
+	task.wait(0.45)
+	frame()
+	is(`{panel.Position == U2.fromOffset(750, 480)} {window.Position == from + U2.fromOffset(110, 66)} {stage.Position == off}`, "true true true", "then it is put back on the stage")
+	at(panel, 750, 480, 250, 220)
+	frame()
+	is(`{window.Size.X.Offset} {window.Size.Y.Offset}`, "250 268", "as large as before")
+	input.mouse = V2.zero
+	input.InputBegan:Fire(Press)
+	input.mouse = V2.new(8, 0)
+	at(panel, 750, 655, 250, 220)
+	frame()
+	is(window.Size.Y.Offset, 93, "a click on one that folds is no drag")
+	input.InputEnded:Fire(Press)
+	at(panel, 750, 480, 250, 220)
+	frame() frame()
+
+	-- Attributes of the script's own
+	panel:SetAttribute("Title", "fly [speed]")
+	W:Set("uiTheme", "Light")
+	W:Set("uiScale", 90)
+	task.wait(0.05)
+	is(math.round(root:find("Drawer"):FindFirstChildOfClass("UIScale").Scale * 100), 90, "don't stop the settings")
+	W:Set("uiTheme", "Midnight") W:Set("uiScale", 100)
+	task.wait(0.05)
+
 	is(page:find("Show closed windows").Visible, false, "none is closed")
 	click(window:find("Close"))
 	task.wait(0.05)
@@ -138,7 +178,7 @@ h.test(function()
 	local boards = {}
 	for index = 1, 2 do boards[index] = root:find(`DrawerUI_x_VR_Script{index}`) end
 	is(`{boards[1]:find("View") ~= nil} {boards[2]:find("View") ~= nil}`, "true true", "a board for each")
-	is(boards[2]:find("Stage").Size.Y.Offset < 768 - 48 - 36, true, "all of it fits on that")
+	is(boards[2]:find("DrawerUI_Stage").Size.Y.Offset < 768 - 48 - 36, true, "all of it fits on that")
 	is(boards[2]:find("Mover").Visible, true, "with a bar to move it")
 	local x = boards[1].Adornee.Position.X
 	is(`{x > 1} {boards[2].Adornee.Position.X < -1}`, "true true", "one on the right, one on the left")
@@ -147,6 +187,37 @@ h.test(function()
 	is(math.abs(boards[1].Adornee.Position.X - x) < 0.01, true, "it stays when the player looks away")
 	is(boards[1].Adornee.CanQuery, false, "the laser goes on beside it")
 	h.vr.hands.Head = CF.new(0, 5, 0)
+
+	-- its list follows the laser, also while the menu is closed
+	W:Close()
+	frame()
+	local long = env.Instance.new("ScrollingFrame")
+	long.Parent = env.shared.main
+	local mine
+	for _, object in windows() do if env.shared.main:IsDescendantOf(object) then mine = object end end
+	for _, object in { mine, long } do at(object, 0, 0, 1024, 768) end
+	long.fake.AbsoluteCanvasSize, long.fake.AbsoluteWindowSize = V2.new(1024, 3000), V2.new(1024, 768)
+	local board = mine.Parent.Parent.Adornee
+	local function point(down) -- the laser, straight at the board
+		local on = board.CFrame * V3.new(0, 0.5 - down, 0)
+		h.vr.hands.RightHand = h.camera.CFrame:Inverse() * CF.lookAt(on + board.CFrame.LookVector * -1, on)
+		if (h.vr.hands.RightHand.Position - V3.new(0, 5, 0)).Magnitude > (h.camera.CFrame:Inverse() * on - V3.new(0, 5, 0)).Magnitude then
+			h.vr.hands.RightHand = h.camera.CFrame:Inverse() * CF.lookAt(on + board.CFrame.LookVector, on)
+		end
+		frame()
+	end
+	point(0.6)
+	input.InputBegan:Fire(Press)
+	point(0.5) point(0.4)
+	is(`{long.CanvasPosition.Y > 20} {mine:FindFirstChild("Veil").Active}`, "true true", "scrolls, and what it is let go on isn't pressed")
+	input.InputEnded:Fire(Press)
+	is(mine:FindFirstChild("Veil").Active, false, "until then")
+	h.vr.hands.RightHand = CF.new(0, 5, 0)
+	long:Destroy()
+	task.wait(0.3) -- a click right after that does not count
+	W:Open()
+	lay()
+	frame()
 
 	env.shared.gui:Destroy()
 	frame()

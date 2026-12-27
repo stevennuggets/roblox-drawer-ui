@@ -376,7 +376,7 @@ local Config = (function()
 local HttpService = game:GetService("HttpService")
 
 
-local Config = { Version = "1.92.1" }
+local Config = { Version = "1.93.0" }
 
 local function palette(hex: { [string]: string }): { [string]: Color3 }
 	local colors = {}
@@ -476,6 +476,7 @@ Config.Theme = {
 		DashboardEnds = 150, -- for the time, and as much on the other side
 		KeyText = 44, -- the line with what was typed
 		KeyGap = 4,
+		HubPicture = Vector2.new(96, 54),
 		Snap = 8, -- an overlay jumps to an edge from this close
 		DragStart = 5, -- a press that moves less than this is a click
 		PullStart = 24, -- the same for scrolling with VR's laser, as pulling the trigger shakes it
@@ -565,6 +566,7 @@ Config.SoundFolder = `{FOLDER}/sounds`
 Config.ImageFolder = `{FOLDER}/images`
 Config.IconFolder = `{FOLDER}/icons`
 Config.ScriptFolder = `{FOLDER}/scripts`
+Config.HubFolder = `{FOLDER}/hub` -- pictures of the scripts in the Script hub
 Config.Source = `https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v{Config.Version}` -- this version's files
 
 -- One by one: not every executor makes the outer ones too
@@ -4332,6 +4334,54 @@ function Builder.LogLine(richText: string): TextLabel
 	})
 end
 
+-- One script in the Script hub
+type HubCard = { Card: Frame, Picture: ImageLabel, Title: TextLabel, Game: TextLabel, Facts: TextLabel, Run: TextButton, Save: TextButton, Copy: TextButton }
+
+function Builder.Hub(count: number): { Row: Frame, Cards: { HubCard } }
+	local cards: { HubCard }, rows = {}, {} :: { Instance }
+	for index = 1, count do
+		local function text(name: string, at: number, props: { [string]: any }): TextLabel
+			return build(label({
+				Name = name,
+				Position = UDim2.fromOffset(Size.HubPicture.X + Space.Page, at),
+				Size = UDim2.new(1, -Size.HubPicture.X - Space.Page, 0, 18),
+				TextSize = Theme.TextSize.Small,
+				TextColor3 = "Muted",
+				TextTruncate = Enum.TextTruncate.AtEnd,
+			}), props)
+		end
+		local title = text("Title", 0, { Font = Theme.FontBold, TextSize = Theme.TextSize.Body, TextColor3 = "Text" })
+		local about, facts = text("Game", 19, {}), text("Facts", 37, {})
+		local picture = build(Instance.new("ImageLabel"), {
+			Name = "Picture",
+			Size = UDim2.fromOffset(Size.HubPicture.X, Size.HubPicture.Y),
+			BackgroundColor3 = "Track",
+			BorderSizePixel = 0,
+			ScaleType = Enum.ScaleType.Crop,
+		}, { corner() })
+		local buttons = { optionButton("Run"), optionButton("Save"), optionButton("Copy") }
+		for place, one in buttons do
+			one.Size, one.LayoutOrder = UDim2.new(1 / 3, -Space.Small * 2 / 3, 1, 0), place
+			one.TextXAlignment = Enum.TextXAlignment.Center
+		end
+		local row = frame({
+			Name = "Buttons",
+			Position = UDim2.fromOffset(0, Size.HubPicture.Y + Space.Small),
+			Size = UDim2.new(1, 0, 0, Size.Control),
+		}, { sideBySide(), buttons[1], buttons[2], buttons[3] })
+		local card = frame({
+			Name = "Script",
+			LayoutOrder = index,
+			Size = UDim2.new(1, 0, 0, Size.HubPicture.Y + Size.Control + Space.Small + Space.Page * 2),
+			BackgroundTransparency = 0,
+			BackgroundColor3 = "Input",
+		}, { corner(), border(), padding(Space.Page, Space.Page), picture, title, about, facts, row })
+		table.insert(rows, card)
+		table.insert(cards, { Card = card, Picture = picture, Title = title, Game = about, Facts = facts, Run = buttons[1], Save = buttons[2], Copy = buttons[3] })
+	end
+	return { Row = column("Scripts", rows), Cards = cards }
+end
+
 type Toast = { Button: TextButton, Bar: Frame }
 
 function Builder.Toast(message: string, level: Color3): Toast
@@ -5630,10 +5680,10 @@ function Dashboard.New(context: Context): Dashboard
 			table.insert(connections, signal:Connect(run))
 		end
 		local gui = (Players.LocalPlayer :: Player):FindFirstChildOfClass("PlayerGui")
-		local known: { LayerCollector } = {}
+		local known: { [LayerCollector]: boolean } = {}
 		local function add(object: Instance)
 			if object:IsA("LayerCollector") and not string.find(object.Name, "^DrawerUI_") then
-				table.insert(known, object)
+				known[object] = true
 			end
 		end
 		if gui then
@@ -5641,9 +5691,16 @@ function Dashboard.New(context: Context): Dashboard
 				add(object)
 			end
 			on(gui.DescendantAdded, add)
+			on(gui.DescendantRemoving, function(object: any)
+				known[object] = nil
+				if hidden[object] then -- the game may use it again later
+					hidden[object] = nil
+					object.Enabled = true
+				end
+			end)
 		end
 		on(RunService.RenderStepped, function()
-			for _, object in known do
+			for object in known do
 				if object.Enabled then -- also if the game turns it on meanwhile
 					hidden[object] = true
 					object.Enabled = false
@@ -8274,6 +8331,7 @@ local Scripts = (function()
 -- shortcut: one that looks for them in its ScreenGui later (gui.Main) doesn't find them. Then the user switches this off.
 local CoreGui = game:GetService("CoreGui")
 local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
 
 
 local Theme = Config.Theme
@@ -8284,6 +8342,7 @@ local SETTLE = 1 -- seconds for a script to finish what it does with its ScreenG
 local DEEP = 6 -- how far down to look for what can be seen
 local WHOLE = 0.98 -- what covers that much of the stage is behind the rest, not a part of the script's own window
 local STILL = 0.4 -- seconds: a tooltip that goes along with the mouse is no reason to make the window larger
+Scripts.Stage = "DrawerUI_Stage" -- the name of what holds a script's own objects: nothing in there is the library's
 local NARROW = 200 -- pixels: its header has a name and a button
 
 type Context = {
@@ -8291,11 +8350,28 @@ type Context = {
 	layer: (way: string) -> Frame?, -- its board in VR
 	again: (way: string) -> (), -- that comes in front of the player
 	place: (object: GuiObject, point: Config.Point) -> (),
+	aim: (way: string) -> Vector3?, -- what the laser points at on its board
 	-- Makes its buttons work and gives it the theme's colors. hide: for the one that closes it
 	dress: (ui: Builder.Side, way: string, hide: () -> ()) -> (),
 	changed: () -> (), -- one was put away, or came back
 }
 type Stage = { gui: ScreenGui, frame: Frame, connections: { RBXScriptConnection } }
+-- Many scripts have a title that drags their own frame. That would take it over the edge of the stage, where it is cut off.
+-- So the window goes along with it, and once it rests, the frame is put back. From when it was pressed:
+type Grab = {
+	main: GuiObject,
+	stage: Frame,
+	at: Vector2, -- of the main piece, on the stage
+	size: Vector2,
+	from: Vector2, -- the mouse, or the laser
+	places: { [GuiObject]: UDim2 },
+	window: UDim2,
+	off: UDim2,
+	moves: boolean,
+	held: boolean,
+	last: Vector2, -- how far it was, and since when
+	since: number,
+}
 type Window = {
 	way: string,
 	ui: Builder.Side,
@@ -8310,6 +8386,7 @@ type Window = {
 	-- the mouse, which hides a tooltip again, and so on. mainAt: where that is in the window
 	main: GuiObject?,
 	mainAt: Vector2,
+	grab: Grab?,
 	known: { [GuiObject]: { at: Vector2, since: number } }, -- the pieces: how far from the main one, and since when
 }
 type Scripts = {
@@ -8381,7 +8458,7 @@ function Scripts.New(context: Context): Scripts
 	local listening = false
 	local running: Window? = nil -- where what comes now goes
 	local waits = 0 -- until then
-	local update: RBXScriptConnection? = nil
+	local updates: { RBXScriptConnection } = {} -- while there are windows
 
 	local function shows(window: Window): boolean
 		return window.ui.Frame.Visible
@@ -8442,8 +8519,89 @@ function Scripts.New(context: Context): Scripts
 		window.known = known
 		return low, high, main.low
 	end
+	local function pointerOn(window: Window): Vector2?
+		if window.parent == context.gui then
+			return UserInputService:GetMouseLocation()
+		end
+		local at = context.aim(window.way)
+		return if at then Vector2.new(at.X, at.Y) else nil
+	end
+	local function grab(window: Window)
+		local main, from = window.main, pointerOn(window)
+		window.grab = nil
+		for _, stage in window.stages do
+			if main and from and main:IsDescendantOf(stage.frame) then
+				local places = {}
+				for _, object in stage.frame:GetChildren() do -- such as a shadow that goes along
+					if object:IsA("GuiObject") then
+						places[object] = object.Position
+					end
+				end
+				local object: Instance? = main
+				while object and object ~= stage.frame do
+					if object:IsA("GuiObject") then
+						places[object] = object.Position
+					end
+					object = object.Parent
+				end
+				window.grab = {
+					main = main, stage = stage.frame, at = main.AbsolutePosition - stage.frame.AbsolutePosition, size = main.AbsoluteSize, from = from,
+					places = places, window = window.ui.Frame.Position, off = stage.frame.Position, moves = false, held = true, last = Vector2.zero, since = 0,
+				}
+			end
+		end
+	end
+	-- Whether the script's frame is being dragged. Then nothing is measured
+	local function dragged(window: Window): boolean
+		local now = window.grab
+		if not now then
+			return false
+		end
+		local main, onBoard = now.main, window.parent ~= context.gui
+		if not main:IsDescendantOf(now.stage) or not main.Visible or main.AbsoluteSize ~= now.size or window.hidden then
+			window.grab = nil
+			return false
+		end
+		local by = main.AbsolutePosition - now.stage.AbsolutePosition - now.at
+		if not now.moves then
+			local to = pointerOn(window)
+			local pulled = if to then to - now.from else Vector2.zero
+			-- With the mouse, about the same way. Else it is a menu that folds
+			now.moves = now.held
+				and by.Magnitude > 1
+				and pulled.Magnitude >= (if onBoard then Theme.Size.PullStart else Theme.Size.DragStart)
+				and by.Unit:Dot(pulled.Unit) > 0.7
+			if not now.moves then
+				if not now.held then
+					window.grab = nil
+				end
+				return false
+			end
+		end
+		for _, stage in window.stages do
+			stage.frame.Position = now.off - UDim2.fromOffset(by.X, by.Y)
+		end
+		if not onBoard then
+			window.ui.Frame.Position = now.window + UDim2.fromOffset(by.X, by.Y)
+		end
+		if now.held or (by - now.last).Magnitude > 1 then
+			now.last, now.since = by, os.clock()
+		elseif os.clock() - now.since >= STILL then -- some glide on after it is let go
+			for object, place in now.places do
+				object.Position = place
+			end
+			for _, stage in window.stages do
+				stage.frame.Position = now.off
+			end
+			window.grab, window.moved = nil, true -- back on the screen, if it is past its edge
+		end
+		return true
+	end
 	local function draw(window: Window)
 		layout(window) -- the headset may be on or off since
+		if dragged(window) then
+			return
+		end
 		local ui, before = window.ui, window.main
 		local low, high, main = measure(window)
 		local visible = low ~= nil and not window.hidden
@@ -8493,9 +8651,11 @@ function Scripts.New(context: Context): Scripts
 		end
 		window.ui.Frame:Destroy()
 		window.ui.Mover:Destroy()
-		if #windows == 0 and update then
-			update:Disconnect()
-			update = nil
+		if #windows == 0 then
+			for _, connection in updates do
+				connection:Disconnect()
+			end
+			table.clear(updates)
 		end
 		context.changed()
 	end
@@ -8513,11 +8673,14 @@ function Scripts.New(context: Context): Scripts
 		view.Name, view.BackgroundTransparency, view.ClipsDescendants = "View", 1, true
 		view.Position, view.Size = UDim2.fromOffset(0, Theme.Size.Header), UDim2.new(1, 0, 1, -Theme.Size.Header)
 		view.Parent = ui.Frame
+		local veil = Instance.new("Frame") -- for the laser, see startPull in Controller.luau
+		veil.Name, veil.BackgroundTransparency, veil.Size, veil.ZIndex = "Veil", 1, UDim2.fromScale(1, 1), 7
+		veil.Parent = ui.Frame
 		ui.Frame.Name, ui.Frame.Visible, ui.Frame.ZIndex = "Script", false, 6
 		ui.Title.Text, ui.Close.Visible, ui.List.Visible = name, true, false
 		local window: Window = {
 			way = VR.Script(index), ui = ui, view = view, parent = nil, stages = {}, hidden = false, size = Vector2.zero, moved = false, placed = false,
-			main = nil, mainAt = Vector2.zero, known = {},
+			main = nil, mainAt = Vector2.zero, grab = nil, known = {},
 		}
 		table.insert(windows, window)
 		context.dress(ui, window.way, function()
@@ -8526,18 +8689,35 @@ function Scripts.New(context: Context): Scripts
 			context.changed()
 		end)
 		context.again(window.way)
-		update = update or RunService.RenderStepped:Connect(function()
-			for _, each in table.clone(windows) do
-				draw(each)
-			end
-		end)
+		if #updates == 0 then
+			table.insert(updates, RunService.RenderStepped:Connect(function()
+				for _, each in table.clone(windows) do
+					draw(each)
+				end
+			end))
+			table.insert(updates, UserInputService.InputBegan:Connect(function(input)
+				for _, each in if Keys.IsPress(input) then windows else {} do
+					local at = if each.parent == context.gui then input.Position else context.aim(each.way)
+					if at and shows(each) and Builder.Covers(each.view, at) then
+						grab(each)
+					end
+				end
+			end))
+			table.insert(updates, UserInputService.InputEnded:Connect(function(input)
+				for _, each in if Keys.IsPress(input) then windows else {} do
+					if each.grab then
+						each.grab.held = false
+					end
+				end
+			end))
+		end
 		return window
 	end
 
 	-- Moves over what is in it, and what the script adds to it later
 	local function host(window: Window, gui: ScreenGui)
 		local frame = Instance.new("Frame")
-		frame.Name, frame.BackgroundTransparency, frame.ZIndex = "Stage", 1, gui.DisplayOrder
+		frame.Name, frame.BackgroundTransparency, frame.ZIndex = Scripts.Stage, 1, gui.DisplayOrder
 		frame.Parent = window.view
 		local stage: Stage = { gui = gui, frame = frame, connections = {} }
 		local function move(object: Instance)
@@ -8658,9 +8838,8 @@ function Scripts.New(context: Context): Scripts
 			for _, connection in connections do
 				connection:Disconnect()
 			end
-			if update then
-				update:Disconnect()
-				update = nil
+			for _, connection in updates do
+				connection:Disconnect()
 			end
 			for _, window in windows do
 				for _, stage in window.stages do
@@ -9774,8 +9953,15 @@ function BuiltinTabs.Profiles(tab: any, profiles: Profiles.Profiles, toast: (mes
 	tab:AddLabel("Changes are saved to the current profile as you make them. The panel's own theme, size, sounds and layout are the same in every profile.")
 end
 
--- Write code and run it. refresh: shows the output. windows: for what it draws
-function BuiltinTabs.Executor(tab: any, refresh: () -> (), toast: (message: string, level: string?, seconds: number?) -> (), windows: Scripts.Scripts, look: Look)
+-- Runs code, for the executor and the script hub
+type Runner = {
+	Lines: { string }, -- what it printed
+	Run: (code: string, name: string) -> (), -- errors if it doesn't start
+	Windows: Scripts.Scripts, -- for what it draws
+	Saved: () -> (), -- there is a new file in Config.ScriptFolder
+}
+-- refresh: shows the output
+function BuiltinTabs.Runner(refresh: () -> (), toast: (message: string, level: string?, seconds: number?) -> (), windows: Scripts.Scripts, look: Look): Runner
 	local lines: { string } = {}
 	local waiting = false
 	local function show()
@@ -9834,7 +10020,12 @@ function BuiltinTabs.Executor(tab: any, refresh: () -> (), toast: (message: stri
 			error(failed, 0)
 		end
 	end
+	return { Lines = lines, Run = run, Windows = windows, Saved = function() end }
+end
 
+-- Write code and run it
+function BuiltinTabs.Executor(tab: any, refresh: () -> (), toast: (message: string, level: string?, seconds: number?) -> (), runner: Runner, look: Look)
+	local lines, run, windows = runner.Lines, runner.Run, runner.Windows
 	local code = tab:AddTextbox({ Name = "Code", Placeholder = 'print("Hello")', Rows = 8, Code = true })
 	local row = tab:AddRow()
 	row:AddButton({
@@ -9885,7 +10076,7 @@ function BuiltinTabs.Executor(tab: any, refresh: () -> (), toast: (message: stri
 	end
 	local folder = Config.ScriptFolder
 	local files: { string } = {}
-	local function look()
+	local function list()
 		table.clear(files)
 		for _, name in Config.NamesIn(folder) do
 			local ending = string.match(string.lower(name), "%.(%w+)$")
@@ -9895,13 +10086,19 @@ function BuiltinTabs.Executor(tab: any, refresh: () -> (), toast: (message: stri
 		end
 		table.sort(files)
 	end
-	look()
+	list()
 	local pick = tab:AddDropdown({
 		Name = "Saved scripts",
 		Info = `The files in {folder}, in the executor's workspace folder`,
 		Options = files,
 		Placeholder = "Pick one",
 	})
+	local function again()
+		local before = pick:Get()
+		list()
+		pick:SetOptions(files, if table.find(files, before) then before else "")
+	end
+	runner.Saved = again
 	local function read(): string
 		return readfile(`{folder}/{pick:Get()}`)
 	end
@@ -9929,7 +10126,7 @@ function BuiltinTabs.Executor(tab: any, refresh: () -> (), toast: (message: stri
 			Confirm = "Delete this script's file?",
 			Callback = function()
 				delfile(`{folder}/{pick:Get()}`)
-				look()
+				list()
 				pick:SetOptions(files, "")
 			end,
 		})
@@ -9947,7 +10144,7 @@ function BuiltinTabs.Executor(tab: any, refresh: () -> (), toast: (message: stri
 			local file = if string.find(string.lower(name), "%.luau?$") then name else `{name}.lua`
 			Config.MakeFolder(folder)
 			writefile(`{folder}/{file}`, code:Get())
-			look()
+			list()
 			pick:SetOptions(files, file)
 			typed:Set("")
 			toast(`Saved {file}`, "Success")
@@ -9955,11 +10152,7 @@ function BuiltinTabs.Executor(tab: any, refresh: () -> (), toast: (message: stri
 	})
 	save:AddButton({
 		Name = "Look for new files",
-		Callback = function()
-			local before = pick:Get()
-			look()
-			pick:SetOptions(files, if table.find(files, before) then before else "")
-		end,
+		Callback = again,
 	})
 end
 
@@ -10831,6 +11024,299 @@ end
 return BuiltinTabs
 end)()
 
+local Hub = (function()
+-- The Script hub tab: what players share on scriptblox.com, to look through, run and save.
+-- Everything that comes from there was written by strangers: texts are cleaned, pictures checked, and code only runs once
+-- the user agreed to that script.
+local HttpService = game:GetService("HttpService")
+
+
+local Hub = {}
+
+local SITE = "https://scriptblox.com"
+local COUNT = 10 -- on a page
+local KEPT = 100 -- pictures, of about 150 KB
+
+type Context = {
+	mount: (row: GuiObject) -> (),
+	press: (button: TextButton, run: () -> ()) -> (),
+	hoverBox: (button: TextButton) -> (),
+	watch: (text: TextLabel, over: GuiObject) -> (), -- shows all of a long one while the mouse is on "over"
+	confirm: (question: string) -> boolean,
+	toast: (message: string, level: string?, seconds: number?) -> (),
+	refresh: () -> (),
+	run: (code: string, name: string) -> (), -- errors if it doesn't start
+	saved: () -> (), -- a script was put in Config.ScriptFolder
+	destroyed: () -> boolean,
+}
+type Filters = { search: string, here: boolean, sort: string, verified: boolean, keyless: boolean }
+type Item = { title: string, game: string, facts: string, code: string, picture: string? }
+
+-- unknown: the site has nothing for this game, and then it leaves out what works in every game too. So ask for that
+local function address(filters: Filters, page: number, unknown: boolean): string
+	local parts = { `page={page}`, `max={COUNT}`, "mode=free", "patched=0", `sortBy={filters.sort}`, "order=desc" }
+	local function add(on: boolean, part: string)
+		if on then
+			table.insert(parts, part)
+		end
+	end
+	add(filters.search ~= "", `q={HttpService:UrlEncode(filters.search)}`)
+	-- shortcut: in a game of several places, the site may only know the first one. In the others it counts as unknown
+	add(filters.here, if unknown then "universal=1" else `placeId={game.PlaceId}`)
+	add(filters.verified, "verified=1")
+	add(filters.keyless, "key=0")
+	return `{SITE}/api/script/{if filters.search == "" then "fetch" else "search"}?{table.concat(parts, "&")}`
+end
+
+local function short(value: any): string
+	local number = if type(value) == "number" then value else 0
+	for _, unit in { { 1e6, "M" }, { 1e3, "K" } } do
+		if number >= unit[1] :: number then
+			return `{math.floor(number / unit[1] :: number * 10) / 10}{unit[2]}`
+		end
+	end
+	return `{number}`
+end
+local function line(value: any, most: number): string?
+	local text = Config.CleanText(value, most)
+	return if text then string.match(string.gsub(text, "[%s%c]+", " "), "^ ?(.-) ?$") else nil
+end
+-- nil: it isn't what a script looks like there
+local function read(raw: any): Item?
+	if type(raw) ~= "table" or type(raw.script) ~= "string" then
+		return nil
+	end
+	local facts = { `{short(raw.views)} views` }
+	if raw.verified == true then
+		table.insert(facts, 1, "✅ Verified")
+	end
+	if raw.key == true then
+		table.insert(facts, 1, "⚠ Needs a key")
+	end
+	local picture = if type(raw.image) == "string" then string.match(raw.image, "^/images/[%w%-_/]+%.%w+$") else nil
+	return {
+		title = line(raw.title, 100) or "?",
+		game = (if type(raw.game) == "table" then line(raw.game.name, 60) else nil) or "",
+		facts = table.concat(facts, " · "),
+		code = raw.script,
+		picture = if picture and Images.IsFile(picture) then picture else nil, -- Roblox can't show .webp
+	}
+end
+
+local function isPicture(data: string): boolean
+	return string.sub(data, 2, 4) == "PNG" or string.sub(data, 1, 2) == "\255\216" -- the latter: a .jpg
+end
+-- Kept as files, because Roblox shows no pictures from the web. Waits.
+local function show(picture: string): string
+	local folder = Config.HubFolder
+	local path = `{folder}/{string.match(picture, "[^/]+$")}`
+	if not isfile(path) then
+		local data = (game :: any):HttpGet(SITE .. picture)
+		assert(isPicture(data), "not a picture")
+		Config.MakeFolder(folder)
+		writefile(path, data)
+	end
+	return getcustomasset(path)
+end
+local function tidy()
+	local names = Config.NamesIn(Config.HubFolder)
+	for _, name in if #names > KEPT then names else {} do
+		delfile(`{Config.HubFolder}/{name}`)
+	end
+end
+
+-- Returns what to call each time the tab is in sight: it loads nothing before the first time.
+function Hub.Tab(tab: any, context: Context): () -> ()
+	local filters: Filters = { search = "", here = true, sort = "views", verified = false, keyless = false }
+	local items: { Item } = {}
+	local page, pages = 1, 1
+	local unknown = false
+	local state = "" -- above the scripts, or instead of them
+	local loading = 0 -- counts: only the last one that began may show what it got
+	local started = false
+	local agreed: { [string]: boolean } = {} -- by code
+	local ui = Builder.Hub(COUNT)
+	local pictures = getcustomasset and writefile and isfile and isfolder and makefolder and listfiles and delfile
+
+	local function draw()
+		for index, card in ui.Cards do
+			local item = items[index]
+			card.Card.Visible = item ~= nil
+			if item then
+				card.Title.Text, card.Game.Text, card.Facts.Text = item.title, item.game, item.facts
+				card.Picture.Image = ""
+			end
+		end
+		context.refresh()
+	end
+	local function load(to: number)
+		if not started then
+			return
+		end
+		loading += 1
+		local mine = loading
+		local function late(): boolean
+			return mine ~= loading or context.destroyed()
+		end
+		page, items, state = to, {}, "Loading…"
+		unknown = unknown and to > 1
+		draw()
+		task.spawn(function()
+			local function ask(): any
+				return HttpService:JSONDecode((game :: any):HttpGet(address(filters, to, unknown))).result
+			end
+			local ok, result = pcall(ask)
+			if ok and not late() and filters.here and to == 1 and type(result) == "table" and type(result.scripts) == "table" and #result.scripts == 0 then
+				unknown = true
+				ok, result = pcall(ask)
+			end
+			if late() then
+				return
+			end
+			if not ok or type(result) ~= "table" or type(result.scripts) ~= "table" then
+				state = `⚠ scriptblox.com didn't answer. Press "Reload" to try again.{if ok then "" else `\n{result}`}`
+				draw()
+				return
+			end
+			for _, raw in result.scripts do
+				local item = read(raw)
+				if item and #items < COUNT then
+					table.insert(items, item)
+				end
+			end
+			pages = if type(result.totalPages) == "number" then math.max(1, result.totalPages) else 1
+			state = if #items == 0 then "Nothing found" elseif unknown then "Nothing found for this game. These work in every game:" else ""
+			draw()
+			for index, item in if pictures then items else {} do
+				local done, image = pcall(function()
+					return if item.picture then show(item.picture) else ""
+				end)
+				if late() then
+					return
+				elseif done then -- without one, the card stays grey
+					ui.Cards[index].Picture.Image = image
+				end
+			end
+		end)
+	end
+	local function filter(key: string): (value: any) -> ()
+		return function(value)
+			(filters :: any)[key] = value
+			load(1)
+		end
+	end
+
+	tab:AddTextbox({
+		Name = "Search", Placeholder = "A game, or what it should do", Live = false, MaxLength = 80,
+		Callback = function(text: string)
+			filters.search = string.match(text, "^%s*(.-)%s*$") :: string
+			load(1)
+		end,
+	})
+	local group = tab:AddGroup({ Name = "Filters" })
+	group:AddDropdown({
+		Name = "Show", Options = { { true, "For this game" }, { false, "All games" } }, Default = true, Callback = filter("here"),
+		Info = "For this game: also scripts that work in every game",
+	})
+	group:AddDropdown({
+		Name = "First", Default = "views", Callback = filter("sort"),
+		Options = { { "views", "Most viewed" }, { "likeCount", "Most liked" }, { "updatedAt", "Last updated" }, { "createdAt", "Newest" } },
+	})
+	group:AddToggle({ Name = "Only verified", Info = "By scriptblox.com. That doesn't mean it is safe.", Callback = filter("verified") })
+	group:AddToggle({ Name = "Only without a key", Callback = filter("keyless") })
+	tab:AddLabel(function()
+		return state
+	end, {
+		Hidden = function()
+			return state == ""
+		end,
+	})
+	context.mount(ui.Row)
+	local row = tab:AddRow()
+	row:AddButton({
+		Name = "Back",
+		Disabled = function()
+			return page <= 1
+		end,
+		Callback = function()
+			load(page - 1)
+		end,
+	})
+	row:AddButton({
+		Name = "Next",
+		Disabled = function()
+			return page >= pages
+		end,
+		Callback = function()
+			load(page + 1)
+		end,
+	})
+	row:AddButton({
+		Name = "Reload",
+		Callback = function()
+			load(page)
+		end,
+	})
+	tab:AddLabel(function()
+		return `Page {page} of {pages}. Players share these on scriptblox.com. This menu doesn't check them, so only run what you trust.`
+	end)
+
+	for index, card in ui.Cards do
+		context.watch(card.Title, card.Card)
+		local function button(object: TextButton, run: (item: Item) -> ())
+			context.hoverBox(object)
+			context.press(object, function()
+				local item = items[index]
+				if item then
+					local ok, problem = pcall(run, item)
+					if not ok and not context.destroyed() then
+						context.toast(`{item.title}: {problem}`, "Error")
+					end
+				end
+			end)
+		end
+		button(card.Run, function(item)
+			if not agreed[item.code] then
+				if not context.confirm(`Run "{item.title}"? A player shared it on scriptblox.com. A script can do anything your executor can, so only run what you trust.`) then
+					return
+				end
+				agreed[item.code] = true
+			end
+			context.run(item.code, item.title)
+			context.toast(`Started {item.title}`, "Success")
+		end)
+		card.Save.Visible, card.Copy.Visible = writefile ~= nil and isfolder ~= nil, setclipboard ~= nil
+		button(card.Save, function(item)
+			local name = `{Config.FileName(Config.CleanText(item.title, 60) or "Script")}.lua`
+			if isfile(`{Config.ScriptFolder}/{name}`) and not context.confirm(`Replace the saved script {name}?`) then
+				return
+			end
+			Config.MakeFolder(Config.ScriptFolder)
+			writefile(`{Config.ScriptFolder}/{name}`, item.code)
+			context.saved()
+			context.toast(`Saved to {Config.ScriptFolder}/{name}`, "Success")
+		end)
+		button(card.Copy, function(item)
+			setclipboard(item.code)
+			context.toast("Copied to clipboard", "Success")
+		end)
+	end
+	draw()
+
+	return function()
+		if not started then
+			started = true
+			if pictures then
+				pcall(tidy)
+			end
+			load(1)
+		end
+	end
+end
+
+return Hub
+end)()
+
 local Controller = (function()
 -- The library itself: CreateWindow, tabs, controls, tweens, input, saving and cleanup.
 local ContentProvider = game:GetService("ContentProvider")
@@ -11087,6 +11573,7 @@ type Window = Controls & {
 	AddSettingsTab: (self: any) -> (), -- theme, size, sounds on or off, key, reset
 	AddOverlaysTab: (self: any) -> (), -- show and pin each overlay
 	AddExecutorTab: (self: any) -> (), -- an app that runs the code one types, or saved scripts
+	AddScriptHubTab: (self: any) -> (), -- an app to look through the scripts on scriptblox.com, and run them
 	-- An app that draws itself, in a window of its own, with a tab in the panel. Also returns what opens it
 	AddApp: (self: any, options: AppOptions) -> (Tab, () -> ()),
 	AddLogsTab: (self: any) -> (), -- what Log wrote, with a filter
@@ -11805,10 +12292,10 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 					(instance :: UICorner).CornerRadius = UDim.new(0, look.Radius * (value :: any))
 				elseif name == "Surface" then
 					(instance :: GuiObject).BackgroundTransparency = surface(value :: any)
-				else
+				elseif color[value :: any] then -- else it is an app's own attribute
 					put(instance, name, value :: any)
 				end
-				if name == "TextColor3" and not (instance:IsA("TextButton") and instance.Text == "") then
+				if name == "TextColor3" and color[value :: any] and not (instance:IsA("TextButton") and instance.Text == "") then
 					shades.Outline(instance, {
 						size = look.TextOutlineSize,
 						opacity = look.TextOutlineOpacity,
@@ -11818,10 +12305,15 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 				end
 			end
 		end
-		fill(root)
-		for _, descendant in root:GetDescendants() do
-			fill(descendant)
+		local function go(instance: Instance)
+			fill(instance)
+			for _, child in instance:GetChildren() do
+				if child.Name ~= Scripts.Stage then
+					go(child)
+				end
+			end
 		end
+		go(root)
 	end
 
 	local longText = LongText.New({
@@ -12176,8 +12668,10 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 			elseif not child:IsA("ScrollingFrame") then
 				found = listAt(child, point, axis) or found
 			elseif Builder.Covers(child, point) then
-				-- The way it scrolls: across, its own bar counts as a few pixels more
-				local more = child.ScrollingDirection == way and (child.AbsoluteCanvasSize - child.AbsoluteWindowSize):Dot(axis) > 0
+				-- The way it scrolls: across, its own bar counts as a few pixels more. Those of other scripts mostly say both ways
+				local both = child.ScrollingDirection == Enum.ScrollingDirection.XY
+				local more = (both or child.ScrollingDirection == way)
+					and (child.AbsoluteCanvasSize - child.AbsoluteWindowSize):Dot(axis) > (if both then child.ScrollBarThickness else 0)
 				found = listAt(child, point, axis) or (if more then child else found)
 			end
 		end
@@ -12237,6 +12731,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		end
 		local list: ScrollingFrame? = nil
 		local axis, start = Vector2.yAxis, Vector2.zero
+		local veil = (root:FindFirstChild("Veil") or shell.Veil) :: Frame -- a script's window has its own
 		drag = {
 			input = input,
 			move = function(position: Vector3)
@@ -12246,7 +12741,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 					list = listAt(root, from, axis)
 					if list then
 						from, by, start = position, Vector2.zero, list.CanvasPosition
-						shell.Veil.Active = true -- what is let go on must not count as clicked
+						veil.Active = true -- what is let go on must not count as clicked
 						setScrolling(false) -- its bar may be under the laser
 						hideTip()
 					end
@@ -12258,7 +12753,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 				end
 			end,
 			finish = function()
-				shell.Veil.Active = false
+				veil.Active = false
 				if list then
 					pulledAt = os.clock()
 				end
@@ -12300,6 +12795,9 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 			put(button, "TextColor3", if isOn() then "Accent" elseif hot then "Text" else "Muted", Theme.Tween.Hover)
 		end
 		table.insert(painters, paint)
+		button.Destroying:Connect(function()
+			table.remove(painters, table.find(painters, paint))
+		end)
 		onHover(button, function(value)
 			hot = value
 			paint()
@@ -13524,7 +14022,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		UserInputService.InputBegan:Connect(function(input)
 			if isCtrl(input) and isOpen and columns() then
 				setScrolling(false) -- Ctrl + wheel goes sideways, so the pane under the mouse must hold still
-			elseif isPress(input) and VR.On() and isOpen and not drag and not messages.Asking() and not arrange.Active() and not keyboard.Over(input) then
+			elseif isPress(input) and VR.On() and (isOpen or board.Pointed() ~= nil) and not drag and not messages.Asking() and not arrange.Active() and not keyboard.Over(input) then
 				startPull(input) -- a slider that is pressed too takes over
 			end
 		end),
@@ -14864,7 +15362,8 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 	local function firstLetter(name: string): string
 		return string.sub(name, 1, utf8.offset(name, 2) :: number - 1)
 	end
-	local function addTab(_: any, tabOptions: TabOptions, size: Vector2?): Tab
+	-- shown: each time it may have come in sight. Also returns what puts other rows between its controls
+	local function addTab(_: any, tabOptions: TabOptions, size: Vector2?, shown: (() -> ())?): (Tab, Mount)
 		local name, icon = tabOptions.Name, tabOptions.Icon
 		for _, other in tabs do
 			assert(other.name ~= name, `DrawerUI: there is already a tab called "{name}"`)
@@ -14939,6 +15438,9 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 			built.Button.Visible = not aside_
 			card.Visible = if query ~= "" then hit else on or cols or not layout.Pages or aside_
 			pane.Visible = cols and hit and not aside_
+			if shown and isOpen and card.Visible and (not aside_ or besides.IsOpen(name)) then
+				shown()
+			end
 		end
 		local function layoutTab(tabSize: Vector2, showName: boolean)
 			local size, side = Theme.Size, layout.Tabs
@@ -15027,7 +15529,8 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		end
 		applyLayout() -- the bar shows from the second tab on
 
-		return controls(mounter(card, section, nil), name, section.fold)
+		local mount = mounter(card, section, nil)
+		return controls(mount, name, section.fold), mount
 	end
 
 	-- --- built-in tabs ---
@@ -15050,7 +15553,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 	end
 	window.Gui = screenGui
 	window.AddTab = function(_: any, tabOptions: TabOptions)
-		return addTab(nil, tabOptions)
+		return (addTab(nil, tabOptions))
 	end
 	window.AddFavoritesTab = function()
 		local tab = addTab(nil, { Name = "Favorites", Icon = "⭐", Open = true })
@@ -15069,22 +15572,35 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 			end,
 		})
 	end
-	window.AddExecutorTab = function()
-		local own = scripts or Scripts.New({
+	local function refreshLater() -- what runs can go on after the window is gone
+		if not destroyed then
+			refresh()
+		end
+	end
+	local shownRunner: BuiltinTabs.Runner? = nil
+	local function runner(): BuiltinTabs.Runner
+		if shownRunner then
+			return shownRunner
+		end
+		local own = Scripts.New({
 			gui = gui,
 			layer = board.Layer,
 			again = board.Again,
+			aim = function(way)
+				return (board.Aim(way))
+			end,
 			place = function(object, point)
 				place(object, point)
 			end,
 			dress = function(ui, way, hide)
-				skin(ui.Frame)
-				skin(ui.Mover)
-				table.insert(painters, function()
-					if ui.Frame.Parent then -- else its script is gone
-						skin(ui.Frame)
-						skin(ui.Mover)
-					end
+				local function paint()
+					skin(ui.Frame)
+					skin(ui.Mover)
+				end
+				paint()
+				table.insert(painters, paint)
+				ui.Frame.Destroying:Connect(function()
+					table.remove(painters, table.find(painters, paint))
 				end)
 				windowButton(ui.Close, function()
 					return false
@@ -15094,18 +15610,48 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 				end, function() end)
 				newMover(ui.Mover, ui.MoverLine, way)
 			end,
-			changed = function()
-				if not destroyed then
-					refresh()
-				end
+			changed = refreshLater,
+		})
+		local new = BuiltinTabs.Runner(refreshLater, messages.Toast, own, look)
+		scripts, shownRunner = own, new
+		return new
+	end
+	window.AddExecutorTab = function()
+		BuiltinTabs.Executor(addTab(nil, { Name = "Executor", Icon = "⌨", App = true }), refreshLater, messages.Toast, runner(), look)
+	end
+	window.AddScriptHubTab = function()
+		local start: (() -> ())? = nil
+		local runs = runner()
+		local tab, mount = addTab(nil, { Name = "Script hub", Icon = "🎮", App = true }, nil, function()
+			if start then
+				start()
+			end
+		end)
+		start = Hub.Tab(tab, {
+			mount = function(row)
+				mount(row, {}, "scripts").plain = true
+			end,
+			press = function(button, run)
+				onPress(button, run)
+			end,
+			hoverBox = function(button)
+				hoverBox(button)
+			end,
+			watch = longText.Watch,
+			confirm = messages.Confirm,
+			toast = messages.Toast,
+			refresh = refreshLater,
+			run = runs.Run,
+			saved = function()
+				runs.Saved()
+			end,
+			destroyed = function()
+				return destroyed
 			end,
 		})
-		scripts = own
-		BuiltinTabs.Executor(addTab(nil, { Name = "Executor", Icon = "⌨", App = true }), function()
-			if not destroyed then -- what it runs can go on after that
-				refresh()
-			end
-		end, messages.Toast, own, look)
+		for _, record in tabs do
+			record.paint() -- the panel may be open on it already
+		end
 	end
 	window.AddApp = function(_: any, appOptions: AppOptions)
 		local name, shape = appOptions.Name, appOptions.Shape or Vector2.new(16, 9)

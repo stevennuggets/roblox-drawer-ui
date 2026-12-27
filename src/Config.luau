@@ -4,7 +4,7 @@ local HttpService = game:GetService("HttpService")
 
 local Shades = require("./Shades")
 
-local Config = { Version = "1.92.1" }
+local Config = { Version = "1.93.0" }
 
 local function palette(hex: { [string]: string }): { [string]: Color3 }
 	local colors = {}
@@ -104,6 +104,7 @@ Config.Theme = {
 		DashboardEnds = 150, -- for the time, and as much on the other side
 		KeyText = 44, -- the line with what was typed
 		KeyGap = 4,
+		HubPicture = Vector2.new(96, 54),
 		Snap = 8, -- an overlay jumps to an edge from this close
 		DragStart = 5, -- a press that moves less than this is a click
 		PullStart = 24, -- the same for scrolling with VR's laser, as pulling the trigger shakes it
@@ -193,6 +194,7 @@ Config.SoundFolder = `{FOLDER}/sounds`
 Config.ImageFolder = `{FOLDER}/images`
 Config.IconFolder = `{FOLDER}/icons`
 Config.ScriptFolder = `{FOLDER}/scripts`
+Config.HubFolder = `{FOLDER}/hub` -- pictures of the scripts in the Script hub
 Config.Source = `https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v{Config.Version}` -- this version's files
 
 -- One by one: not every executor makes the outer ones too

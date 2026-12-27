@@ -11,7 +11,7 @@ jobs:
       - name: Get the tools
         run: |
           mkdir "$RUNNER_TEMP/bin" && cd "$RUNNER_TEMP/bin"
-          curl -fsSL --remote-name-all \
+          curl -fsSL --retry 3 --remote-name-all \
             https://github.com/lune-org/lune/releases/download/v0.11.2/lune-0.11.2-linux-x86_64.zip \
             https://github.com/JohnnyMorganz/luau-lsp/releases/download/1.71.0/luau-lsp-linux-x86_64.zip \
             https://github.com/luau-lang/luau/releases/download/0.751/luau-ubuntu.zip

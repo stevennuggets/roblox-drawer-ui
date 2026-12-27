@@ -3,7 +3,7 @@
 A slide-in settings drawer for Roblox scripts, ported from [userscript-drawer-ui](https://github.com/stevennuggets/userscript-drawer-ui). One file, loaded with `loadstring`.
 
 ```lua
-local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.92.1/dist/DrawerUI.lua"))()
+local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.93.0/dist/DrawerUI.lua"))()
 
 local Window = DrawerUI:CreateWindow({ Title = "My menu", Store = DrawerUI.FileStore("my-menu") })
 local Main = Window:AddTab({ Name = "Main", Icon = "🏠" })
@@ -106,7 +106,7 @@ These are first-run values, which the user can change in the built-in tabs:
 Methods:
 
 - `AddTab({ Name, Icon, Open, Side, App })`: `Open = true` starts the section expanded when `Pages` is off. `Side = "Left"` or `"Right"` gives it a window of its own in [VR](#vr), `App = true` makes it an app of the launcher there
-- `AddFavoritesTab()`, `AddLayoutTab()`, `AddOverlaysTab()`, `AddLogsTab()`, `AddProfilesTab()`, `AddSoundsTab()`, `AddSettingsTab()`, `AddExecutorTab()`
+- `AddFavoritesTab()`, `AddLayoutTab()`, `AddOverlaysTab()`, `AddLogsTab()`, `AddProfilesTab()`, `AddSoundsTab()`, `AddSettingsTab()`, `AddExecutorTab()`, `AddScriptHubTab()`
 - `AddApp({ Name, Icon, Shape, New })`: an app that draws itself, in a window of its own, see [below](#an-app-in-its-own-window)
 - every `Add…` from [Controls](#controls): on the window itself, the control goes above the tabs' own
 - `Open()`, `Close()`, `Toggle()`, `IsOpen()`, `Destroy()`
@@ -126,6 +126,7 @@ Call `AddFavoritesTab` before your own tabs and the other built-in tabs last:
 
 - **Favorites:** the controls the user gave a star, all in one place. With this tab, a ⭐ shows at the left edge of the control, row or group the mouse is on. A click on it adds it, and another one removes it. With a gamepad, that is X. A group comes along with everything in it. While the Favorites tab shows, they are in there instead of in their own tab, also when all sections show at once. They are saved by tab, group and name, so renaming one of those loses the star. "Reset everything to defaults" clears them.
 - **Executor:** a box to write code in, "Run", and what that code prints. Code can be saved under a name, and the scripts in the `DrawerUI/scripts` folder of the executor's workspace can be run, changed and deleted. In [VR](#vr) it is an app. With "Scripts in windows", what a script draws goes in a window as large as that, see [below](#scripts-in-windows).
+- **Script hub:** the free scripts that players share on [scriptblox.com](https://scriptblox.com), with pictures: for this game or all of them, by views, likes or date, with a search. Each can be run, saved for the Executor, or copied. See [below](#script-hub).
 - **Logs:** what `Window:Log` wrote, and what went wrong: warnings and errors shown with `Window:Toast`, errors in the functions you give the library (`Callback`, `Pressed`, `Text` and so on), and settings that couldn't be loaded or saved. With a filter, copy and clear.
 - **Overlays:** a switch for all of them, with a shortcut for keyboard and gamepad, switches to show and pin each overlay, snapping, and one set of controls for the look of all of them, or of the one you pick: text, text outline, background, outline and size. A look can be saved under a name, and used in every script. For the performance overlay also what it shows.
 - **Layout:** drawer or floating window, edge, tab bar side, tab sizes and names, one page per tab or one long list, pane sizes, width and height, faded opacity.
@@ -216,6 +217,7 @@ The bar is also a launcher. A tab with `App = true` isn't in the panel then, but
 
 ```lua
 Window:AddExecutorTab() -- the first app: write code and run it
+Window:AddScriptHubTab() -- the next: scripts of other players
 local Radio = Window:AddTab({ Name = "Radio", Icon = "🔊", App = true })
 Radio:AddSlider({ Name = "Volume", Flag = "radioVolume", Min = 0, Max = 100, Default = 50 })
 ```
@@ -252,14 +254,25 @@ The script draws what is in the window, and the library does the rest: the heade
 
 ### Scripts in windows
 
-With `AddExecutorTab()`, a script that is run there gets its own window: Infinite Yield becomes a small one, a large hub a large one. The window follows when the script grows, folds or hides its menu. What pops up beside that gets room once it rests, so a tooltip doesn't shake the window. Drag the header to move it. × puts it away, and "Show closed windows" in the Executor tab brings it back. It stays when the panel closes.
+With `AddExecutorTab()` or `AddScriptHubTab()`, a script that is run there gets its own window: Infinite Yield becomes a small one, a large hub a large one. The window follows when the script grows, folds or hides its menu. What pops up beside that gets room once it rests, so a tooltip doesn't shake the window. Drag the header to move it. × puts it away, and "Show closed windows" in the Executor tab brings it back. It stays when the panel closes.
 
 In VR each script floats on a board of its own, beside the panel. Hold the trigger on the bar below it, or a grip on the window, to move it. Press the bar twice to get it back in front of you.
 
 "Scripts in windows" is on in VR and off on a flat screen, until the user changes it. Each remembers its own choice. It counts for the next script that is run.
 
 - It takes what the script puts in `gethui()` or `CoreGui` in the minute after "Run", or after it closed a window that asks for a key. What is put in `PlayerGui` stays there, as the game's own UI is there too. So do windows of this library, which float by themselves.
+- Many scripts have a title of their own that drags them. On a flat screen, that moves the window. In VR it does nothing: move the board instead.
+- In VR, hold the trigger and drag to scroll a script's list, also while the panel is closed.
 - What is in the script's `ScreenGui` moves out of it. A script that looks something up there later (`gui.Main`) doesn't find it. If one breaks, switch it off and run that again.
+
+### Script hub
+
+`AddScriptHubTab()` adds a tab to look through [scriptblox.com](https://scriptblox.com), a site where players share scripts. In [VR](#vr) it is an app. It starts with the most viewed scripts for the game one is in, and ones that work in every game. If the site has none for that game, it shows only the latter. "Filters" has all games, another order, only verified ones and only ones without a key. Paid scripts, and ones marked as broken, don't show.
+
+- The first time a script is run, the user is asked. Strangers wrote these scripts, and neither this library nor "Verified" makes them safe: a script can do anything the executor can.
+- "Save" puts a script in `DrawerUI/scripts`, where the Executor tab has it. Most are one line that loads the newest version from the site.
+- It asks the site for nothing until the tab is opened. Then the site gets the search text and the game's place ID.
+- Pictures are kept in `DrawerUI/hub`, and deleted once there are more than 100. Some scripts have one that Roblox can't show (`.webp`).
 
 ### Messages and overlays
 
@@ -526,7 +539,7 @@ My script:
 Every built-in tab, with one control as an example. Fill in the tabs in the middle.
 
 ```lua
-local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.92.1/dist/DrawerUI.lua"))()
+local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.93.0/dist/DrawerUI.lua"))()
 
 local Window = DrawerUI:CreateWindow({
 	Title = "My script", -- unique per script: running it again replaces the window with this title
@@ -628,7 +641,7 @@ Mode:SetOptions({ "c", "d" }) -- change a dropdown's options later
 - Use `Disabled` for what the user can turn on again nearby, and `Hidden` for what makes no sense right now, such as the options of a mode that isn't picked.
 - Keep `Text`, `Disabled`, `Hidden` and `Format` functions quick and without waiting. They run after every change, and an overlay's text also once a second.
 - A button's `Callback` may wait or error: the button shows a spinner, and an error goes to a toast and the log. Errors in the other functions you give the library go to the log. So does a toast with the level `Warn` or `Error`: don't also write it with `Window:Log`. An error in the script's own loops and connections isn't noticed: catch it there with `pcall`, and show it with `Window:Toast(message, "Error")`. If a button's `Callback` takes several seconds and its steps can be counted, set `Progress = true` and call `progress(done / total)` after each step.
-- Add `AddExecutorTab`, `AddApp`, `App` and `Side` only if the user asks for them.
+- Add `AddExecutorTab`, `AddScriptHubTab`, `AddApp`, `App` and `Side` only if the user asks for them.
 - Don't use a textbox for passwords or keys: values are saved as plain text.
 
 ### Moving from another library
@@ -669,6 +682,7 @@ Settings saved by the other library aren't read. The user sets them once more, o
 
 A script keeps the version in its loadstring line until you change that line. From 1.6 or older, that line has `main` in it and always loads the newest version: replace it with the template's. When you update, check these:
 
+- **1.93:** none. New: `AddScriptHubTab`, to look through scripts and run them. Script windows: dragging a script by its own title works, their lists scroll in VR while the panel is closed, and they no longer stop the settings.
 - **1.92:** none. New: the Executor tab puts what a script draws in a window of that size. 1.92.1 fixes the flickering with scripts that have tooltips.
 - **1.91:** `AddRobloxTab` is gone. Roblox's main menu is a script of its own now, [roblox-xbox-menu](https://github.com/stevennuggets/roblox-xbox-menu): replace that line with `loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-xbox-menu/v1.0.0/dist/XboxMenu.lua"))().AddTo(Window)`. New: `AddApp`, for windows of your own.
 - **1.90:** none. The main menu of `AddRobloxTab` has the layout, colors, times and camera of the old one. `City.rbxm` and `Space.rbxm` have to be made again: their trains and rings move in another way.

@@ -163,6 +163,7 @@ local bound = {}
 local root = newInstance("Folder")
 local input = { InputBegan = signal(), InputChanged = signal(), InputEnded = signal(), TextBoxFocused = typing.Focused, TextBoxFocusReleased = typing.Released, WindowFocusReleased = signal(), GamepadDisconnected = signal(), KeyboardEnabled = true, GetFocusedTextBox = function() return typing.box end,
 	last = roblox.Enum.UserInputType.MouseMovement, GetLastInputType = function(self) return self.last end,
+	mouse = roblox.Vector2.zero, GetMouseLocation = function(self) return self.mouse end,
 	held = {}, IsKeyDown = function(self, code) return self.held[code] == true end,
 	GetConnectedGamepads = function() return { Enum.UserInputType.Gamepad1 } end,
 	stick = {}, GetGamepadState = function(self) return self.stick end,

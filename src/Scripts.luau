@@ -6,9 +6,11 @@
 -- shortcut: one that looks for them in its ScreenGui later (gui.Main) doesn't find them. Then the user switches this off.
 local CoreGui = game:GetService("CoreGui")
 local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
 
 local Builder = require("./Builder")
 local Config = require("./Config")
+local Keys = require("./Keys")
 local VR = require("./VR")
 
 local Theme = Config.Theme
@@ -19,6 +21,7 @@ local SETTLE = 1 -- seconds for a script to finish what it does with its ScreenG
 local DEEP = 6 -- how far down to look for what can be seen
 local WHOLE = 0.98 -- what covers that much of the stage is behind the rest, not a part of the script's own window
 local STILL = 0.4 -- seconds: a tooltip that goes along with the mouse is no reason to make the window larger
+Scripts.Stage = "DrawerUI_Stage" -- the name of what holds a script's own objects: nothing in there is the library's
 local NARROW = 200 -- pixels: its header has a name and a button
 
 export type Context = {
@@ -26,11 +29,28 @@ export type Context = {
 	layer: (way: string) -> Frame?, -- its board in VR
 	again: (way: string) -> (), -- that comes in front of the player
 	place: (object: GuiObject, point: Config.Point) -> (),
+	aim: (way: string) -> Vector3?, -- what the laser points at on its board
 	-- Makes its buttons work and gives it the theme's colors. hide: for the one that closes it
 	dress: (ui: Builder.Side, way: string, hide: () -> ()) -> (),
 	changed: () -> (), -- one was put away, or came back
 }
 type Stage = { gui: ScreenGui, frame: Frame, connections: { RBXScriptConnection } }
+-- Many scripts have a title that drags their own frame. That would take it over the edge of the stage, where it is cut off.
+-- So the window goes along with it, and once it rests, the frame is put back. From when it was pressed:
+type Grab = {
+	main: GuiObject,
+	stage: Frame,
+	at: Vector2, -- of the main piece, on the stage
+	size: Vector2,
+	from: Vector2, -- the mouse, or the laser
+	places: { [GuiObject]: UDim2 },
+	window: UDim2,
+	off: UDim2,
+	moves: boolean,
+	held: boolean,
+	last: Vector2, -- how far it was, and since when
+	since: number,
+}
 type Window = {
 	way: string,
 	ui: Builder.Side,
@@ -45,6 +65,7 @@ type Window = {
 	-- the mouse, which hides a tooltip again, and so on. mainAt: where that is in the window
 	main: GuiObject?,
 	mainAt: Vector2,
+	grab: Grab?,
 	known: { [GuiObject]: { at: Vector2, since: number } }, -- the pieces: how far from the main one, and since when
 }
 export type Scripts = {
@@ -116,7 +137,7 @@ function Scripts.New(context: Context): Scripts
 	local listening = false
 	local running: Window? = nil -- where what comes now goes
 	local waits = 0 -- until then
-	local update: RBXScriptConnection? = nil
+	local updates: { RBXScriptConnection } = {} -- while there are windows
 
 	local function shows(window: Window): boolean
 		return window.ui.Frame.Visible
@@ -177,8 +198,89 @@ function Scripts.New(context: Context): Scripts
 		window.known = known
 		return low, high, main.low
 	end
+	local function pointerOn(window: Window): Vector2?
+		if window.parent == context.gui then
+			return UserInputService:GetMouseLocation()
+		end
+		local at = context.aim(window.way)
+		return if at then Vector2.new(at.X, at.Y) else nil
+	end
+	local function grab(window: Window)
+		local main, from = window.main, pointerOn(window)
+		window.grab = nil
+		for _, stage in window.stages do
+			if main and from and main:IsDescendantOf(stage.frame) then
+				local places = {}
+				for _, object in stage.frame:GetChildren() do -- such as a shadow that goes along
+					if object:IsA("GuiObject") then
+						places[object] = object.Position
+					end
+				end
+				local object: Instance? = main
+				while object and object ~= stage.frame do
+					if object:IsA("GuiObject") then
+						places[object] = object.Position
+					end
+					object = object.Parent
+				end
+				window.grab = {
+					main = main, stage = stage.frame, at = main.AbsolutePosition - stage.frame.AbsolutePosition, size = main.AbsoluteSize, from = from,
+					places = places, window = window.ui.Frame.Position, off = stage.frame.Position, moves = false, held = true, last = Vector2.zero, since = 0,
+				}
+			end
+		end
+	end
+	-- Whether the script's frame is being dragged. Then nothing is measured
+	local function dragged(window: Window): boolean
+		local now = window.grab
+		if not now then
+			return false
+		end
+		local main, onBoard = now.main, window.parent ~= context.gui
+		if not main:IsDescendantOf(now.stage) or not main.Visible or main.AbsoluteSize ~= now.size or window.hidden then
+			window.grab = nil
+			return false
+		end
+		local by = main.AbsolutePosition - now.stage.AbsolutePosition - now.at
+		if not now.moves then
+			local to = pointerOn(window)
+			local pulled = if to then to - now.from else Vector2.zero
+			-- With the mouse, about the same way. Else it is a menu that folds
+			now.moves = now.held
+				and by.Magnitude > 1
+				and pulled.Magnitude >= (if onBoard then Theme.Size.PullStart else Theme.Size.DragStart)
+				and by.Unit:Dot(pulled.Unit) > 0.7
+			if not now.moves then
+				if not now.held then
+					window.grab = nil
+				end
+				return false
+			end
+		end
+		for _, stage in window.stages do
+			stage.frame.Position = now.off - UDim2.fromOffset(by.X, by.Y)
+		end
+		if not onBoard then
+			window.ui.Frame.Position = now.window + UDim2.fromOffset(by.X, by.Y)
+		end
+		if now.held or (by - now.last).Magnitude > 1 then
+			now.last, now.since = by, os.clock()
+		elseif os.clock() - now.since >= STILL then -- some glide on after it is let go
+			for object, place in now.places do
+				object.Position = place
+			end
+			for _, stage in window.stages do
+				stage.frame.Position = now.off
+			end
+			window.grab, window.moved = nil, true -- back on the screen, if it is past its edge
+		end
+		return true
+	end
 	local function draw(window: Window)
 		layout(window) -- the headset may be on or off since
+		if dragged(window) then
+			return
+		end
 		local ui, before = window.ui, window.main
 		local low, high, main = measure(window)
 		local visible = low ~= nil and not window.hidden
@@ -228,9 +330,11 @@ function Scripts.New(context: Context): Scripts
 		end
 		window.ui.Frame:Destroy()
 		window.ui.Mover:Destroy()
-		if #windows == 0 and update then
-			update:Disconnect()
-			update = nil
+		if #windows == 0 then
+			for _, connection in updates do
+				connection:Disconnect()
+			end
+			table.clear(updates)
 		end
 		context.changed()
 	end
@@ -248,11 +352,14 @@ function Scripts.New(context: Context): Scripts
 		view.Name, view.BackgroundTransparency, view.ClipsDescendants = "View", 1, true
 		view.Position, view.Size = UDim2.fromOffset(0, Theme.Size.Header), UDim2.new(1, 0, 1, -Theme.Size.Header)
 		view.Parent = ui.Frame
+		local veil = Instance.new("Frame") -- for the laser, see startPull in Controller.luau
+		veil.Name, veil.BackgroundTransparency, veil.Size, veil.ZIndex = "Veil", 1, UDim2.fromScale(1, 1), 7
+		veil.Parent = ui.Frame
 		ui.Frame.Name, ui.Frame.Visible, ui.Frame.ZIndex = "Script", false, 6
 		ui.Title.Text, ui.Close.Visible, ui.List.Visible = name, true, false
 		local window: Window = {
 			way = VR.Script(index), ui = ui, view = view, parent = nil, stages = {}, hidden = false, size = Vector2.zero, moved = false, placed = false,
-			main = nil, mainAt = Vector2.zero, known = {},
+			main = nil, mainAt = Vector2.zero, grab = nil, known = {},
 		}
 		table.insert(windows, window)
 		context.dress(ui, window.way, function()
@@ -261,18 +368,35 @@ function Scripts.New(context: Context): Scripts
 			context.changed()
 		end)
 		context.again(window.way)
-		update = update or RunService.RenderStepped:Connect(function()
-			for _, each in table.clone(windows) do
-				draw(each)
-			end
-		end)
+		if #updates == 0 then
+			table.insert(updates, RunService.RenderStepped:Connect(function()
+				for _, each in table.clone(windows) do
+					draw(each)
+				end
+			end))
+			table.insert(updates, UserInputService.InputBegan:Connect(function(input)
+				for _, each in if Keys.IsPress(input) then windows else {} do
+					local at = if each.parent == context.gui then input.Position else context.aim(each.way)
+					if at and shows(each) and Builder.Covers(each.view, at) then
+						grab(each)
+					end
+				end
+			end))
+			table.insert(updates, UserInputService.InputEnded:Connect(function(input)
+				for _, each in if Keys.IsPress(input) then windows else {} do
+					if each.grab then
+						each.grab.held = false
+					end
+				end
+			end))
+		end
 		return window
 	end
 
 	-- Moves over what is in it, and what the script adds to it later
 	local function host(window: Window, gui: ScreenGui)
 		local frame = Instance.new("Frame")
-		frame.Name, frame.BackgroundTransparency, frame.ZIndex = "Stage", 1, gui.DisplayOrder
+		frame.Name, frame.BackgroundTransparency, frame.ZIndex = Scripts.Stage, 1, gui.DisplayOrder
 		frame.Parent = window.view
 		local stage: Stage = { gui = gui, frame = frame, connections = {} }
 		local function move(object: Instance)
@@ -393,9 +517,8 @@ function Scripts.New(context: Context): Scripts
 			for _, connection in connections do
 				connection:Disconnect()
 			end
-			if update then
-				update:Disconnect()
-				update = nil
+			for _, connection in updates do
+				connection:Disconnect()
 			end
 			for _, window in windows do
 				for _, stage in window.stages do
