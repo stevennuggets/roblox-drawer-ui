@@ -282,7 +282,7 @@ function BuiltinTabs.Roblox(tab: any, open: (tab: string) -> ())
 		tab:AddButton({
 			Name = if name == "Home" then "Open the main menu" elseif name == "Avatar" then "Avatar editor" else name,
 			Callback = function()
-				open(name)
+				open(if name == "Avatar" then "Editor" else name)
 			end,
 		})
 	end

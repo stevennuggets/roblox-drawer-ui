@@ -4,7 +4,7 @@ local HttpService = game:GetService("HttpService")
 
 local Shades = require("./Shades")
 
-local Config = { Version = "1.89.0" }
+local Config = { Version = "1.90.0" }
 
 local function palette(hex: { [string]: string }): { [string]: Color3 }
 	local colors = {}

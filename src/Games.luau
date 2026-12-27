@@ -19,9 +19,15 @@ export type Details = {
 	favorites: number,
 	most: number, -- players on a server
 	pictures: { string },
+	up: number, -- votes
+	down: number,
+	created: string, -- days
+	updated: string,
 }
+export type Badge = { id: number, name: string, owned: boolean }
 -- place, server: where they play, if they let others follow
-export type Friend = { id: number, name: string, status: string, online: boolean, place: number?, server: string? }
+-- user: the name that can't be changed as often
+export type Friend = { id: number, name: string, user: string, status: string, online: boolean, place: number?, server: string? }
 
 Games.Failed = "Could not connect to ROBLOX. Please try again later."
 local KEPT = 300 -- seconds, for the lists
@@ -107,6 +113,12 @@ function Games.UniverseOf(place: number): number
 	return universe
 end
 
+-- "2022-03-08T08:32:52.703Z": "3/8/2022"
+local function dayOf(raw: any): string
+	local year, month, day = string.match(tostring(raw), "^(%d+)-(%d+)-(%d+)")
+	return if year then `{tonumber(month)}/{tonumber(day)}/{year}` else "?"
+end
+
 function Games.Details(universe: number): Details
 	local answer = get(`https://games.roblox.com/v1/games?universeIds={universe}`)
 	local raw = if type(answer.data) == "table" then answer.data[1] else nil
@@ -115,9 +127,11 @@ function Games.Details(universe: number): Details
 	end
 	-- The rest is only decoration: without it, the page still works
 	local liked: number? = nil
+	local up, down = 0, 0
 	pcall(function()
 		local votes = get(`https://games.roblox.com/v1/games/votes?universeIds={universe}`).data[1]
 		liked = likedOf(votes.upVotes, votes.downVotes)
+		up, down = tonumber(votes.upVotes) or 0, tonumber(votes.downVotes) or 0
 	end)
 	local pictures = {}
 	pcall(function()
@@ -135,11 +149,38 @@ function Games.Details(universe: number): Details
 		favorites = tonumber(raw.favoritedCount) or 0,
 		most = tonumber(raw.maxPlayers) or 0,
 		pictures = pictures,
+		up = up,
+		down = down,
+		created = dayOf(raw.created),
+		updated = dayOf(raw.updated),
 	}
 end
 
--- All of them: first those who play something, then the others who are online
-function Games.Friends(): { Friend }
+-- The first four of a game, and how many of its first ten there are
+function Games.Badges(universe: number): ({ Badge }, number)
+	local badges: { Badge } = {}
+	local list = get(`https://badges.roblox.com/v1/universes/{universe}/badges?limit=10&sortOrder=Asc`).data
+	local ids = {}
+	for index = 1, math.min(4, #list) do
+		local raw = list[index]
+		table.insert(badges, { id = raw.id, name = tostring(raw.displayName or raw.name), owned = false })
+		table.insert(ids, raw.id)
+	end
+	if #ids > 0 then
+		pcall(function() -- without an answer, none looks owned
+			local me = (Players.LocalPlayer :: Player).UserId
+			for _, got in get(`https://badges.roblox.com/v1/users/{me}/badges/awarded-dates?badgeIds={table.concat(ids, ",")}`).data do
+				for _, badge in badges do
+					badge.owned = badge.owned or badge.id == got.badgeId
+				end
+			end
+		end)
+	end
+	return badges, #list
+end
+
+-- All of them: first those who play something, then the others who are online. online: only these
+function Games.Friends(online: boolean?): { Friend }
 	local me = Players.LocalPlayer :: Player
 	local ok, list = pcall(function()
 		return me:GetFriendsOnlineAsync(200)
@@ -155,6 +196,7 @@ function Games.Friends(): { Friend }
 		table.insert(friends, {
 			id = raw.VisitorId,
 			name = if raw.DisplayName and raw.DisplayName ~= "" then raw.DisplayName else tostring(raw.UserName),
+			user = tostring(raw.UserName),
 			status = if raw.LastLocation and raw.LastLocation ~= "" then raw.LastLocation else "Online",
 			online = true,
 			place = place,
@@ -162,13 +204,16 @@ function Games.Friends(): { Friend }
 		})
 	end
 	pcall(function() -- without an answer, those who are online are better than nothing
+		if online then
+			return
+		end
 		local pages = Players:GetFriendsAsync(me.UserId)
 		while true do
 			for _, raw: any in pages:GetCurrentPage() do
 				if not known[raw.Id] then
 					known[raw.Id] = true
 					local name = if raw.DisplayName and raw.DisplayName ~= "" then raw.DisplayName else tostring(raw.Username)
-					table.insert(friends, { id = raw.Id, name = name, status = "Offline", online = false })
+					table.insert(friends, { id = raw.Id, name = name, user = tostring(raw.Username), status = "Offline", online = false })
 				end
 			end
 			if pages.IsFinished then
@@ -198,13 +243,22 @@ function Games.Rate(): boolean
 	return result == "Completed"
 end
 
-function Games.Icon(universe: number): string
-	return `rbxthumb://type=GameIcon&id={universe}&w=150&h=150`
+-- size: 150, 256 or 512
+function Games.Icon(universe: number, size: number): string
+	return `rbxthumb://type=GameIcon&id={universe}&w={size}&h={size}`
 end
 function Games.Face(user: number): string
 	return `rbxthumb://type=AvatarHeadShot&id={user}&w=150&h=150`
 end
 
+-- 1234567: "1,234,567"
+function Games.Long(number: number): string
+	local text, changed = string.format("%d", number), 1
+	while changed > 0 do
+		text, changed = string.gsub(text, "^(%d+)(%d%d%d)", "%1,%2")
+	end
+	return text
+end
 -- 1234567: "1.2M"
 function Games.Short(number: number): string
 	for _, step in { { 1e9, "B" }, { 1e6, "M" }, { 1e3, "K" } } :: { { any } } do

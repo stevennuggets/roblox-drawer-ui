@@ -23,13 +23,16 @@ h.test(function()
 		if down then error("HTTP 500") end
 		if string.find(url, "get%-sorts") then return json({ sorts = { { contentType = "Filters", sortDisplayName = "" }, { sortDisplayName = "Top Trending", games = many }, { sortDisplayName = "Popular", games = { one(5, "Five") } } } }) end
 		if string.find(url, "omni%-search") then return json({ searchResults = { { contentGroupType = "Game", contents = { one(9, "Tiny Tanks!") } }, { contentGroupType = "User", contents = { {} } } } }) end
-		if string.find(url, "favorite") then return json({ data = { { id = 8, name = "Loved", rootPlace = { id = 80 } }, { id = 11, name = "Gone" } } }) end
+		if string.find(url, "favorite") then return json({ data = { { id = 8, name = "Loved", rootPlace = { id = 80 } }, { id = 11, name = "Gone" }, { id = 7, name = "This one", rootPlace = { id = 70 } }, { id = 12, name = "Third", rootPlace = { id = 120 } }, { id = 13, name = "Fourth", rootPlace = { id = 130 } } } }) end
 		if string.find(url, "/votes") then return json({ data = { { upVotes = 3, downVotes = 1 } } }) end
-		if string.find(url, "/media") then return json({ data = { { imageId = 555 }, { videoHash = "x" } } }) end
+		if string.find(url, "/media") then return json({ data = { { imageId = 555 }, { videoHash = "x" }, { imageId = 556 }, { imageId = 557 } } }) end
 		if string.find(url, "/universe$") then return json({ universeId = 9 }) end
+		if string.find(url, "awarded%-dates") then return json({ data = { { badgeId = 62 } } }) end
+		if string.find(url, "/badges") then return json({ data = { { id = 61, name = "Start" }, { id = 62, name = "End" } } }) end
+		if string.find(url, "/outfits") then return json({ data = { { id = 71, name = "Knight" } } }) end
 		if string.find(url, "avatar%.roblox") then return json({ playerAvatarType = "R6" }) end
 		local id = tonumber(string.match(url, "universeIds=(%d+)"))
-		return json({ data = { { rootPlaceId = id * 10, name = `Number {id}`, description = "About it", creator = { name = "Somebody" }, playing = 5, visits = 1500, favoritedCount = 2, maxPlayers = 30 } } })
+		return json({ data = { { rootPlaceId = id * 10, name = `Number {id}`, description = "About it", creator = { name = "Somebody" }, playing = 5, visits = 1500, favoritedCount = 2, maxPlayers = 30, created = "2022-03-08T08:32:52.703Z", updated = "2023-12-24T01:00:00Z" } } })
 	end
 	services.HttpService.UrlEncode = function(_, text) return (string.gsub(text, " ", "%%20")) end
 	local me = services.Players.LocalPlayer
@@ -120,7 +123,10 @@ h.test(function()
 	local canvas = nil
 	local function screen() -- the one in front
 		local top
-		for _, child in canvas:GetChildren() do if child.Name == "Screen" then top = child end end
+		for _, child in canvas:GetChildren() do
+			if child.Name == "Veil" then child = child:FindFirstChild("Screen") end -- on its way in
+			if child and child.Name == "Screen" then top = child end
+		end
 		return top
 	end
 	open("Open the main menu")
@@ -131,30 +137,54 @@ h.test(function()
 
 	-- --- home and games ---
 	local rows = screen():find("Rows")
-	is(`{rows:find("Recently Played"):find("Number 7") ~= nil} {rows:find("Favorites"):find("Loved") ~= nil} {rows:find("Favorites"):find("Gone")} {rows:find("Top Trending"):find("Game 9") ~= nil} {rows:find("Game 10")}`, "true true nil true nil", "the games on the home page")
-	is(`{screen():find("Activity"):find("Ann") ~= nil}`, "true", "and friends")
+	is(`{rows:find("Recently Played")} {rows:find("Favorites"):find("Loved") ~= nil} {rows:find("Gone")} {rows:find("Fourth")}`, "nil true nil nil", "three favorites, and nothing for a single game")
+	is(`{rows:find("Top Trending"):find("Game 6") ~= nil} {rows:find("Game 7")}`, "true nil", "and the first list")
+	click(rows:find("Favorites"):find("More"))
+	task.wait(0.3)
+	is(`{screen():find("Title").Text} {screen():find("Fourth") ~= nil} {screen():find("Name").Text}`, "Favorites true Loved", "all of them on a page")
+	is(`{screen():find("Loved").Size.X.Offset} {screen():find("Fourth").Size.X.Offset}`, "450 300", "the first one larger")
+	screen():find("Fourth").MouseEnter:Fire()
+	is(`{screen():find("Loved").Size.X.Offset} {screen():find("Fourth").Size.X.Offset} {screen():find("Name").Text}`, "300 450 Fourth", "then the one under the mouse")
+	click(screen():find("Back"))
+	is(`{screen():find("Activity"):find("Ann") ~= nil} {screen():find("Activity"):find("Away 01")}`, "true nil", "friends who are online")
 	click(screen():find("Games"))
 	rows = screen():find("Rows")
 	is(`{rows:find("Top Trending"):find("Game 24") ~= nil} {rows:find("Game 25")} {rows:find("Popular"):find("Five") ~= nil}`, "true nil true", "a row for each list, not too long")
+	rows:find("Five").MouseEnter:Fire()
+	task.wait(0.3)
+	is(`{screen():find("Head").Visible} {screen():find("Name").Text} {rows:find("Five").Size.X.Offset}`, "true Five 232", "what it is, above them")
 	click(rows:find("Five"))
 	task.wait(0.05)
-	is(`{screen():find("Picture").Image} {screen():find("About").Text}`, "rbxassetid://555 About it", "the page of a game")
+	is(`{screen():find("Icon").Image} {screen():find("About").Text}`, "rbxthumb://type=GameIcon&id=5&w=512&h=512 About it", "the page of a game")
 	is(screen():find("Liked").Size.X.Scale, 0.75, "how many like it")
+	local words = {}
+	for _, object in screen():find("More Details"):GetDescendants() do if object.ClassName == "TextLabel" then words[object.Text] = true end end
+	is(`{words["3/8/2022"]} {words["12/24/2023"]}`, "true true", "when it was made")
+	is(`{screen():find("Start").BackgroundTransparency} {screen():find("End").BackgroundTransparency}`, "0.5 0", "its badges, and which the player has")
+	click(screen():find("Picture 2"))
+	is(screen():find("Picture").Image, "rbxassetid://556", "a picture, large")
+	click(screen():find("Next"))
+	click(screen():find("Next"))
+	is(screen():find("Picture").Image, "rbxassetid://555", "and the others")
+	W:Open()
+	h.input.held = {}
+	h.bound["DrawerUI/x/Panel"].fn("", env.Enum.UserInputState.Begin, { UserInputType = env.Enum.UserInputType.Gamepad1, KeyCode = env.Enum.KeyCode.ButtonB, Position = V3.zero })
+	is(screen():find("About") ~= nil, true, "closed again")
 	local function toast() local last for _, object in root:GetDescendants() do if object.ClassName == "TextLabel" and (string.find(object.Text, "favorites", 1, true) or string.find(object.Text, "rat", 1, true)) then last = object.Text end end return last end
 	local star = screen():find("Favorite")
-	local on = star.BackgroundColor3
-	is(on == screen():find("Like").BackgroundColor3, false, "it is a favorite already")
+	local function starred() return star:FindFirstChildOfClass("TextLabel").Text end
+	is(starred(), "Favorited", "it is a favorite already")
 	answer = "PermissionDenied"
 	click(star)
 	task.wait(0.05)
-	is(`{asks[1]} {star.BackgroundColor3 == on}`, "50 false true", "still one if the player says no")
+	is(`{asks[1]} {starred()}`, "50 false Favorited", "still one if the player says no")
 	answer = "Success"
 	click(star)
 	task.wait(0.05)
-	is(`{asks[2]} {star.BackgroundColor3 == on}`, "50 false false", "not one any more")
+	is(`{asks[2]} {starred()}`, "50 false Favorite", "not one any more")
 	click(star)
 	task.wait(0.05)
-	is(`{asks[3]} {star.BackgroundColor3 == on}`, "50 true true", "and again")
+	is(`{asks[3]} {starred()}`, "50 true Favorited", "and again")
 	click(screen():find("Like"))
 	is(#asks, 3, "another game can't be rated")
 	click(screen():find("Play"))
@@ -166,7 +196,7 @@ h.test(function()
 	is(screen():find("Rows") ~= nil, true, "back to the list")
 
 	click(screen():find("Home"))
-	click(screen():find("Rows"):find("Recently Played"):find("Number 7"))
+	click(screen():find("Rows"):find("Favorites"):find("This one"))
 	task.wait(0.05)
 	click(screen():find("Like"))
 	click(screen():find("Dislike"))
@@ -178,34 +208,52 @@ h.test(function()
 	click(screen():find("Back"))
 	is(screen():find("Settings"), nil, "nothing to set without the files")
 
+	click(screen():find("Games"))
+	click(screen():find("Search"))
 	local box = screen():find("Box")
 	box.Text = " tiny tanks "
-	box:CaptureFocus()
 	box:ReleaseFocus(true)
 	task.wait(0.05)
-	is(`{screen():find("Tiny Tanks!") ~= nil} {string.find(asked[#asked], "searchQuery=tiny%20tanks&", 1, true) ~= nil}`, "true true", "the search")
+	is(`{screen():find("Tiny Tanks!") ~= nil} {string.find(table.concat(asked, " "), "searchQuery=tiny%20tanks&", 1, true) ~= nil}`, "true true", "the search")
 	click(screen():find("Back"))
 
 	click(screen():find("Friends"))
 	task.wait(0.05)
 	local list = screen():find("List")
-	is(`{list:find("Ann").Position.X.Offset < list:find("Idle").Position.X.Offset}`, "true", "who plays comes first")
-	is(`{list:find("Idle").Position.Y.Offset} {list:find("Away 01").Position.X.Offset}`, "12 1260", "then those who are online, then the others")
-	is(`{list:find("Away 70")} {list:find("zoe")}`, "nil nil", "not all at once")
-	list.CanvasPosition = env.Vector2.new(0, 10)
+	is(`{list:find("Ann").Position.Y.Offset} {list:find("Idle").Position.Y.Offset} {list:find("Away 01")}`, "12 152 nil", "who plays comes first, then those who are online")
+	click(screen():find("All"))
 	task.wait(0.05)
-	is(`{list:find("Away 70") ~= nil} {list:find("zoe") ~= nil}`, "true true", "but all of them")
+	list = screen():find("List")
+	is(`{list:find("Away 01") ~= nil} {list:find("Away 70")} {list:find("zoe")}`, "true nil nil", "all of them, but not at once")
+	for _ = 1, 3 do
+		list.CanvasPosition = env.Vector2.new(0, list.CanvasPosition.Y + 10)
+		task.wait(0.05)
+	end
+	is(`{list:find("Away 70") ~= nil} {list:find("zoe") ~= nil}`, "true true", "the rest further down")
 	click(list:find("Idle"))
-	is(screen():find("List") ~= nil, true, "nothing to join")
+	is(screen():find("Join Game"), nil, "nothing to join")
+	screen().InputBegan:Fire({ UserInputType = env.Enum.UserInputType.MouseButton1, Position = V3.new(5, 5, 0) })
+	is(screen():find("List") ~= nil, true, "pressed beside it, the menu closes")
 	click(list:find("Ann"))
+	click(screen():find("View Game Details"))
 	task.wait(0.05)
-	click(screen():find("Join Ann"))
+	is(screen():find("Title").Text, "Tiny Tanks!", "what a friend plays")
+	click(screen():find("Back"))
+	click(list:find("Ann"))
+	click(screen():find("Join Game"))
 	is(teleports[2], "90 server-1", "joins a friend on their server")
+
+	click(screen():find("Avatar"))
+	task.wait(0.05)
+	click(screen():find("Outfits"):find("Knight"))
+	is(`{#saves} {saves[1].description.Shirt} {prompted}`, "1 71 0", "an outfit from the first page")
+	table.clear(saves)
+	click(screen():find("Friends"))
 
 	-- --- the avatar ---
 	W:Close() W:Open()
 	task.wait(0.05)
-	is(`{window.Visible} {screen():find("Join Ann") ~= nil}`, "true true", "still there after closing the menu")
+	is(`{window.Visible} {screen():find("List") ~= nil}`, "true true", "still there after closing the menu")
 	open("Avatar editor")
 	task.wait(0.1)
 	local cards = screen():find("Cards")
@@ -223,10 +271,11 @@ h.test(function()
 
 	local menu = screen():find("Menu")
 	click(menu:find("Body"))
-	is(menu:find("Skin Tone") ~= nil, true, "the parts of a category")
+	local parts = screen():find("Parts")
+	is(`{parts.Visible} {parts:find("Skin Tone") ~= nil} {menu:find("Body").Size.X.Offset}`, "true true 80", "the parts of a category, beside its icon")
 	click(cards:find("Red"))
 	is(own.TorsoColor == env.Color3.new(1, 0, 0), true, "a color for all of it")
-	click(menu:find("Scale"))
+	click(parts:find("Scale"))
 	local bar = nil
 	for _, object in cards:GetDescendants() do if object.Name == "Width" then bar = object end end
 	local press = { UserInputType = env.Enum.UserInputType.MouseButton1, Position = V3.new(100, 0, 0) } -- its left end
@@ -234,7 +283,7 @@ h.test(function()
 	services.UserInputService.InputEnded:Fire(press)
 	is(`{own.WidthScale} {own.DepthScale}`, "0.7 0.85", "a slider, within Roblox's limits")
 	click(screen():find("Back"))
-	is(menu:find("Recent") ~= nil, true, "back to the categories")
+	is(`{parts.Visible} {menu:find("Body").Size.X.Offset}`, "false 360", "back to the categories")
 	click(menu:find("Outfits"))
 	click(cards:find("Knight"))
 	is(`{own.alive} {drawn[#drawn].description.Shirt}`, "false 71", "an outfit replaces all")
@@ -248,7 +297,7 @@ h.test(function()
 	click(screen():find("Save"))
 	is(`{#saves} {saves[2].description.Shirt} {saves[2].rig} {screen():find("Save").Visible}`, "2 71 R15 false", "saved")
 	click(screen():find("Back"))
-	is(`{#saves} {screen():find("Rows") ~= nil or screen():find("List") ~= nil}`, "2 true", "nothing left to save")
+	is(`{#saves} {screen():find("Outfits") ~= nil}`, "2 true", "nothing left to save")
 
 	-- --- a gamepad ---
 	local Key = env.Enum.KeyCode
@@ -270,11 +319,15 @@ h.test(function()
 	end
 	pad(Key.DPadDown)
 	pad(Key.DPadDown)
-	is(lights(), "Home", "it reaches what is in the window")
+	is(lights(), "Avatar", "it reaches what is in the window")
 	is(root:find("Ring").Visible, false, "which has its own highlight")
 	click(screen():find("Home"))
-	pad(Key.ButtonR1) -- to the avatar
-	is(screen():find("Cards") ~= nil, true, "the shoulder buttons switch its tabs")
+	pad(Key.ButtonR1)
+	is(`{screen():find("Outfits") ~= nil} {lights()}`, "true Avatar", "the shoulder buttons switch its tabs")
+	pad(Key.ButtonX)
+	is(screen():find("Outfits") ~= nil, true, "X does nothing here")
+	pad(Key.ButtonY)
+	is(screen():find("Cards") ~= nil, true, "Y opens the editor")
 	W:Toast("Stays", "Error", 0)
 	pad(Key.ButtonB) -- first the message
 	is(screen():find("Cards") ~= nil, true, "B clears a message first")
@@ -289,6 +342,7 @@ h.test(function()
 	W:Open()
 	down = true
 	open("Friends")
+	click(screen():find("Games"))
 	click(screen():find("Search"))
 	box = screen():find("Box")
 	box.Text = "x"
@@ -312,7 +366,7 @@ h.test(function()
 		model:SetAttribute("Ambient", env.Color3.new())
 		for i = 1, if name == "City" then 2 else 1 do
 			model:SetAttribute(`From{i}`, CF.new(0, 0, 0))
-			model:SetAttribute(`To{i}`, CF.new(24, 0, i))
+			model:SetAttribute(`To{i}`, CF.new(60, 0, 0))
 		end
 		for _, side in { "Bk", "Dn", "Ft", "Lf", "Rt", "Up" } do model:SetAttribute(`Sky{side}`, `sky-{string.lower(name)}-{string.lower(side)}`) end
 		local hill = env.Instance.new("Part")
@@ -329,7 +383,9 @@ h.test(function()
 			part.fake.GetPivot = function() return CF.new(1, 0, 0) end
 			part.fake.PivotTo = function(self, at) part.CFrame = at end
 			part:SetAttribute(move, if move == "Slide" then V3.new(100, 0, 0) else V3.new(0, math.pi / 2, 0))
-			part:SetAttribute(if move == "Slide" then "SlideTime" else "SpinAt", if move == "Slide" then 10 else V3.zero)
+			part:SetAttribute(if move == "Slide" then "SlideTime" else "SpinAt", if move == "Slide" then 10 else CF.new())
+			if move == "Slide" then part:SetAttribute("SlideAt", 1) part:SetAttribute("SlideFor", 2) end
+			if move == "Spin" then part:SetAttribute("Bob", V3.new(3, math.pi / 4, 0)) end
 		end
 		return { model }
 	end
@@ -355,21 +411,25 @@ h.test(function()
 	is(tint.B > tint.G and tint.G > tint.R, true, "all of it in blue")
 	h.frame:Fire(2)
 	near(city:find("Lamp").Transparency, 0.6, "a light that blinks, at its most")
-	near(city:find("Slide").CFrame.Position.X, 21, "something that goes by")
+	near(city:find("Slide").CFrame.Position.X, 51, "something that goes by")
 	near(city:find("Spin").CFrame.Position.X, -1, "something that turns around a point")
-	near(world:find("Black").BackgroundTransparency, 0.55, "bright between the shots")
+	near(city:find("Spin").CFrame.Position.Y, 3, "and goes up and down")
+	near(world:find("Black").BackgroundTransparency, 0.5, "it comes out of the dark")
+	for _, object in world:GetDescendants() do if object.ClassName == "Camera" then is(object.VRTiltAndRollEnabled, true, "it can look down in VR") end end
 	local cameras = {}
 	for _, object in world:FindFirstChild("City"):GetDescendants() do if object.ClassName == "Camera" then table.insert(cameras, object.CFrame.Position.X) end end
 	table.sort(cameras)
 	near(cameras[1], 0, "the sky stays far away")
-	near(cameras[2], 2, "the camera moves")
-	h.frame:Fire(21.9)
-	near(world:find("Black").BackgroundTransparency, 0.0458, "dark at the end of one")
-	h.frame:Fire(24)
-	is(shot(), "City", "the second shot")
-	h.frame:Fire(24)
+	-- past 0, 60, 0 and 60: 3 * 60 * (part - 2 * part^2) + 4 * 60 * part^3 at 1/30
+	near(cameras[2], 5.609, "the camera moves past all of its places")
+	h.frame:Fire(28)
+	near(city:find("Slide").CFrame.Position.X, 101, "a train that is through waits")
+	near(world:find("Black").BackgroundTransparency, 1, "bright")
+	h.frame:Fire(29.15)
+	near(world:find("Black").BackgroundTransparency, 0.5, "dark at the end")
+	h.frame:Fire(1)
 	is(shot(), "Space", "the next world")
-	h.frame:Fire(24)
+	h.frame:Fire(60)
 	is(shot(), "City", "and again from the start")
 	local music = root:find("Music")
 	h.beat:Fire(0.016)
@@ -389,11 +449,11 @@ h.test(function()
 		for index = count + 1, #h.played do table.insert(names, h.played[index][1]) end
 		return table.concat(names, " ")
 	end
-	is(heard(function() click(screen():find("Settings")) end), "SideMenuSlideIn", "the old sounds, one for each press")
+	is(heard(function() click(screen():find("Settings")) end), "ScreenChange", "the old sounds, one for each press")
 	local switch = screen():find("Moving background")
 	is(heard(function() switch.MouseEnter:Fire() end), "MoveSelection", "under the mouse")
 	is(heard(function() click(switch) end), "ButtonPress", "not the panel's")
-	is(`{world.Visible} {switch:find("State").Text}`, "false Off", "it can be switched off in the settings")
+	is(`{world.Visible} {screen():find("State").Text}`, "false Off", "it can be switched off in the settings")
 	click(switch)
 	is(world.Visible, true, "and on")
 	local volume

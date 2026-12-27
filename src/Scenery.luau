@@ -8,13 +8,12 @@ local Config = require("./Config")
 
 local Scenery = {}
 
-local WORLDS = { "City", "Volcano", "Space" }
-local SHOT = 24 -- seconds the camera takes for one way
-local FADE = 1.2 -- seconds from and to black between them
+local WORLDS = { "City", "Space", "Volcano" }
+local STAY = 60 -- seconds in each of them
+local FIRST, FADE = 4, 1.7 -- seconds from the night: the first time, and between them
 local FAR = 1000 -- studs to the sky
--- Roblox showed the worlds in one blue. Their files are grey
-local BLUE, NIGHT = Color3.fromRGB(44, 98, 145), Color3.fromRGB(16, 31, 44)
-local DIM = 0.55 -- of the night over them, so that the menu can be read
+-- Roblox showed the worlds in one blue, and faded to a darker one. Their files are grey
+local BLUE, NIGHT = Color3.fromRGB(30, 64, 90), Color3.fromRGB(16, 34, 48)
 
 export type World = { Frame: Frame, Destroy: () -> () }
 
@@ -57,6 +56,7 @@ local function view(parent: Instance, ambient: Color3, light: Color3): (Viewport
 	frame.ImageColor3 = BLUE
 	local camera = Instance.new("Camera")
 	camera.FieldOfView = 70
+	camera.VRTiltAndRollEnabled = true -- else it can't look up or down in VR
 	camera.Parent = frame
 	frame.CurrentCamera = camera
 	frame.Parent = parent
@@ -108,23 +108,36 @@ local function motions(model: Model): { (at: number) -> () }
 				object.Transparency = math.min(1, rest + by * math.max(0, if part < 1 then part else 2 - part))
 			end)
 		elseif slide then
-			local rest, long = object:GetPivot(), object:GetAttribute("SlideTime")
+			-- It is on its way for a part of the time, then waits at the end
+			local rest, every = object:GetPivot(), object:GetAttribute("SlideTime")
+			local start, long = object:GetAttribute("SlideAt") or 0, object:GetAttribute("SlideFor") or every
 			table.insert(list, function(at)
-				object:PivotTo(rest + slide * (at / long % 1))
+				object:PivotTo(rest + slide * math.min(1, (at - start) % every / long))
 			end)
 		elseif spin then
-			local middle = CFrame.new(object:GetAttribute("SpinAt") :: Vector3)
+			local middle = object:GetAttribute("SpinAt") :: CFrame
+			local bob = object:GetAttribute("Bob") or Vector3.zero -- how far up and down, how fast, and from where
 			local rest = middle:Inverse() * object:GetPivot()
 			table.insert(list, function(at)
-				object:PivotTo(middle * CFrame.fromAxisAngle(spin.Unit, spin.Magnitude * at) * rest)
+				object:PivotTo(middle * CFrame.Angles(spin.X * at, spin.Y * at, spin.Z * at) * CFrame.new(0, bob.X * math.sin(bob.Y * at + bob.Z), 0) * rest)
 			end)
 		end
 	end
 	return list
 end
 
-type Shot = { world: string, from: CFrame, to: CFrame }
-type Place = { frame: Frame, look: (at: CFrame) -> (), motions: { (at: number) -> () } }
+type Place = { frame: Frame, look: (at: CFrame) -> (), motions: { (at: number) -> () }, way: { CFrame } }
+
+-- One smooth way past all of them, from the first to the last. part: 0 to 1
+local function along(way: { CFrame }, part: number): CFrame
+	local points = table.clone(way)
+	for last = #points - 1, 1, -1 do
+		for index = 1, last do
+			points[index] = points[index]:Lerp(points[index + 1], part)
+		end
+	end
+	return points[1]
+end
 
 -- shown: it only moves then. still: for those who want no motion
 function Scenery.World(shown: () -> boolean, still: () -> boolean): World
@@ -135,22 +148,22 @@ function Scenery.World(shown: () -> boolean, still: () -> boolean): World
 	black.BackgroundColor3, black.BorderSizePixel = NIGHT, 0
 	black.Parent = whole
 
-	local shots: { Shot } = {}
-	local places: { [string]: Place } = {}
-	local at, shot = 0, 1
+	local places: { Place } = {}
+	local at, now = 0, 1 -- seconds, in all and in which place
 	local connection: RBXScriptConnection? = nil
 	local gone = false
 	local function draw()
-		local now = shots[shot]
-		if not now then
+		local place = places[now]
+		if not place then
 			return
 		end
-		for name, place in places do
-			place.frame.Visible = name == now.world
+		for _, other in places do
+			other.frame.Visible = other == place
 		end
-		local part = at % SHOT
-		places[now.world].look(now.from:Lerp(now.to, part / SHOT))
-		black.BackgroundTransparency = if still() then DIM else DIM * math.clamp(math.min(part, SHOT - part) / FADE, 0, 1)
+		local part = at % STAY
+		place.look(along(place.way, part / STAY))
+		local light = math.min(part / (if at < STAY then FIRST else FADE), (STAY - part) / FADE, 1)
+		black.BackgroundTransparency = if still() then 1 else light * light * (3 - 2 * light)
 	end
 	task.spawn(function()
 		for _, name in WORLDS do
@@ -168,23 +181,25 @@ function Scenery.World(shown: () -> boolean, still: () -> boolean): World
 			local ambient = model:GetAttribute("Ambient") :: Color3
 			local front, camera = view(frame, ambient:Lerp(Color3.new(1, 1, 1), 0.35), Color3.fromRGB(235, 225, 210))
 			front.ZIndex = 2
-			places[name] = {
+			local way = {}
+			while model:GetAttribute(`From{#way / 2 + 1}`) do
+				local index = #way / 2 + 1
+				table.insert(way, model:GetAttribute(`From{index}`) :: CFrame)
+				table.insert(way, model:GetAttribute(`To{index}`) :: CFrame)
+			end
+			table.insert(places, {
 				frame = frame,
 				look = function(place)
 					camera.CFrame, behindCamera.CFrame = place, place.Rotation
 				end,
 				motions = motions(model),
-			}
+				way = way,
+			})
 			model.Parent = front
 			frame.Parent = whole
-			local index = 1
-			while model:GetAttribute(`From{index}`) do
-				table.insert(shots, { world = name, from = model:GetAttribute(`From{index}`) :: CFrame, to = model:GetAttribute(`To{index}`) :: CFrame })
-				index += 1
-			end
 			draw()
 		end
-		if #shots == 0 then
+		if #places == 0 then
 			whole.Visible = false
 			return
 		end
@@ -192,12 +207,12 @@ function Scenery.World(shown: () -> boolean, still: () -> boolean): World
 			if not shown() or not whole.Visible or still() then
 				return
 			end
-			local before = at // SHOT
+			local before = at // STAY
 			at += seconds
-			if at // SHOT ~= before then
-				shot = shot % #shots + 1
+			if at // STAY ~= before then
+				now = now % #places + 1
 			end
-			for _, move in places[shots[shot].world].motions do
+			for _, move in places[now].motions do
 				move(at)
 			end
 			draw()

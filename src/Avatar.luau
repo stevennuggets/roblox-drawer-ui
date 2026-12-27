@@ -8,8 +8,9 @@ local Avatar = {}
 
 export type Item = { id: number, name: string, kind: string } -- kind: of Enum.AvatarAssetType
 -- kinds: what is in the inventory. special: something else to pick from
--- look: what the camera goes to
-export type Page = { name: string, kinds: { string }?, special: string?, look: string? }
+-- look: how high the camera looks, and from how far
+export type Look = { high: number, far: number }
+export type Page = { name: string, kinds: { string }?, special: string?, look: Look? }
 export type Category = { name: string, icon: string, pages: { Page } }
 
 -- In a HumanoidDescription, by kind. The other kinds are accessories.
@@ -26,9 +27,12 @@ local LAYERED = {
 }
 local HATS = 3 -- at most
 
-local LOOKS = {
-	Hats = "Head", Hair = "Head", Face = "Head", Neck = "Head", Faces = "Head", Heads = "Head",
-	Pants = "Legs", Shoes = "Legs", ["Left Legs"] = "Legs", ["Right Legs"] = "Legs",
+local HAIR, FACE, NECK, CHEST = { high = 4.5, far = 7.5 }, { high = 4.5, far = 4.5 }, { high = 3.9, far = 6.5 }, { high = 3.2, far = 7.5 }
+local HIP, LEGS = { high = 2.2, far = 6.5 }, { high = 1.6, far = 7.5 }
+local LOOKS: { [string]: Look } = {
+	Hats = HAIR, Hair = HAIR, Face = FACE, Faces = FACE, Heads = FACE, Neck = NECK, Shoulder = NECK, Waist = HIP,
+	Front = CHEST, Back = CHEST, Shirts = CHEST, Jackets = CHEST, ["T-Shirts"] = CHEST, Torsos = CHEST, ["Left Arms"] = CHEST, ["Right Arms"] = CHEST,
+	Pants = LEGS, Shoes = LEGS, ["Left Legs"] = LEGS, ["Right Legs"] = LEGS,
 }
 local function page(name: string, ...: string): Page
 	return { name = name, kinds = { ... }, look = LOOKS[name] }
@@ -226,6 +230,15 @@ function Avatar.Outfits(): List
 	return allowed(function()
 		return listOf(AvatarEditorService:GetOutfitsAsync(Enum.OutfitSource.Created, Enum.OutfitType.Avatar))
 	end)
+end
+-- The same as anybody may see them: Roblox doesn't ask the player
+function Avatar.Closet(): { Item }
+	local items: { Item } = {}
+	local answer = HttpService:JSONDecode((game :: any):HttpGet(`https://avatar.roblox.com/v2/avatar/users/{(Players.LocalPlayer :: Player).UserId}/outfits?page=1&itemsPerPage=50&isEditable=true`))
+	for _, raw in answer.data do
+		table.insert(items, { id = raw.id, name = tostring(raw.name), kind = "Outfit" })
+	end
+	return items
 end
 function Avatar.Outfit(id: number): HumanoidDescription
 	return Players:GetHumanoidDescriptionFromOutfitIdAsync(id)

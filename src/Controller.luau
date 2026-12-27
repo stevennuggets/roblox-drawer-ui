@@ -1536,6 +1536,9 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 	local seconds: { [GuiObject]: () -> Keys.Second? } = {} -- see Keys.Context
 	local function second(): Keys.Second?
 		local object = pad.Focused()
+		if app and appWindow() then
+			return app.ui.Hint("ButtonY")
+		end
 		local get = if object then seconds[object] else nil
 		return if get then get() else nil
 	end
@@ -1580,8 +1583,9 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 			if onY then
 				hint("ButtonY", onY.does, true)
 			end
-			if favorites.Tab() then
-				hint("ButtonX", "Favorite", true)
+			local onX = if app and appWindow() then app.ui.Hint("ButtonX") elseif favorites.Tab() then { does = "Favorite" } else nil
+			if onX then
+				hint("ButtonX", onX.does, true)
 			end
 		end
 		if gripsMove() then
@@ -2305,9 +2309,16 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		end,
 		stepTab = stepTab,
 		hasFavorites = function()
-			return favorites.Tab() ~= nil
+			return if app and appWindow() then app.ui.Hint("ButtonX") ~= nil else favorites.Tab() ~= nil
 		end,
-		favorite = favorites.ToggleFocused,
+		favorite = function()
+			local onX = if app and appWindow() then app.ui.Hint("ButtonX") else nil
+			if onX then
+				task.spawn(onX.run)
+			elseif not appWindow() then
+				favorites.ToggleFocused()
+			end
+		end,
 		second = second,
 		focusTab = function()
 			for _, tab in tabs do
@@ -4190,6 +4201,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 					pad.Focus(within)
 				end
 			end,
+			covered = covered,
 			toast = function(message, level, seconds)
 				if not destroyed then
 					local effect = if level == "Warn" then "Error" elseif level == nil or level == "Info" then "Message" else level
