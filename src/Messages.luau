@@ -27,6 +27,7 @@ export type Context = {
 }
 export type Messages = {
 	Toast: (message: string, level: string?, seconds: number?) -> (),
+	Show: (message: string, level: string?, seconds: number?) -> (), -- the same without a sound
 	Confirm: (question: string) -> boolean, -- yields
 	Asking: () -> boolean,
 	Cancel: () -> boolean, -- answers no; false if there was no question
@@ -54,6 +55,56 @@ function Messages.New(context: Context): Messages
 			end
 		end
 		return list
+	end
+
+	local function show(message: string, level: string?, seconds: number?)
+		if level == "Warn" or level == "Error" then
+			context.log(message, level)
+		end
+		local ui = Builder.Toast(message, Theme.Levels[level or "Info"] or Theme.Levels.Info)
+		context.skin(ui.Button)
+		local shown = context.toasts:GetChildren()
+		if #shown > Theme.ToastMax then -- the list layout is a child too
+			for _, child in shown do
+				if child:IsA("TextButton") then
+					child:Destroy() -- the oldest
+					break
+				end
+			end
+		end
+		count += 1
+		ui.Button.LayoutOrder = count
+		ui.Button.Parent = context.toasts
+		ui.Button.Activated:Connect(function()
+			ui.Button:Destroy()
+			context.changed()
+		end)
+		local time = seconds or Theme.ToastTime
+		ui.Bar.Visible = time > 0
+		context.changed()
+		if time > 0 then
+			-- The bar's shrinking is the timer, so it runs with reduced motion too, unseen. Hovering pauses it.
+			local still = context.look.ReduceMotion or GuiService.ReducedMotionEnabled
+			ui.Bar.BackgroundTransparency = if still then 1 else 0
+			local timer = TweenService:Create(
+				ui.Bar,
+				TweenInfo.new(time, Enum.EasingStyle.Linear),
+				{ Size = UDim2.new(0, 0, 0, Theme.Size.TabMark) }
+			)
+			timer.Completed:Connect(function(state)
+				if state == Enum.PlaybackState.Completed then
+					ui.Button:Destroy()
+				end
+			end)
+			timer:Play()
+			context.onHover(ui.Button, function(hot)
+				if hot then
+					timer:Pause()
+				else
+					timer:Play()
+				end
+			end)
+		end
 	end
 
 	return {
@@ -111,56 +162,10 @@ function Messages.New(context: Context): Messages
 			return coroutine.yield()
 		end,
 
+		Show = show,
 		Toast = function(message, level, seconds)
-			local isProblem = level == "Warn" or level == "Error"
-			context.playSound(if isProblem then "Error" else "Message")
-			if isProblem then
-				context.log(message, level)
-			end
-			local ui = Builder.Toast(message, Theme.Levels[level or "Info"] or Theme.Levels.Info)
-			context.skin(ui.Button)
-			local shown = context.toasts:GetChildren()
-			if #shown > Theme.ToastMax then -- the list layout is a child too
-				for _, child in shown do
-					if child:IsA("TextButton") then
-						child:Destroy() -- the oldest
-						break
-					end
-				end
-			end
-			count += 1
-			ui.Button.LayoutOrder = count
-			ui.Button.Parent = context.toasts
-			ui.Button.Activated:Connect(function()
-				ui.Button:Destroy()
-				context.changed()
-			end)
-			local time = seconds or Theme.ToastTime
-			ui.Bar.Visible = time > 0
-			context.changed()
-			if time > 0 then
-				-- The bar's shrinking is the timer, so it runs with reduced motion too, unseen. Hovering pauses it.
-				local still = context.look.ReduceMotion or GuiService.ReducedMotionEnabled
-				ui.Bar.BackgroundTransparency = if still then 1 else 0
-				local timer = TweenService:Create(
-					ui.Bar,
-					TweenInfo.new(time, Enum.EasingStyle.Linear),
-					{ Size = UDim2.new(0, 0, 0, Theme.Size.TabMark) }
-				)
-				timer.Completed:Connect(function(state)
-					if state == Enum.PlaybackState.Completed then
-						ui.Button:Destroy()
-					end
-				end)
-				timer:Play()
-				context.onHover(ui.Button, function(hot)
-					if hot then
-						timer:Pause()
-					else
-						timer:Play()
-					end
-				end)
-			end
+			context.playSound(if level == "Warn" or level == "Error" then "Error" else "Message")
+			show(message, level, seconds)
 		end,
 	}
 end

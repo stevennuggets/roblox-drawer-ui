@@ -376,7 +376,7 @@ local Config = (function()
 local HttpService = game:GetService("HttpService")
 
 
-local Config = { Version = "1.88.0" }
+local Config = { Version = "1.89.0" }
 
 local function palette(hex: { [string]: string }): { [string]: Color3 }
 	local colors = {}
@@ -546,6 +546,7 @@ type Saved = Own & {
 	app: AppSpot?, -- the window with Roblox's main menu
 	appStill: boolean, -- no moving world behind it
 	appMusic: number, -- how loud that is in it, in percent
+	appSounds: number, -- the same for its sounds
 	visited: { Visited }, -- the games this ran in, the last one first
 	vrSpots: { window: Point?, handle: Point?, app: AppSpot? }, -- the same in VR, once they were dragged there
 	overlays: { [string]: OverlayState }, -- by name
@@ -795,6 +796,7 @@ function Config.CleanSaved(raw: any): Saved
 		app = cleanAppSpot(saved.app),
 		appStill = saved.appStill == true,
 		appMusic = Config.CleanNumber(saved.appMusic, 0, 100, 5) or 50,
+		appSounds = Config.CleanNumber(saved.appSounds, 0, 100, 5) or 50,
 		visited = cleanVisited(saved.visited),
 		vrSpots = { app = cleanAppSpot(spots.app), window = cleanPoint(spots.window), handle = cleanPoint(spots.handle) or (if once then cleanPoint(saved.handle) else nil) },
 		overlays = overlays,
@@ -3736,6 +3738,8 @@ type Context = {
 	setMoving: (on: boolean) -> (),
 	music: () -> number, -- how loud, in percent
 	setMusic: (percent: number) -> (),
+	sounds: () -> number,
+	setSounds: (percent: number) -> (),
 }
 type Console = {
 	Content: Frame, -- goes into a window
@@ -3744,6 +3748,7 @@ type Console = {
 	Step: (by: number) -> (), -- to another tab
 	Back: () -> boolean, -- one page. false: it is on the first one
 	Focused: (object: GuiObject?) -> (), -- by the gamepad
+	Sound: (effect: string) -> boolean, -- one of EFFECTS. false: its file isn't there
 	Turn: (by: number) -> boolean, -- the avatar, in radians. false: there is none here
 	Destroy: () -> (),
 }
@@ -3763,6 +3768,12 @@ local CARD = Color3.fromRGB(44, 96, 127)
 local GREEN = Color3.fromRGB(2, 183, 87)
 local GREY = Color3.fromRGB(184, 196, 204)
 local DARK = Color3.fromRGB(25, 25, 25)
+
+-- The app's sounds, by what the panel calls them
+local EFFECTS: { [string]: string } = {
+	Click = "ButtonPress", Hover = "MoveSelection", Error = "Error", Message = "PopUp", Success = "PurchaseSuccess",
+	Page = "ScreenChange", Settings = "SideMenuSlideIn",
+}
 
 local LEFT, TOP = 100, 246 -- where the pages start, below the tabs
 local GAP = 20
@@ -3897,6 +3908,28 @@ function Console.New(context: Context): Console
 			end
 		end)
 	end
+	local effects: { [string]: Sound } = {}
+	local waiting: Sound? = nil
+	local playedAt = -math.huge
+	-- One press can mean several things: only the last one is heard, as in Sounds.luau
+	local function play(name: string): boolean
+		local effect = effects[name]
+		if not effect then
+			return false
+		elseif name == "Hover" and (waiting or os.clock() - playedAt < 0.1) then
+			return true -- a new page came under the mouse
+		end
+		if not waiting then
+			task.defer(function()
+				local last = waiting :: Sound
+				waiting, playedAt = nil, os.clock()
+				last.Volume = context.sounds() / 100
+				last:Play()
+			end)
+		end
+		waiting = effect
+		return true
+	end
 	local background = art("background")
 	if background then
 		image(canvas, background, 0, 0, Console.Size.X, Console.Size.Y, { Name = "Background", ZIndex = -1 })
@@ -3951,7 +3984,12 @@ function Console.New(context: Context): Console
 		object.Destroying:Connect(function()
 			lights[object] = nil
 		end)
-		context.onHover(object, paint)
+		context.onHover(object, function(on)
+			if on then
+				play("Hover")
+			end
+			paint(on)
+		end)
 		context.press(object, function()
 			if grow then -- it gives way, and jumps back
 				grow.Scale = 0.94
@@ -4039,6 +4077,7 @@ function Console.New(context: Context): Console
 		elseif #screens < 2 then
 			return false
 		end
+		play("Page")
 		table.remove(screens)
 		if top.left then
 			top.left()
@@ -4051,6 +4090,7 @@ function Console.New(context: Context): Console
 		return true
 	end
 	local function open(name: string, stays: boolean?): Screen -- stays: it moves its parts itself
+		play("Page")
 		local below = screens[#screens]
 		if below then
 			below.frame.Visible = false
@@ -4898,6 +4938,7 @@ function Console.New(context: Context): Console
 	-- --- the settings ---
 	local function openSettings()
 		local screen = open("Settings")
+		play("Settings")
 		local page = frame(screen.frame, 0, 0, Console.Size.X, Console.Size.Y, { Name = "Settings" })
 		local y = 170
 		if Scenery.Has("City") then
@@ -4921,6 +4962,12 @@ function Console.New(context: Context): Console
 			slider(page, "Music", LEFT, y, 900, 0, 100, 5, context.music, context.setMusic, function(percent)
 				return if percent > 0 then `{percent}%` else "Off"
 			end)
+			y += 130
+		end
+		if effects.Click then
+			slider(page, "Sounds", LEFT, y, 900, 0, 100, 5, context.sounds, context.setSounds, function(percent)
+				return if percent > 0 then `{percent}%` else "Off"
+			end)
 		end
 		context.focus(page)
 	end
@@ -4940,6 +4987,7 @@ function Console.New(context: Context): Console
 			return
 		end
 		local before, now = table.find(Console.Tabs, currentTab) or 0, table.find(Console.Tabs, tab) or 0
+		play("Page")
 		currentTab = tab
 		paintTabs()
 		clear(body)
@@ -4987,7 +5035,7 @@ function Console.New(context: Context): Console
 	local face = image(hub, Games.Face(me.UserId), 1764, 40, 56, 56, { BackgroundTransparency = 0, BackgroundColor3 = CARD })
 	round(face, 28)
 	text(hub, me.DisplayName, 28, 1344, 40, 400, 56, { TextXAlignment = Enum.TextXAlignment.Right })
-	if tune or Scenery.Has("City") then -- nothing to set without
+	if tune or Scenery.Has("City") or Scenery.File("ButtonPress.mp3") then -- nothing to set without
 		local way = button(hub, "Settings", 1160, 156, 180, 60)
 		way.Text, way.BackgroundTransparency = "Settings", 0.4
 		round(way, 30)
@@ -5024,6 +5072,12 @@ function Console.New(context: Context): Console
 			if not begun then -- not before: the world is large
 				begun = true
 				paintWorld()
+				for name, file in EFFECTS do
+					local id = Scenery.File(`{file}.mp3`)
+					if id then
+						effects[name] = make("Sound", { Name = file, SoundId = id }, content)
+					end
+				end
 				if tune then
 					startMusic(tune)
 				end
@@ -5038,6 +5092,7 @@ function Console.New(context: Context): Console
 			go(Console.Tabs[(at - 1 + by) % #Console.Tabs + 1])
 		end,
 		Back = back,
+		Sound = play,
 		Focused = function(object)
 			local paint = if lit then lights[lit] else nil
 			if paint and lit ~= object then
@@ -10702,6 +10757,7 @@ type Context = {
 }
 type Messages = {
 	Toast: (message: string, level: string?, seconds: number?) -> (),
+	Show: (message: string, level: string?, seconds: number?) -> (), -- the same without a sound
 	Confirm: (question: string) -> boolean, -- yields
 	Asking: () -> boolean,
 	Cancel: () -> boolean, -- answers no; false if there was no question
@@ -10729,6 +10785,56 @@ function Messages.New(context: Context): Messages
 			end
 		end
 		return list
+	end
+
+	local function show(message: string, level: string?, seconds: number?)
+		if level == "Warn" or level == "Error" then
+			context.log(message, level)
+		end
+		local ui = Builder.Toast(message, Theme.Levels[level or "Info"] or Theme.Levels.Info)
+		context.skin(ui.Button)
+		local shown = context.toasts:GetChildren()
+		if #shown > Theme.ToastMax then -- the list layout is a child too
+			for _, child in shown do
+				if child:IsA("TextButton") then
+					child:Destroy() -- the oldest
+					break
+				end
+			end
+		end
+		count += 1
+		ui.Button.LayoutOrder = count
+		ui.Button.Parent = context.toasts
+		ui.Button.Activated:Connect(function()
+			ui.Button:Destroy()
+			context.changed()
+		end)
+		local time = seconds or Theme.ToastTime
+		ui.Bar.Visible = time > 0
+		context.changed()
+		if time > 0 then
+			-- The bar's shrinking is the timer, so it runs with reduced motion too, unseen. Hovering pauses it.
+			local still = context.look.ReduceMotion or GuiService.ReducedMotionEnabled
+			ui.Bar.BackgroundTransparency = if still then 1 else 0
+			local timer = TweenService:Create(
+				ui.Bar,
+				TweenInfo.new(time, Enum.EasingStyle.Linear),
+				{ Size = UDim2.new(0, 0, 0, Theme.Size.TabMark) }
+			)
+			timer.Completed:Connect(function(state)
+				if state == Enum.PlaybackState.Completed then
+					ui.Button:Destroy()
+				end
+			end)
+			timer:Play()
+			context.onHover(ui.Button, function(hot)
+				if hot then
+					timer:Pause()
+				else
+					timer:Play()
+				end
+			end)
+		end
 	end
 
 	return {
@@ -10786,56 +10892,10 @@ function Messages.New(context: Context): Messages
 			return coroutine.yield()
 		end,
 
+		Show = show,
 		Toast = function(message, level, seconds)
-			local isProblem = level == "Warn" or level == "Error"
-			context.playSound(if isProblem then "Error" else "Message")
-			if isProblem then
-				context.log(message, level)
-			end
-			local ui = Builder.Toast(message, Theme.Levels[level or "Info"] or Theme.Levels.Info)
-			context.skin(ui.Button)
-			local shown = context.toasts:GetChildren()
-			if #shown > Theme.ToastMax then -- the list layout is a child too
-				for _, child in shown do
-					if child:IsA("TextButton") then
-						child:Destroy() -- the oldest
-						break
-					end
-				end
-			end
-			count += 1
-			ui.Button.LayoutOrder = count
-			ui.Button.Parent = context.toasts
-			ui.Button.Activated:Connect(function()
-				ui.Button:Destroy()
-				context.changed()
-			end)
-			local time = seconds or Theme.ToastTime
-			ui.Bar.Visible = time > 0
-			context.changed()
-			if time > 0 then
-				-- The bar's shrinking is the timer, so it runs with reduced motion too, unseen. Hovering pauses it.
-				local still = context.look.ReduceMotion or GuiService.ReducedMotionEnabled
-				ui.Bar.BackgroundTransparency = if still then 1 else 0
-				local timer = TweenService:Create(
-					ui.Bar,
-					TweenInfo.new(time, Enum.EasingStyle.Linear),
-					{ Size = UDim2.new(0, 0, 0, Theme.Size.TabMark) }
-				)
-				timer.Completed:Connect(function(state)
-					if state == Enum.PlaybackState.Completed then
-						ui.Button:Destroy()
-					end
-				end)
-				timer:Play()
-				context.onHover(ui.Button, function(hot)
-					if hot then
-						timer:Pause()
-					else
-						timer:Play()
-					end
-				end)
-			end
+			context.playSound(if level == "Warn" or level == "Error" then "Error" else "Message")
+			show(message, level, seconds)
 		end,
 	}
 end
@@ -13859,9 +13919,17 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 	end
 
 	-- Pressed with the mouse, a finger or a gamepad. after: see Gamepad.Add. outside: a gamepad reaches it there, too
+	-- Roblox's main menu has sounds of its own
+	local function playAt(object: GuiObject?, effect: string)
+		local one = app
+		local inside = one and object and (object:IsDescendantOf(one.window.Frame) or object:IsDescendantOf(one.ui.Content))
+		if not (one and inside and one.ui.Sound(effect)) then
+			sounds.Play(effect)
+		end
+	end
 	local function onPress(button: TextButton, run: () -> (), adjust: ((by: number) -> ())?, after: GuiObject?, outside: boolean?)
 		local function press()
-			sounds.Play("Click") -- run may play something else instead
+			playAt(button, "Click") -- run may play something else instead
 			run()
 		end
 		button.Activated:Connect(function()
@@ -14112,7 +14180,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 			end
 		end,
 		moved = function() -- fades in from white, so the eye finds it
-			sounds.Play("Hover")
+			playAt(pad.Focused(), "Hover")
 			shell.Ring.BackgroundColor3 = Color3.new(1, 1, 1)
 			put(shell.Ring, "BackgroundColor3", "Accent", Theme.Tween.Fade)
 			longText.Focus(pad.Focused())
@@ -16648,7 +16716,9 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 			end,
 			toast = function(message, level, seconds)
 				if not destroyed then
-					messages.Toast(message, level, seconds)
+					local effect = if level == "Warn" then "Error" elseif level == nil or level == "Info" then "Message" else level
+					local show = if app and app.ui.Sound(effect) then messages.Show else messages.Toast
+					show(message, level, seconds)
 				end
 			end,
 			visited = saved.visited :: any,
@@ -16671,6 +16741,13 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 			end,
 			setMusic = function(percent)
 				saved.appMusic = percent
+				queueSave()
+			end,
+			sounds = function()
+				return saved.appSounds
+			end,
+			setSounds = function(percent)
+				saved.appSounds = percent
 				queueSave()
 			end,
 		})

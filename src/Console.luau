@@ -32,6 +32,8 @@ export type Context = {
 	setMoving: (on: boolean) -> (),
 	music: () -> number, -- how loud, in percent
 	setMusic: (percent: number) -> (),
+	sounds: () -> number,
+	setSounds: (percent: number) -> (),
 }
 export type Console = {
 	Content: Frame, -- goes into a window
@@ -40,6 +42,7 @@ export type Console = {
 	Step: (by: number) -> (), -- to another tab
 	Back: () -> boolean, -- one page. false: it is on the first one
 	Focused: (object: GuiObject?) -> (), -- by the gamepad
+	Sound: (effect: string) -> boolean, -- one of EFFECTS. false: its file isn't there
 	Turn: (by: number) -> boolean, -- the avatar, in radians. false: there is none here
 	Destroy: () -> (),
 }
@@ -59,6 +62,12 @@ local CARD = Color3.fromRGB(44, 96, 127)
 local GREEN = Color3.fromRGB(2, 183, 87)
 local GREY = Color3.fromRGB(184, 196, 204)
 local DARK = Color3.fromRGB(25, 25, 25)
+
+-- The app's sounds, by what the panel calls them
+local EFFECTS: { [string]: string } = {
+	Click = "ButtonPress", Hover = "MoveSelection", Error = "Error", Message = "PopUp", Success = "PurchaseSuccess",
+	Page = "ScreenChange", Settings = "SideMenuSlideIn",
+}
 
 local LEFT, TOP = 100, 246 -- where the pages start, below the tabs
 local GAP = 20
@@ -193,6 +202,28 @@ function Console.New(context: Context): Console
 			end
 		end)
 	end
+	local effects: { [string]: Sound } = {}
+	local waiting: Sound? = nil
+	local playedAt = -math.huge
+	-- One press can mean several things: only the last one is heard, as in Sounds.luau
+	local function play(name: string): boolean
+		local effect = effects[name]
+		if not effect then
+			return false
+		elseif name == "Hover" and (waiting or os.clock() - playedAt < 0.1) then
+			return true -- a new page came under the mouse
+		end
+		if not waiting then
+			task.defer(function()
+				local last = waiting :: Sound
+				waiting, playedAt = nil, os.clock()
+				last.Volume = context.sounds() / 100
+				last:Play()
+			end)
+		end
+		waiting = effect
+		return true
+	end
 	local background = art("background")
 	if background then
 		image(canvas, background, 0, 0, Console.Size.X, Console.Size.Y, { Name = "Background", ZIndex = -1 })
@@ -247,7 +278,12 @@ function Console.New(context: Context): Console
 		object.Destroying:Connect(function()
 			lights[object] = nil
 		end)
-		context.onHover(object, paint)
+		context.onHover(object, function(on)
+			if on then
+				play("Hover")
+			end
+			paint(on)
+		end)
 		context.press(object, function()
 			if grow then -- it gives way, and jumps back
 				grow.Scale = 0.94
@@ -335,6 +371,7 @@ function Console.New(context: Context): Console
 		elseif #screens < 2 then
 			return false
 		end
+		play("Page")
 		table.remove(screens)
 		if top.left then
 			top.left()
@@ -347,6 +384,7 @@ function Console.New(context: Context): Console
 		return true
 	end
 	local function open(name: string, stays: boolean?): Screen -- stays: it moves its parts itself
+		play("Page")
 		local below = screens[#screens]
 		if below then
 			below.frame.Visible = false
@@ -1194,6 +1232,7 @@ function Console.New(context: Context): Console
 	-- --- the settings ---
 	local function openSettings()
 		local screen = open("Settings")
+		play("Settings")
 		local page = frame(screen.frame, 0, 0, Console.Size.X, Console.Size.Y, { Name = "Settings" })
 		local y = 170
 		if Scenery.Has("City") then
@@ -1217,6 +1256,12 @@ function Console.New(context: Context): Console
 			slider(page, "Music", LEFT, y, 900, 0, 100, 5, context.music, context.setMusic, function(percent)
 				return if percent > 0 then `{percent}%` else "Off"
 			end)
+			y += 130
+		end
+		if effects.Click then
+			slider(page, "Sounds", LEFT, y, 900, 0, 100, 5, context.sounds, context.setSounds, function(percent)
+				return if percent > 0 then `{percent}%` else "Off"
+			end)
 		end
 		context.focus(page)
 	end
@@ -1236,6 +1281,7 @@ function Console.New(context: Context): Console
 			return
 		end
 		local before, now = table.find(Console.Tabs, currentTab) or 0, table.find(Console.Tabs, tab) or 0
+		play("Page")
 		currentTab = tab
 		paintTabs()
 		clear(body)
@@ -1283,7 +1329,7 @@ function Console.New(context: Context): Console
 	local face = image(hub, Games.Face(me.UserId), 1764, 40, 56, 56, { BackgroundTransparency = 0, BackgroundColor3 = CARD })
 	round(face, 28)
 	text(hub, me.DisplayName, 28, 1344, 40, 400, 56, { TextXAlignment = Enum.TextXAlignment.Right })
-	if tune or Scenery.Has("City") then -- nothing to set without
+	if tune or Scenery.Has("City") or Scenery.File("ButtonPress.mp3") then -- nothing to set without
 		local way = button(hub, "Settings", 1160, 156, 180, 60)
 		way.Text, way.BackgroundTransparency = "Settings", 0.4
 		round(way, 30)
@@ -1320,6 +1366,12 @@ function Console.New(context: Context): Console
 			if not begun then -- not before: the world is large
 				begun = true
 				paintWorld()
+				for name, file in EFFECTS do
+					local id = Scenery.File(`{file}.mp3`)
+					if id then
+						effects[name] = make("Sound", { Name = file, SoundId = id }, content)
+					end
+				end
 				if tune then
 					startMusic(tune)
 				end
@@ -1334,6 +1386,7 @@ function Console.New(context: Context): Console
 			go(Console.Tabs[(at - 1 + by) % #Console.Tabs + 1])
 		end,
 		Back = back,
+		Sound = play,
 		Focused = function(object)
 			local paint = if lit then lights[lit] else nil
 			if paint and lit ~= object then

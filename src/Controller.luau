@@ -1395,9 +1395,17 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 	end
 
 	-- Pressed with the mouse, a finger or a gamepad. after: see Gamepad.Add. outside: a gamepad reaches it there, too
+	-- Roblox's main menu has sounds of its own
+	local function playAt(object: GuiObject?, effect: string)
+		local one = app
+		local inside = one and object and (object:IsDescendantOf(one.window.Frame) or object:IsDescendantOf(one.ui.Content))
+		if not (one and inside and one.ui.Sound(effect)) then
+			sounds.Play(effect)
+		end
+	end
 	local function onPress(button: TextButton, run: () -> (), adjust: ((by: number) -> ())?, after: GuiObject?, outside: boolean?)
 		local function press()
-			sounds.Play("Click") -- run may play something else instead
+			playAt(button, "Click") -- run may play something else instead
 			run()
 		end
 		button.Activated:Connect(function()
@@ -1648,7 +1656,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 			end
 		end,
 		moved = function() -- fades in from white, so the eye finds it
-			sounds.Play("Hover")
+			playAt(pad.Focused(), "Hover")
 			shell.Ring.BackgroundColor3 = Color3.new(1, 1, 1)
 			put(shell.Ring, "BackgroundColor3", "Accent", Theme.Tween.Fade)
 			longText.Focus(pad.Focused())
@@ -4184,7 +4192,9 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 			end,
 			toast = function(message, level, seconds)
 				if not destroyed then
-					messages.Toast(message, level, seconds)
+					local effect = if level == "Warn" then "Error" elseif level == nil or level == "Info" then "Message" else level
+					local show = if app and app.ui.Sound(effect) then messages.Show else messages.Toast
+					show(message, level, seconds)
 				end
 			end,
 			visited = saved.visited :: any,
@@ -4207,6 +4217,13 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 			end,
 			setMusic = function(percent)
 				saved.appMusic = percent
+				queueSave()
+			end,
+			sounds = function()
+				return saved.appSounds
+			end,
+			setSounds = function(percent)
+				saved.appSounds = percent
 				queueSave()
 			end,
 		})

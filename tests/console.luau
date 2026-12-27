@@ -302,7 +302,7 @@ h.test(function()
 
 	-- --- with the scenes of the old app ---
 	local files = h.files
-	for _, name in { "room.rbxm", "City.rbxm", "Space.rbxm", "City_Rock.mesh", "ground-rock.png", "music.ogg", "sky-city-up.jpg" } do files[`DrawerUI/xbox/{name}`] = "x" end
+	for _, name in { "room.rbxm", "City.rbxm", "Space.rbxm", "City_Rock.mesh", "ButtonPress.mp3", "MoveSelection.mp3", "ScreenChange.mp3", "SideMenuSlideIn.mp3", "Error.mp3", "ground-rock.png", "music.ogg", "sky-city-up.jpg" } do files[`DrawerUI/xbox/{name}`] = "x" end
 	env.getcustomasset = function(path) return `asset:{path}` end
 	env.getobjects = function(asset)
 		local name = string.match(asset, "(%w+)%.rbxm$")
@@ -381,9 +381,18 @@ h.test(function()
 	h.frame:Fire(1)
 	is(city:find("Slide").CFrame.Position.X, before, "still while the menu is closed")
 	M:Open()
-	click(screen():find("Settings"))
+	local function heard(run) -- what it plays, by name
+		task.wait(0.15)
+		local count, names = #h.played, {}
+		run()
+		task.wait(0.05)
+		for index = count + 1, #h.played do table.insert(names, h.played[index][1]) end
+		return table.concat(names, " ")
+	end
+	is(heard(function() click(screen():find("Settings")) end), "SideMenuSlideIn", "the old sounds, one for each press")
 	local switch = screen():find("Moving background")
-	click(switch)
+	is(heard(function() switch.MouseEnter:Fire() end), "MoveSelection", "under the mouse")
+	is(heard(function() click(switch) end), "ButtonPress", "not the panel's")
 	is(`{world.Visible} {switch:find("State").Text}`, "false Off", "it can be switched off in the settings")
 	click(switch)
 	is(world.Visible, true, "and on")
@@ -399,7 +408,9 @@ h.test(function()
 	services.UserInputService.InputEnded:Fire(middle)
 	h.beat:Fire(0.016)
 	is(`{music.IsPlaying} {math.round(music.Volume * 100)}`, "true 75", "louder")
-	click(screen():find("Back"))
+	is(heard(function() click(screen():find("Back")) end), "ScreenChange", "another page")
+	is(string.find(heard(function() click(page:find("Home") or page:find("Friends"):find("Action")) end), "SoundClick", 1, true) ~= nil, true, "the panel keeps its own")
+	click(screen():find("Home"))
 
 	open("Avatar editor")
 	task.wait(0.1)
