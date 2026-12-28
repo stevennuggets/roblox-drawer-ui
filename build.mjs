@@ -3,7 +3,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 
 const read = (path) => readFileSync(path, 'utf8').replace(/\r/g, '');
-const modules = ['Shades', 'Config', 'Dome', 'VR', 'Sounds', 'Images', 'Builder', 'Icons', 'Favorites', 'LongText', 'Cursor', 'Dashboard', 'Gamepad', 'Keys', 'Keyboard', 'Overlays', 'Scripts', 'Arrange', 'Messages', 'Logs', 'Profiles', 'AutoLoad', 'BuiltinTabs', 'Hub', 'Controller']; // in dependency order
+const modules = ['Shades', 'Config', 'Dome', 'VR', 'Sounds', 'Images', 'Builder', 'Icons', 'Favorites', 'LongText', 'Cursor', 'Dashboard', 'Gamepad', 'Keys', 'Emoji', 'Keyboard', 'Overlays', 'Scripts', 'Arrange', 'Messages', 'Logs', 'Profiles', 'AutoLoad', 'BuiltinTabs', 'Hub', 'Controller']; // in dependency order
 const bundle = modules.map((name) => {
   const code = read(`src/${name}.luau`)
     .replace(/^--!strict\n/, '')

@@ -491,6 +491,7 @@ h.test(function()
 	input.InputEnded:Fire(left(away))
 	is(aim.Text, "MouseButton1", "a click elsewhere only cancels")
 	genv.ran = {}
+	W:Set("uiHandle", true)
 	W:Close()
 	input.InputBegan:Fire(left(onBox), true) -- where the open button is, too
 	input.InputEnded:Fire(left(onBox))
@@ -741,6 +742,42 @@ h.test(function()
 	W:Open()
 	is(handle.Visible, false, "not over the open panel")
 	W:Destroy()
+	W = run([[local W = DrawerUI:CreateWindow({ Title = "locked" }) W:AddSettingsTab() return W]])
+	handle = root:find("DrawerUI_locked"):find("Handle")
+	is(handle.Visible, false, "no button unless one asks for it")
+	W:Set("uiHandle", true)
+	is(handle.Visible, true, "as the user can")
+	W:Destroy()
+	input.KeyboardEnabled = false
+	W = run([[return DrawerUI:CreateWindow({ Title = "locked" })]])
+	is(root:find("DrawerUI_locked"):find("Handle").Visible, true, "on a phone it is the only way in")
+	input.KeyboardEnabled = true
+	W:Destroy()
+
+	-- a shortcut next to a switch
+	W = run([[local W = DrawerUI:CreateWindow({ Title = "beside" }) W:AddTab({ Name = "t" }):AddToggle({ Name = "fly", Flag = "fly",
+		Shortcut = { Default = "F", Pad = "ButtonL1+ButtonX", VR = "ButtonY" }, Disabled = function() return G.grounded end }) return W]])
+	local fly = root:find("DrawerUI_beside"):find("fly")
+	is(`{W:Get("fly.key")} {W:Get("fly.key.pad")} {W:Get("fly.key.vr")} {fly:find("Key").Text}`, "F ButtonL1+ButtonX ButtonY F", "saved under the switch's name")
+	local function tapF()
+		input.InputBegan:Fire(key(Enum.KeyCode.F), false)
+		input.InputEnded:Fire(key(Enum.KeyCode.F))
+	end
+	tapF()
+	is(W:Get("fly"), true, "its key flips the switch")
+	click(fly:find("Key"))
+	is(`{W:Get("fly")} {fly:find("Key").Text}`, "true Press…", "a click on the box doesn't")
+	input.InputBegan:Fire(key(Enum.KeyCode.G), false)
+	input.InputEnded:Fire(key(Enum.KeyCode.G))
+	is(`{W:Get("fly.key")} {W:Get("fly")}`, "G true", "but picks another key")
+	click(fly:find("Switch"))
+	is(W:Get("fly"), false, "a click on the switch does")
+	W:Set("fly.key", "F")
+	genv.grounded = true
+	tapF()
+	is(W:Get("fly"), false, "not while it is greyed out")
+	genv.grounded = nil
+	W:Destroy()
 
 	-- a store that takes long: an older save must not end up over a newer one
 	local disk: any, wait = nil, 0.9
@@ -887,9 +924,9 @@ h.test(function()
 	-- a keybind on the left button, and a click in another script's menu
 	genv.hits = 0
 	local pair = { env.loadstring([[local D = loadstring(game:HttpGet(""))()
-		local A = D:CreateWindow({ Title = "A" })
+		local A = D:CreateWindow({ Title = "A", Handle = true })
 		A:AddTab({ Name = "Main" }):AddKeybind({ Name = "k", Default = "MouseButton1", Pressed = function() getgenv().hits += 1 end })
-		return A, D:CreateWindow({ Title = "B", ToggleKey = "Insert" })]])() }
+		return A, D:CreateWindow({ Title = "B", ToggleKey = "Insert", Handle = true })]])() }
 	local function clickAt(x, y)
 		input.InputBegan:Fire({ UserInputType = Enum.UserInputType.MouseButton1, KeyCode = Enum.KeyCode.None, Position = roblox.Vector3.new(x, y, 0) }, true)
 		task.wait(0.05)

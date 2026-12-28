@@ -4,7 +4,7 @@ local HttpService = game:GetService("HttpService")
 
 local Shades = require("./Shades")
 
-local Config = { Version = "1.93.1" }
+local Config = { Version = "1.94.0" }
 
 local function palette(hex: { [string]: string }): { [string]: Color3 }
 	local colors = {}
@@ -87,6 +87,7 @@ Config.Theme = {
 		ValueBox = Vector2.new(76, 24),
 		SideSlider = 70, -- on the line with a dropdown's name
 		SideValue = 46, -- its number
+		SideKey = 64, -- a shortcut next to a switch
 		RangeBox = 58, -- one of the two of a range slider
 		Scrollbar = 4,
 		Handle = 32,
@@ -181,6 +182,7 @@ export type Saved = Own & {
 	worn: { [string]: { number } }, -- in VR, where the user put the panel, and the overlays on a hand or arm. See VR.Context
 	profile: string, -- the one in use
 	profiles: { [string]: { [string]: any } }, -- the values of the script's own controls, by flag
+	vrKeys: boolean, -- shortcuts have their own buttons in VR. Before, they were the gamepad's
 }
 
 -- Both may yield. If Load errors, the window runs on defaults and never calls Save, so it can't overwrite good data.
@@ -379,7 +381,14 @@ function Config.CleanSaved(raw: any): Saved
 	local profiles: { [string]: { [string]: any } } = {}
 	for name, values in if type(saved.profiles) == "table" then saved.profiles else {} do
 		if type(name) == "string" and type(values) == "table" then
-			profiles[name] = table.clone(values)
+			local kept = table.clone(values)
+			for flag, combo in if saved.vrKeys == true then {} else values do
+				local shortcut = if type(flag) == "string" then string.match(flag, "^(.+)%.pad$") else nil
+				if shortcut and kept[`{shortcut}.vr`] == nil then
+					kept[`{shortcut}.vr`] = combo
+				end
+			end
+			profiles[name] = kept
 		end
 	end
 	local profile = if type(saved.profile) == "string" then saved.profile else Config.DefaultProfile
@@ -417,6 +426,7 @@ function Config.CleanSaved(raw: any): Saved
 		favorites = switches(saved.favorites),
 		profile = profile,
 		profiles = profiles,
+		vrKeys = true,
 	}
 end
 

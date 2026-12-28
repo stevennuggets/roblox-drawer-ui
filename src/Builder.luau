@@ -964,9 +964,29 @@ function Builder.Text(): TextLabel
 	}, { padding(Space.Page, Space.Row) })
 end
 
-export type Toggle = { Row: TextButton, Track: Frame, Knob: Frame }
+-- A box with a shortcut. Pictures: of gamepad buttons, instead of the text
+export type Key = { Button: TextButton, Pictures: Frame }
+local function keyBox(width: number): Key
+	local key = button(boxed({
+		Name = "Key",
+		Size = UDim2.fromOffset(width, Size.CloseButton),
+		TextXAlignment = Enum.TextXAlignment.Center,
+		TextTruncate = Enum.TextTruncate.AtEnd,
+	}), { corner(), border() })
+	local pictures = frame({
+		Name = "Pictures",
+		Size = UDim2.fromScale(1, 1),
+		ClipsDescendants = true,
+		Visible = false,
+		Parent = key,
+	}, { wrapping(Enum.HorizontalAlignment.Center) })
+	return { Button = key, Pictures = pictures }
+end
 
-function Builder.Toggle(name: string): Toggle
+-- Switch: what flips it. That is the whole row, unless there is a Key next to it
+export type Toggle = { Row: GuiObject, Switch: TextButton, Track: Frame, Knob: Frame, Key: Key? }
+
+function Builder.Toggle(name: string, withKey: boolean): Toggle
 	local knob = frame({
 		Name = "Knob",
 		AnchorPoint = Vector2.new(0, 0.5),
@@ -978,13 +998,25 @@ function Builder.Toggle(name: string): Toggle
 		Size = UDim2.fromOffset(Size.Switch.X, Size.Switch.Y),
 		BackgroundTransparency = 0,
 	}, { corner(), border(), knob })
-	local row = button(rowProps(name), {
-		padding(Space.Page, Space.Row),
-		sideBySide(),
-		caption(name, Size.Switch.X + Space.Small),
-		track,
+	local inside = padding(Space.Page, Space.Row)
+	local parts: { Instance } = { inside, sideBySide(), caption(name, Size.Switch.X + Space.Small), track }
+	if not withKey then
+		local row = button(rowProps(name), parts)
+		return { Row = row, Switch = row, Track = track, Knob = knob }
+	end
+	inside.PaddingRight = UDim.new(0, Space.Small)
+	local switch = button({
+		Name = "Switch",
+		Size = UDim2.new(1, -(Size.SideKey + Space.Row), 0, 0),
+		AutomaticSize = Enum.AutomaticSize.Y,
+	}, parts)
+	local key = keyBox(Size.SideKey)
+	local row = frame(rowProps(name), {
+		list(0, { FillDirection = Enum.FillDirection.Horizontal, VerticalAlignment = Enum.VerticalAlignment.Center }),
+		switch,
+		key.Button,
 	})
-	return { Row = row, Track = track, Knob = knob }
+	return { Row = row, Switch = switch, Track = track, Knob = knob, Key = key }
 end
 
 local function valueBox(name: string?, width: number?): TextBox
@@ -1188,27 +1220,9 @@ function Builder.Palette(name: string): Palette
 	}
 end
 
-export type Keybind = { Row: Frame, Button: TextButton, Pictures: Frame } -- Pictures: of gamepad buttons, instead of the text
-
-function Builder.Keybind(name: string): Keybind
-	local key = button(boxed({
-		Name = "Key",
-		Size = UDim2.fromOffset(Size.NamedTab, Size.CloseButton),
-		TextXAlignment = Enum.TextXAlignment.Center,
-		TextTruncate = Enum.TextTruncate.AtEnd,
-	}), { corner(), border() })
-	local pictures = frame({
-		Name = "Pictures",
-		Size = UDim2.fromScale(1, 1),
-		ClipsDescendants = true,
-		Visible = false,
-		Parent = key,
-	}, { wrapping(Enum.HorizontalAlignment.Center) })
-	return {
-		Row = column(name, { lineOf({ caption(name, Size.NamedTab + Space.Small), key }) }),
-		Button = key,
-		Pictures = pictures,
-	}
+function Builder.Keybind(name: string): (Frame, Key)
+	local key = keyBox(Size.NamedTab)
+	return column(name, { lineOf({ caption(name, Size.NamedTab + Space.Small), key.Button }) }), key
 end
 
 local function speakerButton(size: number): TextButton

@@ -42,8 +42,10 @@ export type Look = {
 	PadToggle: string, -- gamepad buttons, see Config.CleanPadKey
 	PadFocus: string, -- "Fill" | "Outline"
 	PadTabs: boolean,
+	PadTabButtons: string, -- "Bumpers" | "Triggers"
 	BlockSticks: string, -- one of Config.Sticks
 	IgnoreSticks: string,
+	Handle: boolean, -- the button on the screen that opens the panel
 	GripMoves: boolean,
 	RunAgain: boolean, -- after a teleport, see AutoLoad
 	-- Each style is one of Shades.Styles. From and To are the ends of a gradient; the accent's starts at Accent.
@@ -646,15 +648,10 @@ function BuiltinTabs.Overlays(
 		Disabled = off,
 		Callback = arrange.Start,
 	})
-	local shows = tab:AddToggle(field(look, defaults, "ShowOverlays", overlays.Layout, {
+	tab:AddToggle(field(look, defaults, "ShowOverlays", overlays.Layout, {
 		Name = "Show overlays",
 		Info = "Off: none of them shows, also not the pinned ones. Each one keeps its own settings.",
-	}))
-	tab:AddKeybind(field(look, defaults, "OverlaysKey", function() end, {
-		Name = "Shortcut for that",
-		Pressed = function()
-			shows:Set(not shows:Get())
-		end,
+		Shortcut = field(look, defaults, "OverlaysKey", function() end, {}),
 	}))
 	local list = tab:AddGroup({ Name = "Show and pin", Open = true })
 	local function noBoards(): boolean
@@ -1267,9 +1264,22 @@ function BuiltinTabs.Settings(
 		end,
 	}))
 	add("AddKeybind", "ToggleKey", { Name = "Open / close", Panel = field(look, defaults, "PadToggle", actions.Apply, {}) })
+	add("AddToggle", "Handle", {
+		Name = "Button that opens this menu",
+		Info = "On the screen while this menu is closed. It always shows if there is no other way to open it, as on a phone or without a key.",
+		Hidden = function()
+			return VR.On() and look.FloatInVR
+		end,
+	})
 	if gamepad then
 		add("AddDropdown", "PadFocus", { Name = "Gamepad highlight", Options = { { "Outline", "White outline" }, { "Fill", "Filled with the accent color" } } })
 		add("AddToggle", "PadTabs", { Name = "Gamepad can move onto the tabs", Info = "Off: the D-pad and stick skip the tab bar. The shoulder buttons switch tabs either way, except in VR while the grips move this menu." })
+		add("AddDropdown", "PadTabButtons", {
+			Name = "Gamepad buttons that switch tabs",
+			Options = { { "Bumpers", "LB / RB (L1 / R1)" }, { "Triggers", "LT / RT (L2 / R2)" } },
+			Info = "Pick the triggers if a menu of the game switches its tabs along with this one",
+			Hidden = VR.On,
+		})
 		add("AddDropdown", "BlockSticks", {
 			Name = "Disable the sticks in the game",
 			Options = Config.Sticks,

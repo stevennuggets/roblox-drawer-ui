@@ -103,9 +103,10 @@ h.test(function()
 	record("Begin", Key.ButtonR1)
 	record("Begin", Key.ButtonY)
 	record("End", Key.ButtonY)
-	is(W:Get("bind.pad"), "ButtonR1+ButtonY", "and takes both that are held")
+	is(`{W:Get("bind.vr")} {W:Get("bind.pad")} {W:Get("bind")}`, "ButtonR1+ButtonY ButtonL1+ButtonX T", "and takes both that are held, only for VR")
 	input.InputEnded:Fire({ KeyCode = Key.ButtonR1, UserInputType = Enum.UserInputType.Gamepad1 })
-	W:Set("bind.pad", "ButtonL1+ButtonX")
+	W:Set("bind.pad", "None") -- not what counts here
+	W:Set("bind.vr", "ButtonL1+ButtonX")
 
 	-- the menu button folds the board away: the panel can't be seen, so the game has its controls
 	local function taken(code)
@@ -212,6 +213,7 @@ h.test(function()
 	is(root:find("DrawerUI_v_VR"), nil, "not without a headset")
 	local setting = screen:find("Separate from Roblox's menus")
 	is(setting.Visible, false, "nor a setting for it")
+	W:Set("uiHandle", true)
 	is(screen:find("Handle").Visible, true, "but the button that opens it")
 	W:AddOverlay({ Name = "Clock", Text = "12:00", Pinned = true })
 	vr.VREnabled = true

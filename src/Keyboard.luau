@@ -9,6 +9,7 @@ local UserInputService = game:GetService("UserInputService")
 local Builder = require("./Builder")
 local Config = require("./Config")
 local Cursor = require("./Cursor")
+local Emoji = require("./Emoji")
 local Icons = require("./Icons")
 local Keys = require("./Keys")
 local VR = require("./VR")
@@ -68,11 +69,8 @@ local ROWS: { { Builder.KeySpec } } = {
 		{ width = 1.75, text = "⌨▼", does = "Hide" },
 	},
 }
--- One for each key with a character
-local EMOJI: { string } = {}
-for _, code in utf8.codes("😀😁😂🤣😅😊😍😘😎🤔😐🙄😏😴😢😭😡😱🤯🥳🤩😇🤗🤫😬🥺💀👻🤖👽💩👍👎👌👏🙏💪👋👀🔥✨🎉💯❤💔⭐🎮") do
-	table.insert(EMOJI, utf8.char(code))
-end
+-- What these keys say and do while there are emoji
+local PAGING: { [string]: string } = { Tab = "Group ▶", Caps = "Page ▲", Shift = "Page ▼" }
 local TRIGGERS = { Enum.KeyCode.ButtonL2, Enum.KeyCode.ButtonR2 }
 
 -- Few executors let scripts read what was copied. Without that, the key empties the text.
@@ -84,7 +82,7 @@ type Key = {
 	draw: (hints: { Icons.Hint }) -> boolean, -- the button that does it too
 	row: number,
 	middle: number,
-	emoji: string?,
+	place: number?, -- which one it is of the keys with a character
 	hot: boolean,
 	shown: string,
 }
@@ -98,6 +96,7 @@ function Keyboard.New(context: Context): Keyboard
 	local first, openedAt = "", 0
 	local text, caret = "", 0 -- the cursor is after that many bytes
 	local shift, held, caps, emoji = false, false, false, false -- shift: for one character; held: with the trigger
+	local characters, page = 0, 1 -- how many keys have one; the emoji on the first of them
 	local ui: Builder.Keyboard? = nil -- made the first time
 	local rows: { { Key } } = {}
 	local all: { Key } = {}
@@ -117,8 +116,8 @@ function Keyboard.New(context: Context): Keyboard
 	-- --- looks ---
 	local function characterOf(key: Key): string
 		local spec, up = key.spec, shift or held
-		if emoji and key.emoji then
-			return key.emoji
+		if emoji and key.place then
+			return Emoji.All[page + key.place - 1] or "" -- the last page isn't full
 		elseif spec.upper and (if string.find(spec.text, "%a") then up ~= caps else up) then
 			return spec.upper
 		end
@@ -127,11 +126,13 @@ function Keyboard.New(context: Context): Keyboard
 	local function paint()
 		for _, key in all do
 			local spec, cap = key.spec, key.cap
-			local lit = (spec.does == "Shift" and (shift or held)) or (spec.does == "Caps" and caps) or (spec.does == "Emoji" and emoji)
+			local lit = (spec.does == "Shift" and (shift or held)) or (spec.does == "Caps" and caps and not emoji) or (spec.does == "Emoji" and emoji)
 			local on = key == focus and padded()
 			local shown = `{on} {key.hot} {lit} {emoji}`
 			if not spec.does then
 				cap.Main.Text = characterOf(key)
+			elseif PAGING[spec.does] then
+				cap.Main.Text = if emoji then PAGING[spec.does] else spec.text
 			end
 			if key.shown == shown then
 				continue
@@ -176,11 +177,24 @@ function Keyboard.New(context: Context): Keyboard
 	local function insert(what: string)
 		write(string.sub(text, 1, caret) .. what .. string.sub(text, caret + 1), caret + #what)
 	end
+	-- By what one sees as one: a flag is several characters
 	local function before(): number
-		return if caret == 0 then 0 else (utf8.offset(text, -1, caret + 1) :: number) - 1
+		local from = 0
+		for first in utf8.graphemes(text) do
+			if first > caret then
+				break
+			end
+			from = first - 1
+		end
+		return from
 	end
 	local function after(): number
-		return if caret >= #text then #text else (utf8.offset(text, 2, caret + 1) :: number) - 1
+		for _, last in utf8.graphemes(text) do
+			if last > caret then
+				return last
+			end
+		end
+		return #text
 	end
 	local function move(to: number)
 		write(text, to)
@@ -234,12 +248,30 @@ function Keyboard.New(context: Context): Keyboard
 	end
 
 	-- --- keys ---
+	local function turnPage(does: string)
+		if does == "Tab" then
+			local from = page
+			page = 1
+			for _, start in Emoji.Starts do
+				if start > from then
+					page = start
+					break
+				end
+			end
+		elseif does == "Shift" then
+			page = if page + characters > #Emoji.All then 1 else page + characters
+		else
+			page = if page == 1 then #Emoji.All - (#Emoji.All - 1) % characters else math.max(1, page - characters)
+		end
+	end
 	local function press(key: Key)
 		local does = key.spec.does
 		context.playSound("Click")
 		if not does then
 			insert(characterOf(key))
 			shift = false
+		elseif emoji and PAGING[does] then
+			turnPage(does)
 		elseif does == "Back" then
 			local from = before()
 			write(string.sub(text, 1, from) .. string.sub(text, caret + 1), from)
@@ -257,6 +289,7 @@ function Keyboard.New(context: Context): Keyboard
 			caps = not caps
 		elseif does == "Emoji" then
 			emoji = not emoji
+			shift, held, again = false, false, nil -- the left trigger does something else now
 		elseif does == "Paste" then
 			if readClipboard then
 				local ok, copied = pcall(readClipboard)
@@ -286,7 +319,7 @@ function Keyboard.New(context: Context): Keyboard
 	end
 	local function pressDown(key: Key)
 		local does = key.spec.does
-		if does == "Back" or does == "Left" or does == "Right" then
+		if does == "Back" or does == "Left" or does == "Right" or (emoji and does and PAGING[does]) then
 			hold(function()
 				press(key)
 			end)
@@ -394,7 +427,7 @@ function Keyboard.New(context: Context): Keyboard
 			elseif ended and way == toward then
 				head(nil)
 			end
-		elseif name == "ButtonL2" then
+		elseif name == "ButtonL2" and not emoji then
 			if begin or ended then
 				held = begin
 				paint()
@@ -426,7 +459,6 @@ function Keyboard.New(context: Context): Keyboard
 	end
 	local function build(): Builder.Keyboard
 		local made = Builder.Keyboard(ROWS)
-		local characters = 0
 		for index, caps_ in made.Rows do
 			local line: { Key }, x = {}, 0
 			for at, cap in caps_ do
@@ -440,7 +472,7 @@ function Keyboard.New(context: Context): Keyboard
 					draw = context.icons.Row(cap.Hint, Theme.Size.HintPicture),
 					row = index,
 					middle = x + spec.width / 2,
-					emoji = if spec.does then nil else EMOJI[characters],
+					place = if spec.does then nil else characters,
 					hot = false,
 					shown = "",
 				}

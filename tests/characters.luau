@@ -10,7 +10,9 @@ local KNOWN = "·×–…°▲▼▷▽◀▶◊■"
 local known = {}
 for _, code in utf8.codes(KNOWN) do known[code] = true end
 local files = { "playground.lua", "example.lua" }
-for _, name in fs.readDir("src") do table.insert(files, `src/{name}`) end
+for _, name in fs.readDir("src") do
+	if name ~= "Emoji.luau" then table.insert(files, `src/{name}`) end -- made from that font
+end
 local bad = 0
 for _, file in files do
 	for _, code in utf8.codes(fs.readFile(file)) do

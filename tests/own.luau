@@ -83,6 +83,38 @@ h.test(function()
 	headset(true)
 	is(find().Size.X.Offset, 520, "and in VR")
 	is(saved().vr.values.speed, nil, "only the menu's own settings are in there")
+
+	-- a script's shortcuts: the VR controllers start with the gamepad's buttons, once
+	W:Destroy()
+	files["DrawerUI/k.json"] = [[{"profile":"Two","profiles":{"Default":{"aim.pad":"ButtonB"},"Two":{"aim":"T","aim.pad":"ButtonL1+ButtonX"}}}]]
+	local function start()
+		W = env.loadstring([[local DrawerUI = loadstring(game:HttpGet(""))()
+			local W = DrawerUI:CreateWindow({ Title = "k", Store = DrawerUI.FileStore("k") })
+			W:AddTab({ Name = "Main" }):AddKeybind({ Name = "Aim", Flag = "aim", Pad = "ButtonL2", VR = "ButtonY" }) return W]])()
+		task.wait(0.05)
+	end
+	local function three() return `{W:Get("aim")} {W:Get("aim.pad")} {W:Get("aim.vr")}` end
+	vr.VREnabled = false
+	start()
+	is(three(), "T ButtonL1+ButtonX ButtonL1+ButtonX", "as it was before")
+	W:Set("aim.pad", "ButtonR1")
+	is(three(), "T ButtonR1 ButtonL1+ButtonX", "then each is on its own")
+	W:SetProfile("Default")
+	is(three(), "None ButtonB ButtonB", "in every profile")
+	W:Set("aim.vr", "ButtonY")
+	task.wait(0.7)
+	W:Destroy()
+	start()
+	is(three(), "None ButtonB ButtonY", "also the next time")
+	W:Destroy()
+	files["DrawerUI/k.json"] = nil
+	start()
+	is(three(), "None ButtonL2 ButtonY", "the script's own to start with")
+	local box = root:find("DrawerUI_k"):find("Aim"):find("Key")
+	is(box.Text, "None", "the box shows the key")
+	headset(true)
+	is(root:find("DrawerUI_k_VR"):find("Aim"):find("Key").Text ~= "None", true, "and with the headset on, the button for that")
+
 	for _, bad in { "3", "[]", '{"values":7,"full":"x"}' } do
 		W:Destroy() W = nil
 		files["DrawerUI/o.json"] = `\{"values":\{"uiWidth":400},"vr":{bad}}`

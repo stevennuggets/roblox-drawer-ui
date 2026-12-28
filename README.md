@@ -3,7 +3,7 @@
 A slide-in settings drawer for Roblox scripts, ported from [userscript-drawer-ui](https://github.com/stevennuggets/userscript-drawer-ui). One file, loaded with `loadstring`.
 
 ```lua
-local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.93.1/dist/DrawerUI.lua"))()
+local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.94.0/dist/DrawerUI.lua"))()
 
 local Window = DrawerUI:CreateWindow({ Title = "My menu", Store = DrawerUI.FileStore("my-menu") })
 local Main = Window:AddTab({ Name = "Main", Icon = "🏠" })
@@ -19,7 +19,7 @@ To make a script, start from the [starter template](#starter-template): it has a
 
 ## Playground
 
-Try every control. It changes nothing in the game and writes each change to its Logs tab. Press Insert or click the button at the top right.
+Try every control. It changes nothing in the game and writes each change to its Logs tab. Press Insert to open it.
 
 ```lua
 loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/main/playground.lua"))()
@@ -42,13 +42,14 @@ loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-
 | `OnDestroy()` | the window goes away, or the script was run again: clean up here |
 | `AutoLoad` | a link to your script, or code that runs it: see [Auto load](#auto-load) |
 | `Columns` | `true` / `false`: always / never show every section side by side, without the switch for it |
-| `Gamepad`, `TabKeys`, `Hints`, `Handle` | `false` turns off the gamepad, Q / E, the bar with the keys, or the button that opens the panel (it still shows when the user clears the open key) |
+| `Gamepad`, `TabKeys`, `Hints` | `false` turns off the gamepad, Q / E, or the bar with the keys |
 | `Parent` | see [Executor or Studio](#executor-or-studio) |
 
 These are first-run values, which the user can change in the built-in tabs:
 
 | Option | Values, default first |
 |---|---|
+| `Handle` | `false`; `true` shows a button on the screen that opens the panel. It always shows where there is no other way in: without a keyboard, as on a phone, or when the user clears the open key |
 | `ToggleKey` | RightControl; any `Enum.KeyCode`, or text like `"Ctrl+Shift+M"` |
 | `Mode` | `"Drawer"`, `"Floating"`; in VR, separate from Roblox's menus, `"Floating"` is the default |
 | `Edge` | `"Right"`, `"Left"`, `"Top"`, `"Bottom"`: where the drawer slides in from |
@@ -85,6 +86,7 @@ These are first-run values, which the user can change in the built-in tabs:
 | `ReduceMotion` | `false` |
 | `PadToggle` | `"DPadDown+ButtonR3"`; any gamepad buttons joined with `+`, or one the panel doesn't use, such as `"ButtonR3"` |
 | `PadFocus`, `PadTabs` | `"Fill"` or `"Outline"`; `false` |
+| `PadTabButtons` | `"Bumpers"`, `"Triggers"`: LB / RB or LT / RT switch tabs. Not in VR |
 | `BlockSticks` | `"Both"`: the game doesn't get the sticks while the panel is open, but a script that [reads the controller itself](#rules) does; or `"Left"`, `"Right"`, `"None"` |
 | `IgnoreSticks` | `"None"`; the sticks that do nothing in the panel: `"Left"`, `"Right"` or `"Both"` |
 | `Keyboard` | `true`: with a gamepad or in VR, a [keyboard](#keyboard) opens for text boxes, also the game's |
@@ -134,7 +136,7 @@ Call `AddFavoritesTab` before your own tabs and the other built-in tabs last:
 - **Sounds:** pick a sound pack, or the sound of each effect, from a list or your own.
 - **Settings:** theme, accent color, gradients, rainbows and text outline, a [background image](#background-image), [icons](#icons), saving all of that as a theme for every script (Default is the look your script starts with), size, corner radius, reduce motion, sound effects and their volume, the open / close key and gamepad buttons, gamepad highlight, the [keyboard](#keyboard) on the screen and writing in the chat, auto load and reset.
 
-Opens with the key or the button at the top right. Closes with the key, ×, a click outside, or Escape. Q / E switch tabs.
+Opens with the key, or with a button at the top right if the user turns that on in Settings (`Handle`). Closes with the key, ×, a click outside, or Escape. Q / E switch tabs.
 Scripts can't take Escape over, so it opens the Roblox menu as well as closing the drawer.
 
 While the panel is open, the mouse cursor is shown and free, also in first-person games that hide or lock it. Closing the panel gives the mouse back to the game.
@@ -149,7 +151,7 @@ Over a floating window, Q / E, B and Escape only count while the mouse is on it,
 
 ### Gamepad
 
-D-pad down + a press of the right stick (R3) opens and closes the panel. To choose other buttons, open Settings with the gamepad and press A on Open / close. With several scripts running, they open the one started last, so give each its own. The D-pad or left stick moves, A selects, B closes, and LB / RB switch tabs. B also cancels a question, and clears the messages that stay before it closes the panel. Y (Triangle) removes the gamepad button of the shortcut it is on, except the one that opens the panel. While you choose new buttons, Y is one of them. On a sound, Y plays it. Left and right change a slider or dropdown; on a range slider, A switches between its two ends. Neither stick moves the character or the camera meanwhile, unless the user turns off "Disable the sticks in the game" in Settings. "Disable the sticks in this menu" is the other way around: only the D-pad moves over the controls then. Questions and arranging the overlays always take the sticks. Roblox's own gamepad navigation is off while the panel is open, and goes on where it was afterwards. The key and the buttons that open the panel also work while a game's menu uses that navigation.
+D-pad down + a press of the right stick (R3) opens and closes the panel. To choose other buttons, open Settings with the gamepad and press A on Open / close. With several scripts running, they open the one started last, so give each its own. The D-pad or left stick moves, A selects, B closes, and LB / RB switch tabs, or LT / RT if the user picks those in Settings. That helps where a game's own menu reads the controller directly, and switches its tabs along with the panel's: a script can't keep the buttons from it. B also cancels a question, and clears the messages that stay before it closes the panel. Y (Triangle) removes the gamepad button of the shortcut it is on, except the one that opens the panel. While you choose new buttons, Y is one of them. On a sound, Y plays it. Left and right change a slider or dropdown; on a range slider, A switches between its two ends. Neither stick moves the character or the camera meanwhile, unless the user turns off "Disable the sticks in the game" in Settings. "Disable the sticks in this menu" is the other way around: only the D-pad moves over the controls then. Questions and arranging the overlays always take the sticks. Roblox's own gamepad navigation is off while the panel is open, and goes on where it was afterwards. The key and the buttons that open the panel also work while a game's menu uses that navigation.
 
 A floating window that was opened with the mouse leaves the gamepad's buttons to the game. Push the left stick to control it, or open it with the gamepad.
 
@@ -168,15 +170,15 @@ With a gamepad or in VR, a keyboard laid out like Steam's opens as soon as a tex
 
 In VR it is on a board of its own below the panel, and in front of it: where the two overlap, it comes nearer, and the laser is for the keyboard. Hold the bar below it with the trigger to move it. The sticks tilt it and move it nearer or farther meanwhile, and with "Grips move this menu" on, a grip holds it too while the menu is open. It opens there from then on, in front of the player. Press the bar twice to put it back. Point at a key and pull the trigger, or press A. X, Y, B and the left stick press do the same as above. A click next to it closes it.
 
-A press of A on a slider types its number. On the keyboard, 😀 shows emoji. Paste needs an executor with `getclipboard`: in others, that key is called Clear and empties the text.
+A press of A on a slider types its number. On the keyboard, 😀 shows emoji: all that Roblox can draw, without skin tones. Shift and Caps turn the page there (left trigger, left stick press), and Tab goes to the next group, such as animals or flags. Paste needs an executor with `getclipboard`: in others, that key is called Clear and empties the text.
 
 "Write in the chat" in Settings, or the shortcut below it (`ChatKey`), opens the keyboard to send a chat message, also in games that show no chat in VR. It goes to the channel that Roblox's chat box is set to, usually everyone. "On-screen keyboard" in Settings turns the keyboard off for text boxes.
 
 ### VR
 
-Nothing to set up. The panel and the messages float on a board of their own in front of the player, and the overlays on others. While the panel is open, the board holds still to be pointed at: it goes along when the player walks, and follows the head only when one looks away from it. The menu button hides Roblox's menus and not this. The laser works on it like a mouse. The button that opens the panel doesn't show there, unless `PadToggle` is off.
+Nothing to set up. The panel and the messages float on a board of their own in front of the player, and the overlays on others. While the panel is open, the board holds still to be pointed at: it goes along when the player walks, and follows the head only when one looks away from it. The menu button hides Roblox's menus and not this. The laser works on it like a mouse. The button that opens the panel doesn't show on that board, unless `PadToggle` is off.
 
-VR has its own settings: what the user changes in the Settings, Layout and Sounds tabs with the headset on only counts there, and the same without it. So do places, fullscreen, minimized, side by side and fading. Putting the headset on or off switches between them, also while the script runs. "Reset everything to defaults" and "Reset position" only change those of the panel that are in use. The values of the script's own controls, profiles, favorites, and the look of the overlays are the same in both.
+VR has its own settings: what the user changes in the Settings, Layout and Sounds tabs with the headset on only counts there, and the same without it. So do places, fullscreen, minimized, side by side and fading. Putting the headset on or off switches between them, also while the script runs. "Reset everything to defaults" and "Reset position" only change those of the panel that are in use. The values of the script's own controls, profiles, favorites, and the look of the overlays are the same in both. Only the buttons of its shortcuts are not: a keyboard, a gamepad and the VR controllers each have their own.
 
 The open panel can be moved and tilted like a headset's own windows. Point a hand at it, hold its grip and move the hand, or do so with the laser and the trigger on the bar below it: the panel goes and turns with it. Meanwhile, the left stick tilts and turns it, and the right stick moves it nearer or farther, or tilts it when pushed to a side. With the grips of both hands, it is stretched: moving the hands apart makes it larger, to the sides, up and down, or both. After that it stays there and doesn't follow any more, and the next time it opens in front of the player, as high, as far away and tilted the same. Pressing the bar twice, or "Reset position" in the Layout tab, puts it back in front, following again.
 
@@ -441,7 +443,7 @@ The built-in sounds are `Click`, `Soft click`, `Bright click`, `Metal click`, `S
 
 | Method | Options, besides `Name` |
 |---|---|
-| `AddToggle` | `Default` |
+| `AddToggle` | `Default`, `Shortcut` (a box next to the switch, with a key that flips it: `{ Default, Pad, VR }`, as for `AddKeybind`, or `{}` to start without any. Saved as `<Flag>.key`) |
 | `AddSlider` | `Min`, `Max`, `Default`, `Increment` (default 1; `0`: no steps, best with a `Format` that rounds what is shown), `Suffix`, `Format(value)` (returns the text to show; the plain number shows while it is edited), `Presets` (a list of one-click values), `Live` (`false`: applies when let go) |
 | `AddRangeSlider` | a slider with two ends. Its value is a list, `{ low, high }`. `Min`, `Max`, `Default` (`{ 20, 80 }`; all of it if left out), `Increment`, `Suffix`, `Format`, `Live` |
 | `AddDropdown` | `Options`, `Default`, `Placeholder` (adds a first choice whose value is `""`) |
@@ -449,7 +451,7 @@ The built-in sounds are `Click`, `Soft click`, `Bright click`, `Metal click`, `S
 | `AddTextbox` | `Default`, `Placeholder`, `MaxLength`, `Rows` (several lines), `Live` (`false`: applies on Enter or when left), `Code` (`true`: in a font where all characters are as wide) |
 | `AddColorPicker` | `Default` (a `Color3`) |
 | `AddPalette` | `Default` (a list of `Color3`), `Max` (12) |
-| `AddKeybind` | `Default` (an `Enum.KeyCode`, `Enum.UserInputType.MouseButton2`, or text like `"Alt+Shift+T"`, `"MouseButton2"` or `"None"`), `Pad` (gamepad buttons that do the same, such as `"ButtonL2"` or `"ButtonL1+ButtonX"`; `"None"` if left out), `Pressed` and `Released` (run when it goes down and up). Its value is the text. `:IsHeld()` tells whether it is down now, on either. The box shows and sets the gamepad's buttons while the panel is used with a gamepad, else the key. To set the left mouse button, click the box, then click it again. The buttons are saved as `<Flag>.pad`. A key without Shift, Ctrl or Alt also works while one of those is held. |
+| `AddKeybind` | `Default` (an `Enum.KeyCode`, `Enum.UserInputType.MouseButton2`, or text like `"Alt+Shift+T"`, `"MouseButton2"` or `"None"`), `Pad` (gamepad buttons that do the same, such as `"ButtonL2"` or `"ButtonL1+ButtonX"`; `"None"` if left out), `VR` (the same for the VR controllers; `Pad` if left out), `Pressed` and `Released` (run when it goes down and up). Its value is the text. `:IsHeld()` tells whether it is down now, on any of them. Keyboard, gamepad and VR controllers are separate, and the box shows and sets the one in use: VR's with a headset on, the gamepad's while the panel is used with one, else the key. To set the left mouse button, click the box, then click it again. The buttons are saved as `<Flag>.pad` and `<Flag>.vr`. A key without Shift, Ctrl or Alt also works while one of those is held. |
 | `AddSound` | `Default` (a name from the [built-in sounds](#sounds-of-your-script), a Roblox sound ID, or a file in `DrawerUI/sounds`; `"Ping"` if left out), `Volume` (percent, 0 to 200; 100 if left out). `:Play()` plays it, unless it is greyed out. Its value is what the user picked, or `""` for the default. The volume is saved as `<Flag>.volume`. |
 | `AddButton` | `Callback` (may yield: shows a spinner, then ✅ or ❌), `Progress` (`true`: a bar and a percentage instead of the spinner; `Callback` gets a function that sets them, from 0 to 1), `Confirm` (a question to answer first) |
 | `AddBox` | `Text`: a dark box for longer text, or a function returning it. `End = true`: scrolls to its end when it gets longer |
@@ -543,7 +545,7 @@ First read https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/main
 - Add gamepad support: give every AddKeybind a Pad. If the script reads keys, mouse buttons or gamepad buttons itself, make those AddKeybinds too, with the old key as Default and the old gamepad button as Pad.
 - If a Pad uses the D-pad, list it at the end with a suggestion that also works on VR controllers, which have none. Don't change its Default: I may be used to it.
 - If the script plays sounds in the game, such as a hit sound, make each one an AddSound with the old sound ID as its Default, and remove its own Sound object, sound list and volume slider. Tell me which saved values that loses, if any.
-- Use the library's default look: remove Mode, Edge, Tabs, TabSize, Theme, PadFocus, PadTabs and any gradient, rainbow, text outline, background image, icon, stick or VR option from CreateWindow if the script sets them.
+- Use the library's default look: remove Mode, Edge, Tabs, TabSize, Theme, PadFocus, PadTabs, PadTabButtons and any gradient, rainbow, text outline, background image, icon, stick or VR option from CreateWindow if the script sets them.
 - Fix anything that breaks the README's Rules list.
 - If I give the script's link or file below, set AutoLoad in CreateWindow the way the README's "Auto load" section shows, else leave AutoLoad out.
 - If the script calls queue_on_teleport itself to start again, remove that when you set AutoLoad.
@@ -588,7 +590,7 @@ My script:
 Every built-in tab, with one control as an example. Fill in the tabs in the middle.
 
 ```lua
-local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.93.1/dist/DrawerUI.lua"))()
+local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.94.0/dist/DrawerUI.lua"))()
 
 local Window = DrawerUI:CreateWindow({
 	Title = "My script", -- unique per script: running it again replaces the window with this title
@@ -637,6 +639,7 @@ apply() -- once at the start
 
 ```lua
 local Switch = Main:AddToggle({ Name = "Switch", Default = true, Flag = "switch" })                    -- true / false
+Main:AddToggle({ Name = "Fly", Flag = "fly", Shortcut = { Default = "F", Pad = "ButtonL1+ButtonY" } })  -- with a key next to it that flips it
 Main:AddSlider({ Name = "Amount", Min = 0, Max = 100, Increment = 5, Suffix = "%", Default = 40, Flag = "amount" })
 Main:AddSlider({ Name = "Speed", Min = 0.5, Max = 3, Increment = 0.25, Default = 1, Flag = "speed", Format = function(v) return v .. "x" end, Presets = { 1, 1.5, 2 } })
 local Distance = Main:AddRangeSlider({ Name = "Distance", Min = 0, Max = 500, Increment = 10, Default = { 50, 200 }, Flag = "distance" }) -- Distance:Get()[1] and [2]
@@ -666,11 +669,11 @@ Mode:SetOptions({ "c", "d" }) -- change a dropdown's options later
 - Load the library with the template's line. Don't paste the library into the script.
 - Every script gets its own `Title`, `FileStore` name and `ToggleKey`. Two scripts with one title replace each other's window. Don't use `\` as the key (Roblox uses it), nor Escape (scripts can't take it over).
 - Add all seven built-in tabs to every script: Favorites before its own tabs, the others after them. Leave one out only if the user asks. Don't build your own theme, menu key, menu size, menu sounds, config, profile or log page, and don't draw your own HUD: use `AddOverlay`.
-- Leave `Mode`, `Edge`, `Tabs`, `TabSize`, `Theme`, `PadFocus`, `PadTabs` and the gradient, rainbow, text outline, background image and icon options out of `CreateWindow` unless the user asks for another look. Also `BlockSticks`, `IgnoreSticks`, `Keyboard`, `ChatKey`, `GripMoves`, `FloatInVR`, `Dashboard`, `DashboardDark`, `DashboardCurve`, `VROverlays`, `LookToShow`, `LookAngle`, `LookDelay`, `ShowOverlays`, `OverlaysKey`, `HandSize` and `ArmSize`: the user changes them in the menu.
+- Leave `Mode`, `Edge`, `Tabs`, `TabSize`, `Theme`, `PadFocus`, `PadTabs`, `PadTabButtons` and the gradient, rainbow, text outline, background image and icon options out of `CreateWindow` unless the user asks for another look. Also `Handle`, `BlockSticks`, `IgnoreSticks`, `Keyboard`, `ChatKey`, `GripMoves`, `FloatInVR`, `Dashboard`, `DashboardDark`, `DashboardCurve`, `VROverlays`, `LookToShow`, `LookAngle`, `LookDelay`, `ShowOverlays`, `OverlaysKey`, `HandSize` and `ArmSize`: the user changes them in the menu.
 - Give every setting a `Flag`, unique in the script. Without one it isn't saved, exported or part of a profile. Flags starting with `ui` belong to the panel.
 - Use one `AddRangeSlider` for a minimum and a maximum of the same thing, not two sliders. In a script that already uses this library, leave an existing pair as it is unless the user agrees: combining it loses both saved values.
-- Read the script's keys, mouse buttons and gamepad buttons only through `AddKeybind`, with `Pressed`, `Released` or `:IsHeld()`, so the user can change them. Don't read them from `UserInputService` or `ContextActionService`.
-- Give every `AddKeybind` a `Pad`, unique in the script. Games use most single buttons, and both would happen, so prefer two together, such as `"ButtonL1+ButtonX"`. For something held while aiming or moving, use one button that fits it, such as `"ButtonL2"`. Not `"DPadDown+ButtonR3"`, which opens the panel, nor `ButtonSelect` and `ButtonStart`, which are Roblox's. VR controllers have no D-pad, their triggers (`ButtonL2`, `ButtonR2`) click with the laser, and `"ButtonL3+ButtonR3"` opens the panel there. So don't use the D-pad where another button fits, and for a game that is played in VR, none of these.
+- Read the script's keys, mouse buttons and gamepad buttons only through `AddKeybind`, with `Pressed`, `Released` or `:IsHeld()`, or the `Shortcut` of an `AddToggle`, so the user can change them. Don't read them from `UserInputService` or `ContextActionService`.
+- Give every `AddKeybind` a `Pad`, unique in the script. Games use most single buttons, and both would happen, so prefer two together, such as `"ButtonL1+ButtonX"`. For something held while aiming or moving, use one button that fits it, such as `"ButtonL2"`. Not `"DPadDown+ButtonR3"`, which opens the panel, nor `ButtonSelect` and `ButtonStart`, which are Roblox's. VR controllers have no D-pad, their triggers (`ButtonL2`, `ButtonR2`) click with the laser, and `"ButtonL3+ButtonR3"` opens the panel there. So where `Pad` has one of these, and the game is played in VR, give it other buttons there with `VR`. The `Shortcut` of a toggle takes the same.
 - VR needs nothing from the script: the panel, overlays and messages show there, and the panel keeps the sticks from the game while it is open. Don't draw a menu or HUD on a part or a hand, and don't block the sticks for the menu. The one exception is a script that reads a stick itself, with `GetGamepadState` or `InputChanged`, for example to turn the camera: the panel can't keep that from it, so do nothing with the stick while `Window:IsOpen()`. Don't put anything of your own into `Window.Gui`: in VR, what shows isn't in it.
 - If a feature needs to know where the player looks, use `workspace.CurrentCamera:GetRenderCFrame()`. In VR, the camera's `CFrame` leaves out the head's movements.
 - Set `AutoLoad` only to a link or file the user gave you: don't make one up. With it, don't call `queue_on_teleport` yourself, or the script runs twice.
@@ -707,10 +710,10 @@ Mode:SetOptions({ "c", "d" }) -- change a dropdown's options later
 | Refreshing a dropdown's options | `Dropdown:SetOptions(options)` |
 | Input | `AddTextbox` |
 | Keybind | `AddKeybind`: its value is text like `"Ctrl+T"`, `"MouseButton2"` or `"MouseButton3"`, and `Pressed` runs once per press. |
-| Gamepad button | `Pad` of the same `AddKeybind` |
+| Gamepad button, VR controller button | `Pad` and `VR` of the same `AddKeybind` |
 | VR menu, hand menu, HUD on a part, blocking the game's sticks while the menu is open | nothing to do: the panel and `AddOverlay` do that in VR, and the user moves and resizes it there. If the script itself reads a stick, skip that while `Window:IsOpen()` |
 | Keybind in hold mode | the same, with `:IsHeld()` in the loop, or `Pressed` and `Released` |
-| Keybind in toggle mode, or a key that switches a feature | `AddKeybind` with `Pressed = function() Switch:Set(not Switch:Get()) end`. Only the key that opened the old menu is replaced by `ToggleKey`; if both used the same key, give `ToggleKey` another one. |
+| Keybind in toggle mode, or a key that switches a feature | `Shortcut` of its `AddToggle`. Only the key that opened the old menu is replaced by `ToggleKey`; if both used the same key, give `ToggleKey` another one. |
 | Color picker | `AddColorPicker`. There is no transparency: add a slider for it. |
 | Button, paragraph | `AddButton`, `AddLabel` or `AddBox` |
 | Two columns | `AddRow` |
@@ -732,6 +735,7 @@ Settings saved by the other library aren't read. The user sets them once more, o
 
 A script keeps the version in its loadstring line until you change that line. From 1.6 or older, that line has `main` in it and always loads the newest version: replace it with the template's. When you update, check these:
 
+- **1.94:** none, but the button that opens the panel no longer shows by itself: the user turns it on in Settings, or the script with `Handle = true`. Shortcuts have their own buttons for VR controllers, which start as the gamepad's (`VR` in `AddKeybind`). New: `PadTabButtons`, to switch tabs with LT / RT. `Shortcut` in `AddToggle`, for a key next to a switch. Replace an `AddKeybind` that only flips a switch with it, with `Flag = "<the keybind's Flag>"` in it to keep the saved key. The keyboard on the screen has all emoji.
 - **1.93:** none, but check your tabs against the [icons that work in every theme](#icons-that-work-in-every-theme). New: `AddScriptHubTab`, to look through scripts and run them. Script windows: dragging a script by its own title works, their lists scroll in VR while the panel is closed, and they no longer stop the settings. 1.93.1 has pictures for the Executor and the Script hub in every icon theme, also on the bar in VR, and knows more emoji.
 - **1.92:** none. New: the Executor tab puts what a script draws in a window of that size. 1.92.1 fixes the flickering with scripts that have tooltips.
 - **1.91:** `AddRobloxTab` is gone. Roblox's main menu is a script of its own now, [roblox-xbox-menu](https://github.com/stevennuggets/roblox-xbox-menu): replace that line with `loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-xbox-menu/v1.0.0/dist/XboxMenu.lua"))().AddTo(Window)`. New: `AddApp`, for windows of your own.

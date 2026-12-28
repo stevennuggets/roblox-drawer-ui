@@ -29,7 +29,7 @@ export type Second = { does: string, run: () -> () }
 export type Context = {
 	title: string,
 	shared: any, -- one table for every script on this client
-	look: { ToggleKey: string, PadToggle: string, BlockSticks: string, IgnoreSticks: string },
+	look: { ToggleKey: string, PadToggle: string, PadTabButtons: string, BlockSticks: string, IgnoreSticks: string },
 	gamepad: boolean,
 	tabKeys: boolean,
 	pad: Gamepad.Gamepad,
@@ -92,11 +92,18 @@ local PAD_KEYS = {
 	-- Only for arranging the overlays, X for favorites and Y where it does something, else they are the game's
 	Enum.KeyCode.ButtonX,
 	Enum.KeyCode.ButtonY,
+	-- For the keyboard on the screen, and see OnTriggers. Else the game's too
+	Enum.KeyCode.ButtonL2,
+	Enum.KeyCode.ButtonR2,
 }
-local TYPE_KEYS = table.move(PAD_KEYS, 1, #PAD_KEYS, 3, { Enum.KeyCode.ButtonL2, Enum.KeyCode.ButtonR2 } :: { Enum.KeyCode })
 local STICKS = { Enum.KeyCode.Thumbstick1, Enum.KeyCode.Thumbstick2 }
 local TRIGGERS = { Enum.KeyCode.ButtonR2, Enum.KeyCode.ButtonL2 }
 local STICK_REST = 0.1 -- what Roblox's camera takes for no movement
+
+-- Whether the triggers switch tabs, instead of LB and RB. In VR they click with the laser
+function Keys.OnTriggers(look: { PadTabButtons: string }): boolean
+	return look.PadTabButtons == "Triggers" and not VR.On()
+end
 
 local function isGamepad(input: InputObject): boolean
 	return string.find(input.UserInputType.Name, "^Gamepad") ~= nil
@@ -333,6 +340,10 @@ function Keys.New(context: Context): Keys
 		end
 
 		local arranging, moving = context.arrange.Active(), context.moving()
+		local isTrigger, onTriggers = table.find(TRIGGERS, key) ~= nil, Keys.OnTriggers(look)
+		if isTrigger and (arranging or not onTriggers) then
+			return Enum.ContextActionResult.Pass
+		end
 		local ofStick = isStick or key == Enum.KeyCode.ButtonL3 or key == Enum.KeyCode.ButtonR3
 		-- Arranging and questions need the stick, whatever the settings
 		local ignored = ofStick and Config.HasStick(look.IgnoreSticks, key) and not arranging and not context.asking()
@@ -416,8 +427,8 @@ function Keys.New(context: Context): Keys
 			if second then
 				second.run()
 			end
-		elseif begin and not context.asking() then
-			context.stepTab(if key == Enum.KeyCode.ButtonL1 then -1 else 1)
+		elseif begin and not context.asking() and isTrigger == onTriggers then
+			context.stepTab(if key == Enum.KeyCode.ButtonL1 or key == Enum.KeyCode.ButtonL2 then -1 else 1)
 			context.focusTab()
 		end
 		return Enum.ContextActionResult.Sink
@@ -562,7 +573,7 @@ function Keys.New(context: Context): Keys
 				panelKey(state, input)
 			end
 		end
-		for _, button in if recordKey then Config.PadButtons elseif typing then TYPE_KEYS else PAD_KEYS do
+		for _, button in if recordKey then Config.PadButtons else PAD_KEYS do
 			local down = not table.find(STICKS, button) and isDown(button)
 			if down and shared_.DrawerUITaken == button then
 				seen[button] = true -- a panel has it, maybe another window's
@@ -724,7 +735,7 @@ function Keys.New(context: Context): Keys
 			if run and context.gamepad then
 				ContextActionService:BindActionAtPriority(typeAction, function(_: string, state: Enum.UserInputState, input: InputObject)
 					return if isRepeat(state, input) then Enum.ContextActionResult.Sink else typed(state, input)
-				end, false, PRIORITY + 3, table.unpack(TYPE_KEYS))
+				end, false, PRIORITY + 3, table.unpack(PAD_KEYS))
 			end
 		end,
 		Hold = function(open)

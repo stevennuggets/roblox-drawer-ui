@@ -376,7 +376,7 @@ local Config = (function()
 local HttpService = game:GetService("HttpService")
 
 
-local Config = { Version = "1.93.1" }
+local Config = { Version = "1.94.0" }
 
 local function palette(hex: { [string]: string }): { [string]: Color3 }
 	local colors = {}
@@ -459,6 +459,7 @@ Config.Theme = {
 		ValueBox = Vector2.new(76, 24),
 		SideSlider = 70, -- on the line with a dropdown's name
 		SideValue = 46, -- its number
+		SideKey = 64, -- a shortcut next to a switch
 		RangeBox = 58, -- one of the two of a range slider
 		Scrollbar = 4,
 		Handle = 32,
@@ -553,6 +554,7 @@ type Saved = Own & {
 	worn: { [string]: { number } }, -- in VR, where the user put the panel, and the overlays on a hand or arm. See VR.Context
 	profile: string, -- the one in use
 	profiles: { [string]: { [string]: any } }, -- the values of the script's own controls, by flag
+	vrKeys: boolean, -- shortcuts have their own buttons in VR. Before, they were the gamepad's
 }
 
 -- Both may yield. If Load errors, the window runs on defaults and never calls Save, so it can't overwrite good data.
@@ -751,7 +753,14 @@ function Config.CleanSaved(raw: any): Saved
 	local profiles: { [string]: { [string]: any } } = {}
 	for name, values in if type(saved.profiles) == "table" then saved.profiles else {} do
 		if type(name) == "string" and type(values) == "table" then
-			profiles[name] = table.clone(values)
+			local kept = table.clone(values)
+			for flag, combo in if saved.vrKeys == true then {} else values do
+				local shortcut = if type(flag) == "string" then string.match(flag, "^(.+)%.pad$") else nil
+				if shortcut and kept[`{shortcut}.vr`] == nil then
+					kept[`{shortcut}.vr`] = combo
+				end
+			end
+			profiles[name] = kept
 		end
 	end
 	local profile = if type(saved.profile) == "string" then saved.profile else Config.DefaultProfile
@@ -789,6 +798,7 @@ function Config.CleanSaved(raw: any): Saved
 		favorites = switches(saved.favorites),
 		profile = profile,
 		profiles = profiles,
+		vrKeys = true,
 	}
 end
 
@@ -3957,9 +3967,29 @@ function Builder.Text(): TextLabel
 	}, { padding(Space.Page, Space.Row) })
 end
 
-type Toggle = { Row: TextButton, Track: Frame, Knob: Frame }
+-- A box with a shortcut. Pictures: of gamepad buttons, instead of the text
+type Key = { Button: TextButton, Pictures: Frame }
+local function keyBox(width: number): Key
+	local key = button(boxed({
+		Name = "Key",
+		Size = UDim2.fromOffset(width, Size.CloseButton),
+		TextXAlignment = Enum.TextXAlignment.Center,
+		TextTruncate = Enum.TextTruncate.AtEnd,
+	}), { corner(), border() })
+	local pictures = frame({
+		Name = "Pictures",
+		Size = UDim2.fromScale(1, 1),
+		ClipsDescendants = true,
+		Visible = false,
+		Parent = key,
+	}, { wrapping(Enum.HorizontalAlignment.Center) })
+	return { Button = key, Pictures = pictures }
+end
 
-function Builder.Toggle(name: string): Toggle
+-- Switch: what flips it. That is the whole row, unless there is a Key next to it
+type Toggle = { Row: GuiObject, Switch: TextButton, Track: Frame, Knob: Frame, Key: Key? }
+
+function Builder.Toggle(name: string, withKey: boolean): Toggle
 	local knob = frame({
 		Name = "Knob",
 		AnchorPoint = Vector2.new(0, 0.5),
@@ -3971,13 +4001,25 @@ function Builder.Toggle(name: string): Toggle
 		Size = UDim2.fromOffset(Size.Switch.X, Size.Switch.Y),
 		BackgroundTransparency = 0,
 	}, { corner(), border(), knob })
-	local row = button(rowProps(name), {
-		padding(Space.Page, Space.Row),
-		sideBySide(),
-		caption(name, Size.Switch.X + Space.Small),
-		track,
+	local inside = padding(Space.Page, Space.Row)
+	local parts: { Instance } = { inside, sideBySide(), caption(name, Size.Switch.X + Space.Small), track }
+	if not withKey then
+		local row = button(rowProps(name), parts)
+		return { Row = row, Switch = row, Track = track, Knob = knob }
+	end
+	inside.PaddingRight = UDim.new(0, Space.Small)
+	local switch = button({
+		Name = "Switch",
+		Size = UDim2.new(1, -(Size.SideKey + Space.Row), 0, 0),
+		AutomaticSize = Enum.AutomaticSize.Y,
+	}, parts)
+	local key = keyBox(Size.SideKey)
+	local row = frame(rowProps(name), {
+		list(0, { FillDirection = Enum.FillDirection.Horizontal, VerticalAlignment = Enum.VerticalAlignment.Center }),
+		switch,
+		key.Button,
 	})
-	return { Row = row, Track = track, Knob = knob }
+	return { Row = row, Switch = switch, Track = track, Knob = knob, Key = key }
 end
 
 local function valueBox(name: string?, width: number?): TextBox
@@ -4181,27 +4223,9 @@ function Builder.Palette(name: string): Palette
 	}
 end
 
-type Keybind = { Row: Frame, Button: TextButton, Pictures: Frame } -- Pictures: of gamepad buttons, instead of the text
-
-function Builder.Keybind(name: string): Keybind
-	local key = button(boxed({
-		Name = "Key",
-		Size = UDim2.fromOffset(Size.NamedTab, Size.CloseButton),
-		TextXAlignment = Enum.TextXAlignment.Center,
-		TextTruncate = Enum.TextTruncate.AtEnd,
-	}), { corner(), border() })
-	local pictures = frame({
-		Name = "Pictures",
-		Size = UDim2.fromScale(1, 1),
-		ClipsDescendants = true,
-		Visible = false,
-		Parent = key,
-	}, { wrapping(Enum.HorizontalAlignment.Center) })
-	return {
-		Row = column(name, { lineOf({ caption(name, Size.NamedTab + Space.Small), key }) }),
-		Button = key,
-		Pictures = pictures,
-	}
+function Builder.Keybind(name: string): (Frame, Key)
+	local key = keyBox(Size.NamedTab)
+	return column(name, { lineOf({ caption(name, Size.NamedTab + Space.Small), key.Button }) }), key
 end
 
 local function speakerButton(size: number): TextButton
@@ -6288,7 +6312,7 @@ type Second = { does: string, run: () -> () }
 type Context = {
 	title: string,
 	shared: any, -- one table for every script on this client
-	look: { ToggleKey: string, PadToggle: string, BlockSticks: string, IgnoreSticks: string },
+	look: { ToggleKey: string, PadToggle: string, PadTabButtons: string, BlockSticks: string, IgnoreSticks: string },
 	gamepad: boolean,
 	tabKeys: boolean,
 	pad: Gamepad.Gamepad,
@@ -6351,11 +6375,18 @@ local PAD_KEYS = {
 	-- Only for arranging the overlays, X for favorites and Y where it does something, else they are the game's
 	Enum.KeyCode.ButtonX,
 	Enum.KeyCode.ButtonY,
+	-- For the keyboard on the screen, and see OnTriggers. Else the game's too
+	Enum.KeyCode.ButtonL2,
+	Enum.KeyCode.ButtonR2,
 }
-local TYPE_KEYS = table.move(PAD_KEYS, 1, #PAD_KEYS, 3, { Enum.KeyCode.ButtonL2, Enum.KeyCode.ButtonR2 } :: { Enum.KeyCode })
 local STICKS = { Enum.KeyCode.Thumbstick1, Enum.KeyCode.Thumbstick2 }
 local TRIGGERS = { Enum.KeyCode.ButtonR2, Enum.KeyCode.ButtonL2 }
 local STICK_REST = 0.1 -- what Roblox's camera takes for no movement
+
+-- Whether the triggers switch tabs, instead of LB and RB. In VR they click with the laser
+function Keys.OnTriggers(look: { PadTabButtons: string }): boolean
+	return look.PadTabButtons == "Triggers" and not VR.On()
+end
 
 local function isGamepad(input: InputObject): boolean
 	return string.find(input.UserInputType.Name, "^Gamepad") ~= nil
@@ -6592,6 +6623,10 @@ function Keys.New(context: Context): Keys
 		end
 
 		local arranging, moving = context.arrange.Active(), context.moving()
+		local isTrigger, onTriggers = table.find(TRIGGERS, key) ~= nil, Keys.OnTriggers(look)
+		if isTrigger and (arranging or not onTriggers) then
+			return Enum.ContextActionResult.Pass
+		end
 		local ofStick = isStick or key == Enum.KeyCode.ButtonL3 or key == Enum.KeyCode.ButtonR3
 		-- Arranging and questions need the stick, whatever the settings
 		local ignored = ofStick and Config.HasStick(look.IgnoreSticks, key) and not arranging and not context.asking()
@@ -6675,8 +6710,8 @@ function Keys.New(context: Context): Keys
 			if second then
 				second.run()
 			end
-		elseif begin and not context.asking() then
-			context.stepTab(if key == Enum.KeyCode.ButtonL1 then -1 else 1)
+		elseif begin and not context.asking() and isTrigger == onTriggers then
+			context.stepTab(if key == Enum.KeyCode.ButtonL1 or key == Enum.KeyCode.ButtonL2 then -1 else 1)
 			context.focusTab()
 		end
 		return Enum.ContextActionResult.Sink
@@ -6821,7 +6856,7 @@ function Keys.New(context: Context): Keys
 				panelKey(state, input)
 			end
 		end
-		for _, button in if recordKey then Config.PadButtons elseif typing then TYPE_KEYS else PAD_KEYS do
+		for _, button in if recordKey then Config.PadButtons else PAD_KEYS do
 			local down = not table.find(STICKS, button) and isDown(button)
 			if down and shared_.DrawerUITaken == button then
 				seen[button] = true -- a panel has it, maybe another window's
@@ -6983,7 +7018,7 @@ function Keys.New(context: Context): Keys
 			if run and context.gamepad then
 				ContextActionService:BindActionAtPriority(typeAction, function(_: string, state: Enum.UserInputState, input: InputObject)
 					return if isRepeat(state, input) then Enum.ContextActionResult.Sink else typed(state, input)
-				end, false, PRIORITY + 3, table.unpack(TYPE_KEYS))
+				end, false, PRIORITY + 3, table.unpack(PAD_KEYS))
 			end
 		end,
 		Hold = function(open)
@@ -7037,6 +7072,32 @@ function Keys.New(context: Context): Keys
 end
 
 return Keys
+end)()
+
+local Emoji = (function()
+-- Every emoji that Roblox's font has, for the keyboard on the screen, in Unicode's order and groups. Without skin tones.
+-- Made from Unicode's emoji-test.txt and the TwemojiMozilla.ttf of a Roblox install: the ones after Emoji 12 aren't in there.
+local GROUPS = {
+	"😀 😃 😄 😁 😆 😅 🤣 😂 🙂 🙃 😉 😊 😇 🥰 😍 🤩 😘 😗 ☺️ 😚 😙 😋 😛 😜 🤪 😝 🤑 🤗 🤭 🤫 🤔 🤐 🤨 😐 😑 😶 😏 😒 🙄 😬 🤥 😌 😔 😪 🤤 😴 😷 🤒 🤕 🤢 🤮 🤧 🥵 🥶 🥴 😵 🤯 🤠 🥳 😎 🤓 🧐 😕 😟 🙁 ☹️ 😮 😯 😲 😳 🥺 😦 😧 😨 😰 😥 😢 😭 😱 😖 😣 😞 😓 😩 😫 🥱 😤 😡 😠 🤬 😈 👿 💀 ☠️ 💩 🤡 👹 👺 👻 👽 👾 🤖 😺 😸 😹 😻 😼 😽 🙀 😿 😾 🙈 🙉 🙊 💌 💘 💝 💖 💗 💓 💞 💕 💟 ❣️ 💔 ❤️ 🧡 💛 💚 💙 💜 🤎 🖤 🤍 💋 💯 💢 💥 💫 💦 💨 🕳️ 💬 👁️‍🗨️ 🗨️ 🗯️ 💭 💤", -- Smileys & Emotion
+	"👋 🤚 🖐️ ✋ 🖖 👌 🤏 ✌️ 🤞 🤟 🤘 🤙 👈 👉 👆 🖕 👇 ☝️ 👍 👎 ✊ 👊 🤛 🤜 👏 🙌 👐 🤲 🤝 🙏 ✍️ 💅 🤳 💪 🦾 🦿 🦵 🦶 👂 🦻 👃 🧠 🦷 🦴 👀 👁️ 👅 👄 👶 🧒 👦 👧 🧑 👱 👨 🧔 👨‍🦰 👨‍🦱 👨‍🦳 👨‍🦲 👩 👩‍🦰 🧑‍🦰 👩‍🦱 🧑‍🦱 👩‍🦳 🧑‍🦳 👩‍🦲 🧑‍🦲 👱‍♀️ 👱‍♂️ 🧓 👴 👵 🙍 🙍‍♂️ 🙍‍♀️ 🙎 🙎‍♂️ 🙎‍♀️ 🙅 🙅‍♂️ 🙅‍♀️ 🙆 🙆‍♂️ 🙆‍♀️ 💁 💁‍♂️ 💁‍♀️ 🙋 🙋‍♂️ 🙋‍♀️ 🧏 🧏‍♂️ 🧏‍♀️ 🙇 🙇‍♂️ 🙇‍♀️ 🤦 🤦‍♂️ 🤦‍♀️ 🤷 🤷‍♂️ 🤷‍♀️ 🧑‍⚕️ 👨‍⚕️ 👩‍⚕️ 🧑‍🎓 👨‍🎓 👩‍🎓 🧑‍🏫 👨‍🏫 👩‍🏫 🧑‍⚖️ 👨‍⚖️ 👩‍⚖️ 🧑‍🌾 👨‍🌾 👩‍🌾 🧑‍🍳 👨‍🍳 👩‍🍳 🧑‍🔧 👨‍🔧 👩‍🔧 🧑‍🏭 👨‍🏭 👩‍🏭 🧑‍💼 👨‍💼 👩‍💼 🧑‍🔬 👨‍🔬 👩‍🔬 🧑‍💻 👨‍💻 👩‍💻 🧑‍🎤 👨‍🎤 👩‍🎤 🧑‍🎨 👨‍🎨 👩‍🎨 🧑‍✈️ 👨‍✈️ 👩‍✈️ 🧑‍🚀 👨‍🚀 👩‍🚀 🧑‍🚒 👨‍🚒 👩‍🚒 👮 👮‍♂️ 👮‍♀️ 🕵️ 🕵️‍♂️ 🕵️‍♀️ 💂 💂‍♂️ 💂‍♀️ 👷 👷‍♂️ 👷‍♀️ 🤴 👸 👳 👳‍♂️ 👳‍♀️ 👲 🧕 🤵 🤵‍♂️ 🤵‍♀️ 👰 🤰 🤱 👼 🎅 🤶 🦸 🦸‍♂️ 🦸‍♀️ 🦹 🦹‍♂️ 🦹‍♀️ 🧙 🧙‍♂️ 🧙‍♀️ 🧚 🧚‍♂️ 🧚‍♀️ 🧛 🧛‍♂️ 🧛‍♀️ 🧜 🧜‍♂️ 🧜‍♀️ 🧝 🧝‍♂️ 🧝‍♀️ 🧞 🧞‍♂️ 🧞‍♀️ 🧟 🧟‍♂️ 🧟‍♀️ 💆 💆‍♂️ 💆‍♀️ 💇 💇‍♂️ 💇‍♀️ 🚶 🚶‍♂️ 🚶‍♀️ 🧍 🧍‍♂️ 🧍‍♀️ 🧎 🧎‍♂️ 🧎‍♀️ 🧑‍🦯 👨‍🦯 👩‍🦯 🧑‍🦼 👨‍🦼 👩‍🦼 🧑‍🦽 👨‍🦽 👩‍🦽 🏃 🏃‍♂️ 🏃‍♀️ 💃 🕺 🕴️ 👯 👯‍♂️ 👯‍♀️ 🧖 🧖‍♂️ 🧖‍♀️ 🧗 🧗‍♂️ 🧗‍♀️ 🤺 🏇 ⛷️ 🏂 🏌️ 🏌️‍♂️ 🏌️‍♀️ 🏄 🏄‍♂️ 🏄‍♀️ 🚣 🚣‍♂️ 🚣‍♀️ 🏊 🏊‍♂️ 🏊‍♀️ ⛹️ ⛹️‍♂️ ⛹️‍♀️ 🏋️ 🏋️‍♂️ 🏋️‍♀️ 🚴 🚴‍♂️ 🚴‍♀️ 🚵 🚵‍♂️ 🚵‍♀️ 🤸 🤸‍♂️ 🤸‍♀️ 🤼 🤼‍♂️ 🤼‍♀️ 🤽 🤽‍♂️ 🤽‍♀️ 🤾 🤾‍♂️ 🤾‍♀️ 🤹 🤹‍♂️ 🤹‍♀️ 🧘 🧘‍♂️ 🧘‍♀️ 🛀 🛌 🧑‍🤝‍🧑 👭 👫 👬 💏 👩‍❤️‍💋‍👨 👨‍❤️‍💋‍👨 👩‍❤️‍💋‍👩 💑 👩‍❤️‍👨 👨‍❤️‍👨 👩‍❤️‍👩 👨‍👩‍👦 👨‍👩‍👧 👨‍👩‍👧‍👦 👨‍👩‍👦‍👦 👨‍👩‍👧‍👧 👨‍👨‍👦 👨‍👨‍👧 👨‍👨‍👧‍👦 👨‍👨‍👦‍👦 👨‍👨‍👧‍👧 👩‍👩‍👦 👩‍👩‍👧 👩‍👩‍👧‍👦 👩‍👩‍👦‍👦 👩‍👩‍👧‍👧 👨‍👦 👨‍👦‍👦 👨‍👧 👨‍👧‍👦 👨‍👧‍👧 👩‍👦 👩‍👦‍👦 👩‍👧 👩‍👧‍👦 👩‍👧‍👧 🗣️ 👤 👥 👪 👣", -- People & Body
+	"🐵 🐒 🦍 🦧 🐶 🐕 🦮 🐕‍🦺 🐩 🐺 🦊 🦝 🐱 🐈 🦁 🐯 🐅 🐆 🐴 🐎 🦄 🦓 🦌 🐮 🐂 🐃 🐄 🐷 🐖 🐗 🐽 🐏 🐑 🐐 🐪 🐫 🦙 🦒 🐘 🦏 🦛 🐭 🐁 🐀 🐹 🐰 🐇 🐿️ 🦔 🦇 🐻 🐨 🐼 🦥 🦦 🦨 🦘 🦡 🐾 🦃 🐔 🐓 🐣 🐤 🐥 🐦 🐧 🕊️ 🦅 🦆 🦢 🦉 🦩 🦚 🦜 🐸 🐊 🐢 🦎 🐍 🐲 🐉 🦕 🦖 🐳 🐋 🐬 🐟 🐠 🐡 🦈 🐙 🐚 🦀 🦞 🦐 🦑 🦪 🐌 🦋 🐛 🐜 🐝 🐞 🦗 🕷️ 🕸️ 🦂 🦟 🦠 💐 🌸 💮 🏵️ 🌹 🥀 🌺 🌻 🌼 🌷 🌱 🌲 🌳 🌴 🌵 🌾 🌿 ☘️ 🍀 🍁 🍂 🍃 🍄", -- Animals & Nature
+	"🍇 🍈 🍉 🍊 🍋 🍌 🍍 🥭 🍎 🍏 🍐 🍑 🍒 🍓 🥝 🍅 🥥 🥑 🍆 🥔 🥕 🌽 🌶️ 🥒 🥬 🥦 🧄 🧅 🥜 🌰 🍞 🥐 🥖 🥨 🥯 🥞 🧇 🧀 🍖 🍗 🥩 🥓 🍔 🍟 🍕 🌭 🥪 🌮 🌯 🥙 🧆 🥚 🍳 🥘 🍲 🥣 🥗 🍿 🧈 🧂 🥫 🍱 🍘 🍙 🍚 🍛 🍜 🍝 🍠 🍢 🍣 🍤 🍥 🥮 🍡 🥟 🥠 🥡 🍦 🍧 🍨 🍩 🍪 🎂 🍰 🧁 🥧 🍫 🍬 🍭 🍮 🍯 🍼 🥛 ☕ 🍵 🍶 🍾 🍷 🍸 🍹 🍺 🍻 🥂 🥃 🥤 🧃 🧉 🧊 🥢 🍽️ 🍴 🥄 🔪 🏺", -- Food & Drink
+	"🌍 🌎 🌏 🌐 🗺️ 🗾 🧭 🏔️ ⛰️ 🌋 🗻 🏕️ 🏖️ 🏜️ 🏝️ 🏞️ 🏟️ 🏛️ 🏗️ 🧱 🏘️ 🏚️ 🏠 🏡 🏢 🏣 🏤 🏥 🏦 🏨 🏩 🏪 🏫 🏬 🏭 🏯 🏰 💒 🗼 🗽 ⛪ 🕌 🛕 🕍 ⛩️ 🕋 ⛲ ⛺ 🌁 🌃 🏙️ 🌄 🌅 🌆 🌇 🌉 ♨️ 🎠 🎡 🎢 💈 🎪 🚂 🚃 🚄 🚅 🚆 🚇 🚈 🚉 🚊 🚝 🚞 🚋 🚌 🚍 🚎 🚐 🚑 🚒 🚓 🚔 🚕 🚖 🚗 🚘 🚙 🚚 🚛 🚜 🏎️ 🏍️ 🛵 🦽 🦼 🛺 🚲 🛴 🛹 🚏 🛣️ 🛤️ 🛢️ ⛽ 🚨 🚥 🚦 🛑 🚧 ⚓ ⛵ 🛶 🚤 🛳️ ⛴️ 🛥️ 🚢 ✈️ 🛩️ 🛫 🛬 🪂 💺 🚁 🚟 🚠 🚡 🛰️ 🚀 🛸 🛎️ 🧳 ⌛ ⏳ ⌚ ⏰ ⏱️ ⏲️ 🕰️ 🕛 🕧 🕐 🕜 🕑 🕝 🕒 🕞 🕓 🕟 🕔 🕠 🕕 🕡 🕖 🕢 🕗 🕣 🕘 🕤 🕙 🕥 🕚 🕦 🌑 🌒 🌓 🌔 🌕 🌖 🌗 🌘 🌙 🌚 🌛 🌜 🌡️ ☀️ 🌝 🌞 🪐 ⭐ 🌟 🌠 🌌 ☁️ ⛅ ⛈️ 🌤️ 🌥️ 🌦️ 🌧️ 🌨️ 🌩️ 🌪️ 🌫️ 🌬️ 🌀 🌈 🌂 ☂️ ☔ ⛱️ ⚡ ❄️ ☃️ ⛄ ☄️ 🔥 💧 🌊", -- Travel & Places
+	"🎃 🎄 🎆 🎇 🧨 ✨ 🎈 🎉 🎊 🎋 🎍 🎎 🎏 🎐 🎑 🧧 🎀 🎁 🎗️ 🎟️ 🎫 🎖️ 🏆 🏅 🥇 🥈 🥉 ⚽ ⚾ 🥎 🏀 🏐 🏈 🏉 🎾 🥏 🎳 🏏 🏑 🏒 🥍 🏓 🏸 🥊 🥋 🥅 ⛳ ⛸️ 🎣 🤿 🎽 🎿 🛷 🥌 🎯 🪀 🪁 🔫 🎱 🔮 🎮 🕹️ 🎰 🎲 🧩 🧸 ♠️ ♥️ ♦️ ♣️ ♟️ 🃏 🀄 🎴 🎭 🖼️ 🎨 🧵 🧶", -- Activities
+	"👓 🕶️ 🥽 🥼 🦺 👔 👕 👖 🧣 🧤 🧥 🧦 👗 👘 🥻 🩱 🩲 🩳 👙 👚 👛 👜 👝 🛍️ 🎒 👞 👟 🥾 🥿 👠 👡 🩰 👢 👑 👒 🎩 🎓 🧢 ⛑️ 📿 💄 💍 💎 🔇 🔈 🔉 🔊 📢 📣 📯 🔔 🔕 🎼 🎵 🎶 🎙️ 🎚️ 🎛️ 🎤 🎧 📻 🎷 🎺 🎸 🎹 🎻 🪕 🥁 📱 📲 ☎️ 📞 📟 📠 🔋 🔌 💻 🖥️ 🖨️ ⌨️ 🖱️ 🖲️ 💽 💾 💿 📀 🧮 🎥 🎞️ 📽️ 🎬 📺 📷 📸 📹 📼 🔍 🔎 🕯️ 💡 🔦 🏮 🪔 📔 📕 📖 📗 📘 📙 📚 📓 📒 📃 📜 📄 📰 🗞️ 📑 🔖 🏷️ 💰 💴 💵 💶 💷 💸 💳 🧾 💹 ✉️ 📧 📨 📩 📤 📥 📦 📫 📪 📬 📭 📮 🗳️ ✏️ ✒️ 🖋️ 🖊️ 🖌️ 🖍️ 📝 💼 📁 📂 🗂️ 📅 📆 🗒️ 🗓️ 📇 📈 📉 📊 📋 📌 📍 📎 🖇️ 📏 📐 ✂️ 🗃️ 🗄️ 🗑️ 🔒 🔓 🔏 🔐 🔑 🗝️ 🔨 🪓 ⛏️ ⚒️ 🛠️ 🗡️ ⚔️ 💣 🏹 🛡️ 🔧 🔩 ⚙️ 🗜️ ⚖️ 🦯 🔗 ⛓️ 🧰 🧲 ⚗️ 🧪 🧫 🧬 🔬 🔭 📡 💉 🩸 💊 🩹 🩺 🚪 🛏️ 🛋️ 🪑 🚽 🚿 🛁 🪒 🧴 🧷 🧹 🧺 🧻 🧼 🧽 🧯 🛒 🚬 ⚰️ ⚱️ 🧿 🗿", -- Objects
+	"🏧 🚮 🚰 ♿ 🚹 🚺 🚻 🚼 🚾 🛂 🛃 🛄 🛅 ⚠️ 🚸 ⛔ 🚫 🚳 🚭 🚯 🚱 🚷 📵 🔞 ☢️ ☣️ ⬆️ ↗️ ➡️ ↘️ ⬇️ ↙️ ⬅️ ↖️ ↕️ ↔️ ↩️ ↪️ ⤴️ ⤵️ 🔃 🔄 🔙 🔚 🔛 🔜 🔝 🛐 ⚛️ 🕉️ ✡️ ☸️ ☯️ ✝️ ☦️ ☪️ ☮️ 🕎 🔯 ♈ ♉ ♊ ♋ ♌ ♍ ♎ ♏ ♐ ♑ ♒ ♓ ⛎ 🔀 🔁 🔂 ▶️ ⏩ ⏭️ ⏯️ ◀️ ⏪ ⏮️ 🔼 ⏫ 🔽 ⏬ ⏸️ ⏹️ ⏺️ ⏏️ 🎦 🔅 🔆 📶 📳 📴 ♀️ ♂️ ⚧️ ✖️ ➕ ➖ ➗ ♾️ ‼️ ⁉️ ❓ ❔ ❕ ❗ 〰️ 💱 💲 ⚕️ ♻️ ⚜️ 🔱 📛 🔰 ⭕ ✅ ☑️ ✔️ ❌ ❎ ➰ ➿ 〽️ ✳️ ✴️ ❇️ ©️ ®️ ™️ #️⃣ *️⃣ 0️⃣ 1️⃣ 2️⃣ 3️⃣ 4️⃣ 5️⃣ 6️⃣ 7️⃣ 8️⃣ 9️⃣ 🔟 🔠 🔡 🔢 🔣 🔤 🅰️ 🆎 🅱️ 🆑 🆒 🆓 ℹ️ 🆔 Ⓜ️ 🆕 🆖 🅾️ 🆗 🅿️ 🆘 🆙 🆚 🈁 🈂️ 🈷️ 🈶 🈯 🉐 🈹 🈚 🈲 🉑 🈸 🈴 🈳 ㊗️ ㊙️ 🈺 🈵 🔴 🟠 🟡 🟢 🔵 🟣 🟤 ⚫ ⚪ 🟥 🟧 🟨 🟩 🟦 🟪 🟫 ⬛ ⬜ ◼️ ◻️ ◾ ◽ ▪️ ▫️ 🔶 🔷 🔸 🔹 🔺 🔻 💠 🔘 🔳 🔲", -- Symbols
+	"🏁 🚩 🎌 🏴 🏳️ 🏳️‍🌈 🏳️‍⚧️ 🏴‍☠️ 🇦🇨 🇦🇩 🇦🇪 🇦🇫 🇦🇬 🇦🇮 🇦🇱 🇦🇲 🇦🇴 🇦🇶 🇦🇷 🇦🇸 🇦🇹 🇦🇺 🇦🇼 🇦🇽 🇦🇿 🇧🇦 🇧🇧 🇧🇩 🇧🇪 🇧🇫 🇧🇬 🇧🇭 🇧🇮 🇧🇯 🇧🇱 🇧🇲 🇧🇳 🇧🇴 🇧🇶 🇧🇷 🇧🇸 🇧🇹 🇧🇻 🇧🇼 🇧🇾 🇧🇿 🇨🇦 🇨🇨 🇨🇩 🇨🇫 🇨🇬 🇨🇭 🇨🇮 🇨🇰 🇨🇱 🇨🇲 🇨🇳 🇨🇴 🇨🇵 🇨🇷 🇨🇺 🇨🇻 🇨🇼 🇨🇽 🇨🇾 🇨🇿 🇩🇪 🇩🇬 🇩🇯 🇩🇰 🇩🇲 🇩🇴 🇩🇿 🇪🇦 🇪🇨 🇪🇪 🇪🇬 🇪🇭 🇪🇷 🇪🇸 🇪🇹 🇪🇺 🇫🇮 🇫🇯 🇫🇰 🇫🇲 🇫🇴 🇫🇷 🇬🇦 🇬🇧 🇬🇩 🇬🇪 🇬🇫 🇬🇬 🇬🇭 🇬🇮 🇬🇱 🇬🇲 🇬🇳 🇬🇵 🇬🇶 🇬🇷 🇬🇸 🇬🇹 🇬🇺 🇬🇼 🇬🇾 🇭🇰 🇭🇲 🇭🇳 🇭🇷 🇭🇹 🇭🇺 🇮🇨 🇮🇩 🇮🇪 🇮🇱 🇮🇲 🇮🇳 🇮🇴 🇮🇶 🇮🇷 🇮🇸 🇮🇹 🇯🇪 🇯🇲 🇯🇴 🇯🇵 🇰🇪 🇰🇬 🇰🇭 🇰🇮 🇰🇲 🇰🇳 🇰🇵 🇰🇷 🇰🇼 🇰🇾 🇰🇿 🇱🇦 🇱🇧 🇱🇨 🇱🇮 🇱🇰 🇱🇷 🇱🇸 🇱🇹 🇱🇺 🇱🇻 🇱🇾 🇲🇦 🇲🇨 🇲🇩 🇲🇪 🇲🇫 🇲🇬 🇲🇭 🇲🇰 🇲🇱 🇲🇲 🇲🇳 🇲🇴 🇲🇵 🇲🇶 🇲🇷 🇲🇸 🇲🇹 🇲🇺 🇲🇻 🇲🇼 🇲🇽 🇲🇾 🇲🇿 🇳🇦 🇳🇨 🇳🇪 🇳🇫 🇳🇬 🇳🇮 🇳🇱 🇳🇴 🇳🇵 🇳🇷 🇳🇺 🇳🇿 🇴🇲 🇵🇦 🇵🇪 🇵🇫 🇵🇬 🇵🇭 🇵🇰 🇵🇱 🇵🇲 🇵🇳 🇵🇷 🇵🇸 🇵🇹 🇵🇼 🇵🇾 🇶🇦 🇷🇪 🇷🇴 🇷🇸 🇷🇺 🇷🇼 🇸🇦 🇸🇧 🇸🇨 🇸🇩 🇸🇪 🇸🇬 🇸🇭 🇸🇮 🇸🇯 🇸🇰 🇸🇱 🇸🇲 🇸🇳 🇸🇴 🇸🇷 🇸🇸 🇸🇹 🇸🇻 🇸🇽 🇸🇾 🇸🇿 🇹🇦 🇹🇨 🇹🇩 🇹🇫 🇹🇬 🇹🇭 🇹🇯 🇹🇰 🇹🇱 🇹🇲 🇹🇳 🇹🇴 🇹🇷 🇹🇹 🇹🇻 🇹🇼 🇹🇿 🇺🇦 🇺🇬 🇺🇲 🇺🇳 🇺🇸 🇺🇾 🇺🇿 🇻🇦 🇻🇨 🇻🇪 🇻🇬 🇻🇮 🇻🇳 🇻🇺 🇼🇫 🇼🇸 🇽🇰 🇾🇪 🇾🇹 🇿🇦 🇿🇲 🇿🇼 🏴󠁧󠁢󠁥󠁮󠁧󠁿 🏴󠁧󠁢󠁳󠁣󠁴󠁿 🏴󠁧󠁢󠁷󠁬󠁳󠁿", -- Flags
+}
+
+local Emoji = { All = {} :: { string }, Starts = {} :: { number } } -- Starts: where each group begins in All
+for _, group in GROUPS do
+	table.insert(Emoji.Starts, #Emoji.All + 1)
+	for emoji in string.gmatch(group, "%S+") do
+		table.insert(Emoji.All, emoji)
+	end
+end
+
+return Emoji
 end)()
 
 local Keyboard = (function()
@@ -7103,11 +7164,8 @@ local ROWS: { { Builder.KeySpec } } = {
 		{ width = 1.75, text = "⌨▼", does = "Hide" },
 	},
 }
--- One for each key with a character
-local EMOJI: { string } = {}
-for _, code in utf8.codes("😀😁😂🤣😅😊😍😘😎🤔😐🙄😏😴😢😭😡😱🤯🥳🤩😇🤗🤫😬🥺💀👻🤖👽💩👍👎👌👏🙏💪👋👀🔥✨🎉💯❤💔⭐🎮") do
-	table.insert(EMOJI, utf8.char(code))
-end
+-- What these keys say and do while there are emoji
+local PAGING: { [string]: string } = { Tab = "Group ▶", Caps = "Page ▲", Shift = "Page ▼" }
 local TRIGGERS = { Enum.KeyCode.ButtonL2, Enum.KeyCode.ButtonR2 }
 
 -- Few executors let scripts read what was copied. Without that, the key empties the text.
@@ -7119,7 +7177,7 @@ type Key = {
 	draw: (hints: { Icons.Hint }) -> boolean, -- the button that does it too
 	row: number,
 	middle: number,
-	emoji: string?,
+	place: number?, -- which one it is of the keys with a character
 	hot: boolean,
 	shown: string,
 }
@@ -7133,6 +7191,7 @@ function Keyboard.New(context: Context): Keyboard
 	local first, openedAt = "", 0
 	local text, caret = "", 0 -- the cursor is after that many bytes
 	local shift, held, caps, emoji = false, false, false, false -- shift: for one character; held: with the trigger
+	local characters, page = 0, 1 -- how many keys have one; the emoji on the first of them
 	local ui: Builder.Keyboard? = nil -- made the first time
 	local rows: { { Key } } = {}
 	local all: { Key } = {}
@@ -7152,8 +7211,8 @@ function Keyboard.New(context: Context): Keyboard
 	-- --- looks ---
 	local function characterOf(key: Key): string
 		local spec, up = key.spec, shift or held
-		if emoji and key.emoji then
-			return key.emoji
+		if emoji and key.place then
+			return Emoji.All[page + key.place - 1] or "" -- the last page isn't full
 		elseif spec.upper and (if string.find(spec.text, "%a") then up ~= caps else up) then
 			return spec.upper
 		end
@@ -7162,11 +7221,13 @@ function Keyboard.New(context: Context): Keyboard
 	local function paint()
 		for _, key in all do
 			local spec, cap = key.spec, key.cap
-			local lit = (spec.does == "Shift" and (shift or held)) or (spec.does == "Caps" and caps) or (spec.does == "Emoji" and emoji)
+			local lit = (spec.does == "Shift" and (shift or held)) or (spec.does == "Caps" and caps and not emoji) or (spec.does == "Emoji" and emoji)
 			local on = key == focus and padded()
 			local shown = `{on} {key.hot} {lit} {emoji}`
 			if not spec.does then
 				cap.Main.Text = characterOf(key)
+			elseif PAGING[spec.does] then
+				cap.Main.Text = if emoji then PAGING[spec.does] else spec.text
 			end
 			if key.shown == shown then
 				continue
@@ -7211,11 +7272,24 @@ function Keyboard.New(context: Context): Keyboard
 	local function insert(what: string)
 		write(string.sub(text, 1, caret) .. what .. string.sub(text, caret + 1), caret + #what)
 	end
+	-- By what one sees as one: a flag is several characters
 	local function before(): number
-		return if caret == 0 then 0 else (utf8.offset(text, -1, caret + 1) :: number) - 1
+		local from = 0
+		for first in utf8.graphemes(text) do
+			if first > caret then
+				break
+			end
+			from = first - 1
+		end
+		return from
 	end
 	local function after(): number
-		return if caret >= #text then #text else (utf8.offset(text, 2, caret + 1) :: number) - 1
+		for _, last in utf8.graphemes(text) do
+			if last > caret then
+				return last
+			end
+		end
+		return #text
 	end
 	local function move(to: number)
 		write(text, to)
@@ -7269,12 +7343,30 @@ function Keyboard.New(context: Context): Keyboard
 	end
 
 	-- --- keys ---
+	local function turnPage(does: string)
+		if does == "Tab" then
+			local from = page
+			page = 1
+			for _, start in Emoji.Starts do
+				if start > from then
+					page = start
+					break
+				end
+			end
+		elseif does == "Shift" then
+			page = if page + characters > #Emoji.All then 1 else page + characters
+		else
+			page = if page == 1 then #Emoji.All - (#Emoji.All - 1) % characters else math.max(1, page - characters)
+		end
+	end
 	local function press(key: Key)
 		local does = key.spec.does
 		context.playSound("Click")
 		if not does then
 			insert(characterOf(key))
 			shift = false
+		elseif emoji and PAGING[does] then
+			turnPage(does)
 		elseif does == "Back" then
 			local from = before()
 			write(string.sub(text, 1, from) .. string.sub(text, caret + 1), from)
@@ -7292,6 +7384,7 @@ function Keyboard.New(context: Context): Keyboard
 			caps = not caps
 		elseif does == "Emoji" then
 			emoji = not emoji
+			shift, held, again = false, false, nil -- the left trigger does something else now
 		elseif does == "Paste" then
 			if readClipboard then
 				local ok, copied = pcall(readClipboard)
@@ -7321,7 +7414,7 @@ function Keyboard.New(context: Context): Keyboard
 	end
 	local function pressDown(key: Key)
 		local does = key.spec.does
-		if does == "Back" or does == "Left" or does == "Right" then
+		if does == "Back" or does == "Left" or does == "Right" or (emoji and does and PAGING[does]) then
 			hold(function()
 				press(key)
 			end)
@@ -7429,7 +7522,7 @@ function Keyboard.New(context: Context): Keyboard
 			elseif ended and way == toward then
 				head(nil)
 			end
-		elseif name == "ButtonL2" then
+		elseif name == "ButtonL2" and not emoji then
 			if begin or ended then
 				held = begin
 				paint()
@@ -7461,7 +7554,6 @@ function Keyboard.New(context: Context): Keyboard
 	end
 	local function build(): Builder.Keyboard
 		local made = Builder.Keyboard(ROWS)
-		local characters = 0
 		for index, caps_ in made.Rows do
 			local line: { Key }, x = {}, 0
 			for at, cap in caps_ do
@@ -7475,7 +7567,7 @@ function Keyboard.New(context: Context): Keyboard
 					draw = context.icons.Row(cap.Hint, Theme.Size.HintPicture),
 					row = index,
 					middle = x + spec.width / 2,
-					emoji = if spec.does then nil else EMOJI[characters],
+					place = if spec.does then nil else characters,
 					hot = false,
 					shown = "",
 				}
@@ -9760,8 +9852,10 @@ type Look = {
 	PadToggle: string, -- gamepad buttons, see Config.CleanPadKey
 	PadFocus: string, -- "Fill" | "Outline"
 	PadTabs: boolean,
+	PadTabButtons: string, -- "Bumpers" | "Triggers"
 	BlockSticks: string, -- one of Config.Sticks
 	IgnoreSticks: string,
+	Handle: boolean, -- the button on the screen that opens the panel
 	GripMoves: boolean,
 	RunAgain: boolean, -- after a teleport, see AutoLoad
 	-- Each style is one of Shades.Styles. From and To are the ends of a gradient; the accent's starts at Accent.
@@ -10364,15 +10458,10 @@ function BuiltinTabs.Overlays(
 		Disabled = off,
 		Callback = arrange.Start,
 	})
-	local shows = tab:AddToggle(field(look, defaults, "ShowOverlays", overlays.Layout, {
+	tab:AddToggle(field(look, defaults, "ShowOverlays", overlays.Layout, {
 		Name = "Show overlays",
 		Info = "Off: none of them shows, also not the pinned ones. Each one keeps its own settings.",
-	}))
-	tab:AddKeybind(field(look, defaults, "OverlaysKey", function() end, {
-		Name = "Shortcut for that",
-		Pressed = function()
-			shows:Set(not shows:Get())
-		end,
+		Shortcut = field(look, defaults, "OverlaysKey", function() end, {}),
 	}))
 	local list = tab:AddGroup({ Name = "Show and pin", Open = true })
 	local function noBoards(): boolean
@@ -10985,9 +11074,22 @@ function BuiltinTabs.Settings(
 		end,
 	}))
 	add("AddKeybind", "ToggleKey", { Name = "Open / close", Panel = field(look, defaults, "PadToggle", actions.Apply, {}) })
+	add("AddToggle", "Handle", {
+		Name = "Button that opens this menu",
+		Info = "On the screen while this menu is closed. It always shows if there is no other way to open it, as on a phone or without a key.",
+		Hidden = function()
+			return VR.On() and look.FloatInVR
+		end,
+	})
 	if gamepad then
 		add("AddDropdown", "PadFocus", { Name = "Gamepad highlight", Options = { { "Outline", "White outline" }, { "Fill", "Filled with the accent color" } } })
 		add("AddToggle", "PadTabs", { Name = "Gamepad can move onto the tabs", Info = "Off: the D-pad and stick skip the tab bar. The shoulder buttons switch tabs either way, except in VR while the grips move this menu." })
+		add("AddDropdown", "PadTabButtons", {
+			Name = "Gamepad buttons that switch tabs",
+			Options = { { "Bumpers", "LB / RB (L1 / R1)" }, { "Triggers", "LT / RT (L2 / R2)" } },
+			Info = "Pick the triggers if a menu of the game switches its tabs along with this one",
+			Hidden = VR.On,
+		})
 		add("AddDropdown", "BlockSticks", {
 			Name = "Disable the sticks in the game",
 			Options = Config.Sticks,
@@ -11395,9 +11497,11 @@ type Gate = boolean | () -> boolean
 -- Disabled: greys the control out while it is (or returns) true. Hidden: takes it away.
 -- Flag: the name a value is saved under; without one it isn't saved.
 -- Callback: runs on every change, and once at the start if a saved value replaced the default.
+-- Shortcut: a box next to the switch, with keys and buttons that flip it. Takes what a keybind does. {} starts without any.
 type ToggleOptions = {
 	Name: string,
 	Default: boolean?,
+	Shortcut: ShortcutOptions?,
 	Flag: string?,
 	Callback: ((value: boolean) -> ())?,
 	Disabled: Gate?,
@@ -11505,6 +11609,7 @@ type KeybindOptions = {
 	Pressed: (() -> ())?,
 	Released: (() -> ())?,
 	Pad: (string | Enum.KeyCode)?, -- gamepad buttons that do the same, such as "ButtonL2" or "ButtonL1+ButtonX". Saved as "<Flag>.pad"
+	VR: (string | Enum.KeyCode)?, -- the same on VR controllers, Pad if left out. Saved as "<Flag>.vr"
 	-- For the Settings tab: where the panel's own gamepad buttons are kept. Its keybind takes no mouse button, and only stores.
 	Panel: { Default: string, Flag: string, Callback: (value: string) -> () }?,
 	Flag: string?,
@@ -11512,6 +11617,14 @@ type KeybindOptions = {
 	Disabled: Gate?,
 	Hidden: Gate?,
 	Info: string?,
+}
+-- Flag: "<Flag of the switch>.key" if left out
+type ShortcutOptions = {
+	Default: (string | Enum.KeyCode | Enum.UserInputType)?,
+	Pad: (string | Enum.KeyCode)?,
+	VR: (string | Enum.KeyCode)?,
+	Flag: string?,
+	Callback: ((value: string) -> ())?,
 }
 -- A sound of the script, such as a hit sound. The user picks another one, and its volume.
 type SoundOptions = {
@@ -11589,7 +11702,7 @@ type App = {
 	Fit: ((width: number) -> ())?, -- of the window. Default: Content gets that width, in the app's shape
 	Start: (() -> ())?, -- opened for the first time
 	Back: (() -> boolean)?, -- B on a gamepad: one page back. false: on the first one, so the window closes
-	Step: ((by: number) -> ())?, -- the shoulder buttons: to another tab
+	Step: ((by: number) -> ())?, -- the shoulder buttons, or the triggers, see PadTabButtons: to another tab
 	Hint: ((key: string) -> AppHint?)?, -- what "ButtonX" and "ButtonY" do now
 	Focused: ((object: GuiObject?) -> ())?, -- by a gamepad
 	Turn: ((by: number) -> ())?, -- the right stick, sideways, over nothing that scrolls. In radians
@@ -11654,7 +11767,7 @@ type WindowOptions = {
 	Gamepad: boolean?, -- default true
 	TabKeys: boolean?, -- false: Q and E don't switch tabs
 	Hints: boolean?, -- false: no bar with the keys at the bottom
-	Handle: boolean?, -- false: no button to open it
+	Handle: boolean?, -- default false. True: a button on the screen that opens it, until the user turns that off
 	Columns: boolean?, -- true or false: always or never show every section side by side
 	Status: string?,
 	Version: string?, -- of your script, shown above the log
@@ -11735,6 +11848,7 @@ type WindowOptions = {
 	PadToggle: (string | Enum.KeyCode)?, -- gamepad buttons that open and close it, default "DPadDown+ButtonR3"
 	PadFocus: string?, -- "Fill" (default) | "Outline"
 	PadTabs: boolean?,
+	PadTabButtons: string?, -- "Bumpers" (default) | "Triggers": what switches tabs on a gamepad. Not in VR
 	-- "None" | "Left" | "Right" | "Both", or true and false for both and none
 	BlockSticks: (string | boolean)?, -- default "Both": the game doesn't get them while the panel is open
 	IgnoreSticks: (string | boolean)?, -- default "None": they do nothing in the panel
@@ -11897,8 +12011,10 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		PadToggle = padToggle,
 		PadFocus = "Fill",
 		PadTabs = false,
+		PadTabButtons = "Bumpers",
 		BlockSticks = "Both",
 		IgnoreSticks = "None",
+		Handle = false,
 		Keyboard = true,
 		ChatKey = "None",
 		GripMoves = true,
@@ -11938,6 +12054,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 	end
 	assert(table.find(ways, look.VROverlays), `DrawerUI: VROverlays is one of {table.concat(ways, ", ")}`)
 	assert(look.PadFocus == "Fill" or look.PadFocus == "Outline", "DrawerUI: PadFocus is Fill or Outline")
+	assert(look.PadTabButtons == "Bumpers" or look.PadTabButtons == "Triggers", "DrawerUI: PadTabButtons is Bumpers or Triggers")
 
 	-- Running the script again loads a fresh copy of this library, so open windows are recorded where every copy can see them
 	local shared_ = if getgenv then getgenv() else _G :: any
@@ -13001,7 +13118,7 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		if gripsMove() then
 			hint("ButtonL1 / ButtonR1", "Hold to move", true)
 		elseif #tabs > 1 and (onPad or options.TabKeys ~= false) then
-			hint(if onPad then "ButtonL1 / ButtonR1" else "Q / E", "Switch tab", true)
+			hint(if not onPad then "Q / E" elseif Keys.OnTriggers(look) then "ButtonL2 / ButtonR2" else "ButtonL1 / ButtonR1", "Switch tab", true)
 		end
 		hint(if onPad then "ButtonB" else "Esc", if onPad and messages.Staying() then "Clear message" else "Close", true)
 		if onPad then
@@ -13375,13 +13492,12 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 
 	local keys: Keys.Keys
 	local keyboard: Keyboard.Keyboard
-	-- Without a key it is the only way in for a mouse
 	local function showHandle()
-		if board.Floats() then -- there it would always be in view, and shots at what is behind it would hit it
-			handle.Visible = not isOpen and (not gamepad or look.PadToggle == "None")
-		else
-			handle.Visible = not isOpen and (options.Handle ~= false or look.ToggleKey == "None")
-		end
+		local onlyWay = if VR.On()
+			then not gamepad or look.PadToggle == "None"
+			else look.ToggleKey == "None" or not UserInputService.KeyboardEnabled -- as on a phone
+		-- On a board of its own it would always be in view, and shots at what is behind it would hit it
+		handle.Visible = not isOpen and (onlyWay or (look.Handle and not board.Floats()))
 	end
 	local holdCursor = Cursor.New()
 	-- In VR an open panel can be out of sight. The game has its controls then.
@@ -14572,9 +14688,137 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 			return element
 		end
 
+		-- The text for its tooltip
+		local function keyHelp(panel: boolean): string
+			local takes = if panel then "a key combination." else "a key combination or a mouse button. For the left one, click the box again."
+			local text = `Click, then press {takes} Backspace clears it.`
+			if gamepad then
+				text ..= " While you use a gamepad, this is its button instead: one, or several pressed together. The VR controllers have their own."
+				text ..= if panel then " A button the panel uses, such as A or the D-pad, only works together with another." else " Y or Triangle removes it."
+			end
+			return text
+		end
+		-- One box for all three: the VR controllers' buttons with a headset, the gamepad's while one is used, else the key.
+		-- short: there is only room for a word
+		local function bindKey(o: KeybindOptions, ui: Builder.Key, short: boolean): Keybind
+			local lightKey = hoverBox(ui.Button)
+			local panel = o.Panel
+			local drawKeys = icons.Row(ui.Pictures, Theme.Size.HintPicture)
+			local recording = false
+			local key: Element<string>
+			local padElement: Element<string>?, vrElement: Element<string>? = nil, nil
+			local function buttons(): Element<string>?
+				return if VR.On() and vrElement then vrElement else padElement
+			end
+			local function paint()
+				if not key then
+					return -- they are still being made
+				end
+				local onPad, used = pad.Active() or VR.On(), buttons()
+				local padText = if used then used:Get() else ""
+				local combo = if not onPad then key:Get() elseif panel then VR.PadToggle(padText) else padText
+				local pictures = not recording and drawKeys({ { keys = string.gsub(combo, "%+", " + ") } })
+				ui.Pictures.Visible = pictures
+				if not recording then
+					ui.Button.Text = if pictures then "" elseif onPad then icons.Say(combo) else combo
+				end
+			end
+			table.insert(padPainters, paint)
+			local function cleanPad(raw: any): string?
+				return Config.CleanPadKey(raw, panel == nil)
+			end
+			if gamepad then
+				padElement = bind(
+					`{o.Name} (gamepad)`,
+					(if panel then panel.Default else o.Pad or "None") :: string,
+					if panel then panel.Flag elseif o.Flag then `{o.Flag}.pad` else nil,
+					if panel then panel.Callback else nil,
+					cleanPad,
+					paint
+				)
+				-- The panel's are saved apart for VR already, see useOwn
+				if not panel and not (o.Flag and isPanels(o.Flag)) then
+					vrElement = bind(`{o.Name} (VR)`, (o.VR or o.Pad or "None") :: string, if o.Flag then `{o.Flag}.vr` else nil, nil, cleanPad, paint)
+				end
+			end
+			key = bind(o.Name, (o.Default or "None") :: string, o.Flag, o.Callback, if panel then Config.CleanKey else Config.CleanShortcut, paint)
+			paint()
+			onPress(ui.Button, function()
+				if keys.RecordClick() then
+					return
+				end
+				keys.StopRecording(nil)
+				local used = if pad.Active() or VR.On() then buttons() else nil
+				local target = used or key
+				recording = true
+				paint()
+				ui.Button.Text = if short then "Press…" elseif used then "Press buttons…" else "Press a key…" -- Backspace clears it
+				lightKey(true)
+				keys.Record(if used then "Pad" elseif panel then "Keys" else nil, ui.Button, function(combo: string?)
+					lightKey(false)
+					recording = false
+					target:Set(combo or target:Get())
+					drawHints()
+				end)
+				drawHints()
+			end)
+			if padElement and not panel then -- without the panel's own, a gamepad couldn't open it any more
+				seconds[ui.Button] = function(): Keys.Second?
+					local used = buttons() :: Element<string>
+					if recording or used:Get() == "None" then
+						return nil
+					end
+					return {
+						does = "Remove",
+						run = function()
+							sounds.Play("Click")
+							used:Set("None")
+							drawHints()
+						end,
+					}
+				end
+			end
+			local held: { Keys.Key }? = nil
+			if not panel then
+				keys.Add({
+					get = function()
+						return key:Get()
+					end,
+					getPad = function()
+						local used = buttons()
+						return if used then used:Get() else "None"
+					end,
+					press = function(down: { Keys.Key })
+						if not isOff(o.Disabled) then
+							held = down
+							if o.Pressed then
+								call(`Pressed of "{o.Name}"`, o.Pressed)
+							end
+						end
+					end,
+					release = function(released: Keys.Key?)
+						if held and (released == nil or table.find(held, released :: any)) then
+							held = nil
+							if o.Released then
+								call(`Released of "{o.Name}"`, o.Released)
+							end
+						end
+					end,
+				})
+			end
+			return {
+				Get = key.Get,
+				Set = key.Set,
+				IsHeld = function(_: any): boolean
+					return held ~= nil and not isOff(o.Disabled)
+				end,
+			}
+		end
+
 		local tab: Controls = {
 			AddToggle = function(_: any, o: ToggleOptions)
-				local ui = Builder.Toggle(o.Name)
+				local shortcut = o.Shortcut
+				local ui = Builder.Toggle(o.Name, shortcut ~= nil)
 				mount(ui.Row, o)
 				local inset = (Theme.Size.Switch.Y - Theme.Size.Knob) / 2
 				local onX = Theme.Size.Switch.X - Theme.Size.Knob - inset
@@ -14585,10 +14829,25 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 						BackgroundColor3 = if on then color.OnAccent else color.Text,
 					})
 				end)
-				onPress(ui.Row, function()
+				onPress(ui.Switch, function()
 					sounds.Play(if element:Get() then "Off" else "On")
 					element:Set(not element:Get())
 				end)
+				if shortcut and ui.Key then
+					bindKey({
+						Name = `{o.Name} (shortcut)`,
+						Default = shortcut.Default,
+						Pad = shortcut.Pad,
+						VR = shortcut.VR,
+						Flag = shortcut.Flag or (if o.Flag then `{o.Flag}.key` else nil),
+						Callback = shortcut.Callback,
+						Disabled = o.Disabled,
+						Pressed = function()
+							element:Set(not element:Get())
+						end,
+					}, ui.Key, true)
+					tip(ui.Key.Button, `A shortcut for this switch. {keyHelp(false)}`)
+				end
 				hoverRow(ui.Row)
 				return element
 			end,
@@ -14819,136 +15078,14 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 			end,
 
 			AddKeybind = function(_: any, o: KeybindOptions)
-				local ui = Builder.Keybind(o.Name)
-				mount(ui.Row, o)
-				local lightKey = hoverBox(ui.Button)
-				local panel = o.Panel
-				-- One box for both: the gamepad's buttons while one is used, else the key
-				local keyText, padText = "", ""
-				local drawKeys = icons.Row(ui.Pictures, Theme.Size.HintPicture)
-				local recording = false
-				local function paint()
-					local onPad = pad.Active() or VR.On()
-					local padCombo = if panel then VR.PadToggle(padText) else padText
-					local combo = if onPad then padCombo else keyText
-					local pictures = not recording and drawKeys({ { keys = string.gsub(combo, "%+", " + ") } })
-					ui.Pictures.Visible = pictures
-					if not recording then
-						ui.Button.Text = if pictures then "" elseif onPad then icons.Say(padCombo) else keyText
-					end
-				end
-				table.insert(padPainters, paint)
-				local element = bind(
-					o.Name,
-					(o.Default or "None") :: string,
-					o.Flag,
-					o.Callback,
-					if panel then Config.CleanKey else Config.CleanShortcut,
-					function(combo: string)
-						keyText = combo
-						paint()
-					end
-				)
-				local padElement: Element<string>? = nil
-				if gamepad then
-					padElement = bind(
-						`{o.Name} (gamepad)`,
-						(if panel then panel.Default else o.Pad or "None") :: string,
-						if panel then panel.Flag elseif o.Flag then `{o.Flag}.pad` else nil,
-						if panel then panel.Callback else nil,
-						function(raw: any): string?
-							return Config.CleanPadKey(raw, panel == nil)
-						end,
-						function(combo: string)
-							padText = combo
-							paint()
-						end
-					)
-				end
-				onPress(ui.Button, function()
-					if keys.RecordClick() then
-						return
-					end
-					keys.StopRecording(nil)
-					local onPad = padElement ~= nil and (pad.Active() or VR.On())
-					local target = if onPad then padElement :: Element<string> else element
-					recording = true
-					paint()
-					ui.Button.Text = if onPad then "Press buttons…" else "Press a key…" -- Backspace clears it
-					lightKey(true)
-					keys.Record(if onPad then "Pad" elseif panel then "Keys" else nil, ui.Button, function(combo: string?)
-						lightKey(false)
-						recording = false
-						target:Set(combo or target:Get())
-						drawHints()
-					end)
-					drawHints()
-				end)
-				if padElement and not panel then -- without the panel's own, a gamepad couldn't open it any more
-					local shortcut = padElement
-					seconds[ui.Button] = function(): Keys.Second?
-						if recording or shortcut:Get() == "None" then
-							return nil
-						end
-						return {
-							does = "Remove",
-							run = function()
-								sounds.Play("Click")
-								shortcut:Set("None")
-								drawHints()
-							end,
-						}
-					end
-				end
-				local held: { Keys.Key }? = nil
-				if not panel then
-					keys.Add({
-						get = function()
-							return element:Get()
-						end,
-						getPad = function()
-							return if padElement then padElement:Get() else "None"
-						end,
-						press = function(down: { Keys.Key })
-							if not isOff(o.Disabled) then
-								held = down
-								if o.Pressed then
-									call(`Pressed of "{o.Name}"`, o.Pressed)
-								end
-							end
-						end,
-						release = function(key: Keys.Key?)
-							if held and (key == nil or table.find(held, key :: any)) then
-								held = nil
-								if o.Released then
-									call(`Released of "{o.Name}"`, o.Released)
-								end
-							end
-						end,
-					})
-				end
+				local row, ui = Builder.Keybind(o.Name)
+				mount(row, o)
+				local element = bindKey(o, ui, false)
 				if not o.Info then
-					local takes = if panel then "a key combination." else "a key combination or a mouse button. For the left one, click the box again."
-					local text = `Click, then press {takes} Backspace clears it.`
-					if gamepad then
-						text ..= " While you use a gamepad, this is its button instead: one, or several pressed together."
-						if not panel then
-							text ..= " Y or Triangle removes it."
-						end
-						if panel then
-							text ..= " A button the panel uses, such as A or the D-pad, only works together with another."
-						end
-					end
-					tip(ui.Row, text)
+					tip(row, keyHelp(o.Panel ~= nil))
 				end
-				hoverRow(ui.Row)
-				return {
-					Get = element.Get,
-					Set = element.Set,
-					IsHeld = function(_: any): boolean
-						return held ~= nil and not isOff(o.Disabled)
-					end,
-				}
+				hoverRow(row)
+				return element
 			end,
 
 			AddDropdown = function(_: any, o: DropdownOptions)

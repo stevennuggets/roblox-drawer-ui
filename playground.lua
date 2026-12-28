@@ -1,6 +1,6 @@
--- Try every control. Click the button top right or press Insert to open. Changes nothing in the game; every change is written to the Logs tab.
+-- Try every control. Press Insert to open. Changes nothing in the game; every change is written to the Logs tab.
 -- Run: loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/main/playground.lua"))()
-local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.93.1/dist/DrawerUI.lua"))()
+local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.94.0/dist/DrawerUI.lua"))()
 local HttpService = game:GetService("HttpService")
 local Players = game:GetService("Players")
 
@@ -46,6 +46,7 @@ local Picks = Controls:AddMultiDropdown({
 	Name = "Multi-select (also needs the switch)", Options = { "X", "Y", "Z" }, Default = { "X" },
 	Flag = "picks", Disabled = switchedOff,
 })
+Controls:AddToggle({ Name = "With a shortcut", Flag = "withShortcut", Shortcut = { Default = "Alt+Shift+Y" } })
 Controls:AddKeybind({
 	Name = "Shortcut (click to rebind)", Default = "Alt+Shift+T", -- Backspace clears it
 	Flag = "shortcut", Pressed = function() Window:Toast("Your shortcut works", "Success") end,
