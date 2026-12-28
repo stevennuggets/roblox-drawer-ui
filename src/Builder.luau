@@ -814,8 +814,10 @@ function Builder.Window(name: string): Window
 end
 
 -- One key of the keyboard on the screen. width: in keys. text: what it writes, or says. upper: with Shift
-export type KeySpec = { width: number, text: string, upper: string?, does: string?, button: string? }
-export type Keycap = { Button: TextButton, Main: TextLabel, Small: TextLabel, Hint: Frame }
+-- emoji: what it is instead while there are emoji. group: of emoji, that it goes to
+export type KeySpec = { width: number, text: string, upper: string?, does: string?, button: string?, emoji: KeySpec?, group: number? }
+-- Ring: marks a tab for the gamepad, as its color marks the open one
+export type Keycap = { Button: TextButton, Main: TextLabel, Small: TextLabel, Hint: Frame, Ring: UIStroke }
 export type Keyboard = { Frame: TextButton, Mover: TextButton, MoverLine: Frame, Text: TextLabel, Rows: { { Keycap } } }
 
 function Builder.Keyboard(rows: { { KeySpec } }): Keyboard
@@ -854,16 +856,17 @@ function Builder.Keyboard(rows: { { KeySpec } }): Keyboard
 				Size = UDim2.fromOffset(0, Size.Hints),
 				AutomaticSize = Enum.AutomaticSize.X,
 			})
+			local ring = build(Instance.new("UIStroke"), { Color = "Text", Thickness = 2, ApplyStrokeMode = Enum.ApplyStrokeMode.Border, Enabled = false })
 			local cap = button({
 				Name = spec.does or spec.text,
 				Position = UDim2.new(x / wide, Size.KeyGap / 2, (index - 1) / #rows, Size.KeyGap / 2),
 				Size = UDim2.new(spec.width / wide, -Size.KeyGap, 1 / #rows, -Size.KeyGap),
 				BackgroundTransparency = 0,
 				BackgroundColor3 = if spec.does then "Background" else "Card",
-			}, { corner(), small, main, hint })
+			}, { corner(), small, main, hint, ring })
 			cap.Parent = keys
 			x += spec.width
-			table.insert(caps, { Button = cap, Main = main, Small = small, Hint = hint })
+			table.insert(caps, { Button = cap, Main = main, Small = small, Hint = hint, Ring = ring })
 		end
 		table.insert(made, caps)
 	end

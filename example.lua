@@ -1,5 +1,5 @@
 -- Run in an executor. Press RightControl to open.
-local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.94.0/dist/DrawerUI.lua"))()
+local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.95.0/dist/DrawerUI.lua"))()
 -- From a local copy in the executor's workspace folder: loadstring(readfile("DrawerUI.lua"))()
 
 local Lighting = game:GetService("Lighting")

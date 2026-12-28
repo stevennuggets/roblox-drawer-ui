@@ -3,7 +3,7 @@
 A slide-in settings drawer for Roblox scripts, ported from [userscript-drawer-ui](https://github.com/stevennuggets/userscript-drawer-ui). One file, loaded with `loadstring`.
 
 ```lua
-local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.94.0/dist/DrawerUI.lua"))()
+local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.95.0/dist/DrawerUI.lua"))()
 
 local Window = DrawerUI:CreateWindow({ Title = "My menu", Store = DrawerUI.FileStore("my-menu") })
 local Main = Window:AddTab({ Name = "Main", Icon = "🏠" })
@@ -170,7 +170,7 @@ With a gamepad or in VR, a keyboard laid out like Steam's opens as soon as a tex
 
 In VR it is on a board of its own below the panel, and in front of it: where the two overlap, it comes nearer, and the laser is for the keyboard. Hold the bar below it with the trigger to move it. The sticks tilt it and move it nearer or farther meanwhile, and with "Grips move this menu" on, a grip holds it too while the menu is open. It opens there from then on, in front of the player. Press the bar twice to put it back. Point at a key and pull the trigger, or press A. X, Y, B and the left stick press do the same as above. A click next to it closes it.
 
-A press of A on a slider types its number. On the keyboard, 😀 shows emoji: all that Roblox can draw, without skin tones. Shift and Caps turn the page there (left trigger, left stick press), and Tab goes to the next group, such as animals or flags. Paste needs an executor with `getclipboard`: in others, that key is called Clear and empties the text.
+A press of A on a slider types its number. On the keyboard, 😀 shows emoji: all that Roblox can draw, without skin tones. The row above the space bar has a tab for each group there, such as animals or flags, and 🕒 for the ones typed last. The keys at its ends turn the page (left stick press, left trigger). Paste needs an executor with `getclipboard`: in others, that key is called Clear and empties the text.
 
 "Write in the chat" in Settings, or the shortcut below it (`ChatKey`), opens the keyboard to send a chat message, also in games that show no chat in VR. It goes to the channel that Roblox's chat box is set to, usually everyone. "On-screen keyboard" in Settings turns the keyboard off for text boxes.
 
@@ -590,7 +590,7 @@ My script:
 Every built-in tab, with one control as an example. Fill in the tabs in the middle.
 
 ```lua
-local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.94.0/dist/DrawerUI.lua"))()
+local DrawerUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/stevennuggets/roblox-drawer-ui/v1.95.0/dist/DrawerUI.lua"))()
 
 local Window = DrawerUI:CreateWindow({
 	Title = "My script", -- unique per script: running it again replaces the window with this title
@@ -735,6 +735,7 @@ Settings saved by the other library aren't read. The user sets them once more, o
 
 A script keeps the version in its loadstring line until you change that line. From 1.6 or older, that line has `main` in it and always loads the newest version: replace it with the template's. When you update, check these:
 
+- **1.95:** none. New: tabs for the emoji on the keyboard, with one for those typed last.
 - **1.94:** none, but the button that opens the panel no longer shows by itself: the user turns it on in Settings, or the script with `Handle = true`. Shortcuts have their own buttons for VR controllers, which start as the gamepad's (`VR` in `AddKeybind`). New: `PadTabButtons`, to switch tabs with LT / RT. `Shortcut` in `AddToggle`, for a key next to a switch. Replace an `AddKeybind` that only flips a switch with it, with `Flag = "<the keybind's Flag>"` in it to keep the saved key. The keyboard on the screen has all emoji.
 - **1.93:** none, but check your tabs against the [icons that work in every theme](#icons-that-work-in-every-theme). New: `AddScriptHubTab`, to look through scripts and run them. Script windows: dragging a script by its own title works, their lists scroll in VR while the panel is closed, and they no longer stop the settings. 1.93.1 has pictures for the Executor and the Script hub in every icon theme, also on the bar in VR, and knows more emoji.
 - **1.92:** none. New: the Executor tab puts what a script draws in a window of that size. 1.92.1 fixes the flickering with scripts that have tooltips.

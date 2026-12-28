@@ -151,27 +151,47 @@ h.test(function()
 	click("Emoji") click("`")
 	is(name.Text, "😀", "emoji")
 	local function firstKey() return cap("`"):find("Main").Text end
-	click("Back") click("Shift") click("`")
-	is(`{name.Text == firstKey()} {name.Text ~= "😀"} {cap("Shift"):find("Main").Text}`, "true true Page ▼", "Shift turns to more emoji")
-	click("Caps")
-	is(firstKey(), "😀", "Caps turns back")
-	click("Caps")
-	is(`{firstKey() ~= "" and firstKey() ~= "😀"} "{cap("/"):find("Main").Text}"`, 'true ""', "before the first page is the last, which isn't full")
+	local function open() -- the tabs that are filled
+		local found = {}
+		for letter in string.gmatch("zxcvbnm,./", ".") do
+			if cap(letter):GetAttribute("BackgroundColor3") == "Accent" then table.insert(found, letter) end
+		end
+		return table.concat(found, " ")
+	end
+	is(open(), "x", "the tab of the group is lit")
 	click("Back") click("/")
-	is(name.Text, "", "a key without one writes nothing")
-	click("Shift")
-	is(firstKey(), "😀", "and after the last is the first")
-	click("Tab")
-	is(firstKey(), "👋", "Tab goes to the next group")
-	for _ = 1, 8 do click("Tab") end
-	is(firstKey(), "😀", "round to the first")
-	tap(Key.ButtonL2)
-	is(firstKey() ~= "😀", true, "the left trigger turns the page")
+	is(`{firstKey()} {open()} "{name.Text}"`, '🏁 / ""', "a tab goes to its group, and types nothing")
+	click("c")
+	is(`{firstKey()} {open()}`, "👋 c", "another one")
 	tap(Key.ButtonL3)
-	is(firstKey(), "😀", "the left stick press turns back")
+	is(`{firstKey() ~= "😀"} {open()}`, "true x", "a page back is the last one of the group before")
+	tap(Key.ButtonL2)
+	is(`{firstKey()} {open()}`, "👋 c", "and a page on")
+	click("`") click("x") click("`") click("1")
+	local second = cap("1"):find("Main").Text
+	click("z")
+	is(`{firstKey()} {cap("1"):find("Main").Text} {cap("2"):find("Main").Text} {open()}`, `{second} 😀 👋 z`, "the ones typed last, the newest first")
+	click("2")
+	is(cap("2"):find("Main").Text, "👋", "they stay in place while one types")
+	click("z")
+	is(`{firstKey()} {cap("1"):find("Main").Text} {cap("3"):find("Main").Text}`, `👋 {second} `, "each once")
+	click("Shift")
+	is(`{open()} "{cap("'"):find("Main").Text}"`, '/ ""', "before the first page is the last, which isn't full")
+	local was = name.Text
+	click("'")
+	is(name.Text, was, "a key without one writes nothing")
+	tap(Key.ButtonL2) tap(Key.ButtonL2)
+	is(`{firstKey()} {open()}`, "😀 x", "and after it the first")
+	-- The gamepad's place on a tab isn't mistaken for the open one
+	tap(Key.DPadDown)
+	local rings = 0
+	for letter in string.gmatch("zxcvbnm,./", ".") do if cap(letter):FindFirstChildOfClass("UIStroke").Enabled then rings += 1 end end
+	is(`{rings} {open()}`, "1 x", "the gamepad's place has a ring")
+	tap(Key.DPadUp)
+	for _ = 1, 5 do click("Back") end
 	click("`")
 	click("Emoji")
-	is(`{cap("Shift"):find("Main").Text} {cap("Tab"):find("Main").Text}`, "Shift Tab", "letters again")
+	is(`{cap("Shift"):find("Main").Text} {cap("z"):find("Main").Text} {open()}`, "Shift z ", "letters again")
 	click("Shift") click("a") click("a")
 	is(name.Text, "😀Aa", "Shift counts for one character")
 	is(cap("Paste"):find("Main").Text, "Clear", "nothing to paste from")

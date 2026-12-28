@@ -2457,6 +2457,8 @@ function DrawerUI.CreateWindow(_: any, options: WindowOptions): Window
 		title = title,
 		shared = shared_,
 		look = look,
+		recent = saved.emoji,
+		save = queueSave,
 		gamepad = gamepad,
 		root = gui,
 		board = board,

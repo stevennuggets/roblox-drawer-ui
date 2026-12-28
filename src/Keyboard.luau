@@ -22,6 +22,8 @@ export type Context = {
 	title: string,
 	shared: any, -- one table for every script on this client
 	look: { Keyboard: boolean, IgnoreSticks: string },
+	recent: { string }, -- emoji, the last one first
+	save: () -> (), -- after a change of that
 	gamepad: boolean,
 	root: Frame,
 	board: VR.Board,
@@ -69,20 +71,26 @@ local ROWS: { { Builder.KeySpec } } = {
 		{ width = 1.75, text = "⌨▼", does = "Hide" },
 	},
 }
--- What these keys say and do while there are emoji
-local PAGING: { [string]: string } = { Tab = "Group ▶", Caps = "Page ▲", Shift = "Page ▼" }
+-- While there are emoji, the row above the space bar has a tab for each group, and first one for those typed last
+ROWS[3][1].emoji = { width = 1.75, text = "Caps", does = "Caps" }
+ROWS[4][1].emoji = { width = 2.25, text = "◀ Page", does = "Before", button = "ButtonL3" }
+ROWS[4][12].emoji = { width = 2.75, text = "Page ▶", does = "After", button = "ButtonL2" }
+for index, picture in { "🕒", "😀", "👋", "🐻", "🍕", "🚗", "🎈", "💡", "❤", "🏁" } do
+	ROWS[4][index + 1].emoji = { width = 1, text = picture, does = "Group", group = index - 1 }
+end
 local TRIGGERS = { Enum.KeyCode.ButtonL2, Enum.KeyCode.ButtonR2 }
 
 -- Few executors let scripts read what was copied. Without that, the key empties the text.
 local readClipboard: (() -> string)? = getclipboard
 
 type Key = {
-	spec: Builder.KeySpec,
+	plain: Builder.KeySpec, -- without emoji
+	spec: Builder.KeySpec, -- now
 	cap: Builder.Keycap,
 	draw: (hints: { Icons.Hint }) -> boolean, -- the button that does it too
 	row: number,
 	middle: number,
-	place: number?, -- which one it is of the keys with a character
+	place: number?, -- which one it is of the keys with an emoji
 	hot: boolean,
 	shown: string,
 }
@@ -96,7 +104,9 @@ function Keyboard.New(context: Context): Keyboard
 	local first, openedAt = "", 0
 	local text, caret = "", 0 -- the cursor is after that many bytes
 	local shift, held, caps, emoji = false, false, false, false -- shift: for one character; held: with the trigger
-	local characters, page = 0, 1 -- how many keys have one; the emoji on the first of them
+	local places = 0 -- how many keys have an emoji
+	local pages: { { group: number, list: { string } } } = { { group = 0, list = {} } } -- group 0: those typed last
+	local page = 2
 	local ui: Builder.Keyboard? = nil -- made the first time
 	local rows: { { Key } } = {}
 	local all: { Key } = {}
@@ -117,7 +127,7 @@ function Keyboard.New(context: Context): Keyboard
 	local function characterOf(key: Key): string
 		local spec, up = key.spec, shift or held
 		if emoji and key.place then
-			return Emoji.All[page + key.place - 1] or "" -- the last page isn't full
+			return pages[page].list[key.place] or "" -- not every page is full
 		elseif spec.upper and (if string.find(spec.text, "%a") then up ~= caps else up) then
 			return spec.upper
 		end
@@ -126,13 +136,12 @@ function Keyboard.New(context: Context): Keyboard
 	local function paint()
 		for _, key in all do
 			local spec, cap = key.spec, key.cap
-			local lit = (spec.does == "Shift" and (shift or held)) or (spec.does == "Caps" and caps and not emoji) or (spec.does == "Emoji" and emoji)
+			local lit = (spec.does == "Shift" and (shift or held)) or (spec.does == "Caps" and caps) or (spec.does == "Emoji" and emoji)
+			local open = spec.group == pages[page].group -- a tab
 			local on = key == focus and padded()
-			local shown = `{on} {key.hot} {lit} {emoji}`
+			local shown = `{on} {key.hot} {lit} {emoji} {open}`
 			if not spec.does then
 				cap.Main.Text = characterOf(key)
-			elseif PAGING[spec.does] then
-				cap.Main.Text = if emoji then PAGING[spec.does] else spec.text
 			end
 			if key.shown == shown then
 				continue
@@ -143,9 +152,19 @@ function Keyboard.New(context: Context): Keyboard
 				object:SetAttribute(property, role)
 				context.put(object, property, role)
 			end
-			set(cap.Button, "BackgroundColor3", if on then "Accent" elseif key.hot then "Hover" elseif spec.does then "Background" else "Card")
-			set(cap.Main, "TextColor3", if on then "OnAccent" elseif lit then "Accent" else "Text")
+			set(cap.Button, "BackgroundColor3", if open or (on and not spec.group) then "Accent" elseif key.hot then "Hover" elseif spec.does then "Background" else "Card")
+			set(cap.Main, "TextColor3", if open or (on and not spec.group) then "OnAccent" elseif lit then "Accent" else "Text")
+			cap.Ring.Enabled = on and spec.group ~= nil
 			cap.Small.Visible = not emoji
+			local down = if emoji or cap.Small.Text == "" then 0 else Theme.Space.Row
+			cap.Main.Position, cap.Main.Size = UDim2.fromOffset(0, down), UDim2.new(1, 0, 1, -down)
+		end
+	end
+	local function paintHints()
+		for _, key in all do
+			local button = key.spec.button
+			local shows = button and context.gamepad and not (VR.On() and string.find(button, "2$")) -- those click there
+			key.draw({ { keys = if shows then button :: string else "" } })
 		end
 	end
 	local function paintText()
@@ -248,30 +267,53 @@ function Keyboard.New(context: Context): Keyboard
 	end
 
 	-- --- keys ---
-	local function turnPage(does: string)
-		if does == "Tab" then
-			local from = page
-			page = 1
-			for _, start in Emoji.Starts do
-				if start > from then
-					page = start
-					break
-				end
+	local function turnTo(to: number)
+		page = (to - 1) % #pages + 1
+		pages[1].list = table.clone(context.recent) -- only now, so that they don't move while one types them
+	end
+	local function showEmoji(on: boolean)
+		emoji = on
+		for _, key in all do
+			local other = key.plain.emoji
+			if other then
+				key.spec = if on then other else key.plain
+				key.cap.Main.Text = key.spec.text
 			end
-		elseif does == "Shift" then
-			page = if page + characters > #Emoji.All then 1 else page + characters
-		else
-			page = if page == 1 then #Emoji.All - (#Emoji.All - 1) % characters else math.max(1, page - characters)
 		end
+		turnTo(page)
+		paintHints()
+	end
+	local function typedEmoji(what: string)
+		local recent = context.recent
+		local at = table.find(recent, what)
+		if at then
+			table.remove(recent, at)
+		end
+		table.insert(recent, 1, what)
+		recent[places + 1] = nil
+		context.save()
 	end
 	local function press(key: Key)
 		local does = key.spec.does
 		context.playSound("Click")
 		if not does then
-			insert(characterOf(key))
+			local what = characterOf(key)
+			insert(what)
 			shift = false
-		elseif emoji and PAGING[does] then
-			turnPage(does)
+			if emoji and what ~= "" then
+				typedEmoji(what)
+			end
+		elseif does == "Before" then
+			turnTo(page - 1)
+		elseif does == "After" then
+			turnTo(page + 1)
+		elseif does == "Group" then
+			for index, one in pages do
+				if one.group == key.spec.group then
+					turnTo(index)
+					break
+				end
+			end
 		elseif does == "Back" then
 			local from = before()
 			write(string.sub(text, 1, from) .. string.sub(text, caret + 1), from)
@@ -288,7 +330,7 @@ function Keyboard.New(context: Context): Keyboard
 		elseif does == "Caps" then
 			caps = not caps
 		elseif does == "Emoji" then
-			emoji = not emoji
+			showEmoji(not emoji)
 			shift, held, again = false, false, nil -- the left trigger does something else now
 		elseif does == "Paste" then
 			if readClipboard then
@@ -319,7 +361,7 @@ function Keyboard.New(context: Context): Keyboard
 	end
 	local function pressDown(key: Key)
 		local does = key.spec.does
-		if does == "Back" or does == "Left" or does == "Right" or (emoji and does and PAGING[does]) then
+		if does == "Back" or does == "Left" or does == "Right" or does == "Before" or does == "After" then
 			hold(function()
 				press(key)
 			end)
@@ -450,29 +492,24 @@ function Keyboard.New(context: Context): Keyboard
 	end
 
 	-- --- opening ---
-	local function paintHints()
-		for _, key in all do
-			local button = key.spec.button
-			local shows = button and context.gamepad and not (VR.On() and string.find(button, "2$")) -- those click there
-			key.draw({ { keys = if shows then button :: string else "" } })
-		end
-	end
 	local function build(): Builder.Keyboard
 		local made = Builder.Keyboard(ROWS)
 		for index, caps_ in made.Rows do
 			local line: { Key }, x = {}, 0
 			for at, cap in caps_ do
 				local spec = ROWS[index][at]
-				if not spec.does then
-					characters += 1
+				local typesEmoji = not spec.does and not spec.emoji
+				if typesEmoji then
+					places += 1
 				end
 				local key: Key = {
+					plain = spec,
 					spec = spec,
 					cap = cap,
 					draw = context.icons.Row(cap.Hint, Theme.Size.HintPicture),
 					row = index,
 					middle = x + spec.width / 2,
-					place = if spec.does then nil else characters,
+					place = if typesEmoji then places else nil,
 					hot = false,
 					shown = "",
 				}
@@ -495,6 +532,12 @@ function Keyboard.New(context: Context): Keyboard
 			end
 			table.insert(rows, line)
 		end
+		for group, start in Emoji.Starts do
+			local last = (Emoji.Starts[group + 1] or #Emoji.All + 1) - 1
+			for from = start, last, places do
+				table.insert(pages, { group = group, list = table.move(Emoji.All, from, math.min(from + places - 1, last), 1, {}) })
+			end
+		end
 		context.mover(made.Mover, made.MoverLine, VR.Keyboard)
 		ui = made
 		return made
@@ -506,7 +549,7 @@ function Keyboard.New(context: Context): Keyboard
 		end
 		shared_.DrawerUITyping = context.title
 		target, openedAt = new, os.clock()
-		shift, held, caps, emoji = false, false, false, false
+		shift, held, caps = false, false, false
 		pressed, pulled = false, false
 		local box = new.box
 		text = if box then box.Text else ""
@@ -525,7 +568,7 @@ function Keyboard.New(context: Context): Keyboard
 		end
 		context.skin(frame)
 		context.skin(made.Mover)
-		paintHints()
+		showEmoji(false)
 		paint()
 		paintText()
 		frame.Visible = true

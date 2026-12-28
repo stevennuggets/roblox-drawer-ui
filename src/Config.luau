@@ -4,7 +4,7 @@ local HttpService = game:GetService("HttpService")
 
 local Shades = require("./Shades")
 
-local Config = { Version = "1.94.0" }
+local Config = { Version = "1.95.0" }
 
 local function palette(hex: { [string]: string }): { [string]: Color3 }
 	local colors = {}
@@ -179,6 +179,7 @@ export type Saved = Own & {
 	-- "id/name": of one overlay, "" if it is like the others. "/name": the last one picked for it
 	sections: { [string]: boolean }, -- open or collapsed, by tab name, or "tab/group"
 	favorites: { [string]: boolean }, -- by "tab/control" or "tab/group/control"
+	emoji: { string }, -- the ones typed last on the keyboard on the screen, the newest first
 	worn: { [string]: { number } }, -- in VR, where the user put the panel, and the overlays on a hand or arm. See VR.Context
 	profile: string, -- the one in use
 	profiles: { [string]: { [string]: any } }, -- the values of the script's own controls, by flag
@@ -377,6 +378,12 @@ function Config.CleanSaved(raw: any): Saved
 			worn[way] = table.clone(numbers)
 		end
 	end
+	local emoji: { string } = {}
+	for _, one in if type(saved.emoji) == "table" then saved.emoji else {} do
+		if type(one) == "string" and utf8.len(one) then
+			table.insert(emoji, one)
+		end
+	end
 	local spots = if type(saved.vrSpots) == "table" then saved.vrSpots else {}
 	local profiles: { [string]: { [string]: any } } = {}
 	for name, values in if type(saved.profiles) == "table" then saved.profiles else {} do
@@ -421,6 +428,7 @@ function Config.CleanSaved(raw: any): Saved
 		overlays = overlays,
 		overlayLook = overlayLook,
 		vrOverlays = vrOverlays,
+		emoji = emoji,
 		worn = worn,
 		sections = switches(saved.sections),
 		favorites = switches(saved.favorites),
